@@ -1,0 +1,557 @@
+'use strict';
+/* 项目Git · 团队版服务端（零外部依赖）
+   能力：登录与三角色、节点增删改（版本号冲突检测）、审计、资源上传与下载、导出、静态托管。
+   启动：node server/index.js   → http://127.0.0.1:8787
+*/
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { URL } = require('url');
+
+const DB = require('./db');
+const AUTH = require('./auth');
+const qa = require('../desktop/qa');
+const engine = require('../desktop/engine');
+const TPL = require('../desktop/export-template');
+
+const PORT = Number(process.env.PG_WEB_PORT || 8787);
+const HOST = process.env.PG_WEB_HOST || '127.0.0.1';
+const WEB_DIR = path.resolve(__dirname, '..', 'desktop', 'web');
+const REPO_ROOT = path.resolve(__dirname, '..');
+const FILES_DIR = path.join(__dirname, 'data', 'files');
+fs.mkdirSync(FILES_DIR, { recursive: true });
+
+const db = DB.open();
+const imported = DB.importLegacy(db);
+const seeded = AUTH.seedAdmin(db);
+
+/* ---------- qa 适配 ---------- */
+const storeAdapter = {
+  dataDir: () => path.join(REPO_ROOT, 'data'),
+  get: () => DB.loadState(db),
+  nodeById: (id) => DB.loadState(db).nodes.find((n) => n.id === id),
+  save() {}, pushUndo() {}, undo() { return false; }, redo() { return false; },
+};
+qa.init(storeAdapter, engine);
+qa.setResourceRepo({
+  list: (projectId) => DB.listResources(db, projectId || null),
+  refsOf: (f) => DB.listRefs(db, f && f.projectId).filter((r) =>
+    (!f.nodeId || r.nodeId === f.nodeId) && (!f.resourceId || r.resourceId === f.resourceId)),
+  coverage(projectId) {
+    const items = DB.listResources(db, projectId || null);
+    const refs = DB.listRefs(db, projectId || null);
+    const usedIds = new Set(refs.map((r) => r.resourceId));
+    const used = items.filter((x) => usedIds.has(x.id)).length;
+    return { total: items.length, used, orphan: items.length - used, refs: refs.length, ratio: items.length ? +(used / items.length).toFixed(3) : null };
+  },
+});
+
+/* ---------- 基础工具 ---------- */
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon', '.pdf': 'application/pdf', '.woff2': 'font/woff2',
+  '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
+};
+
+function send(res, code, body, type, extraHeaders) {
+  const buf = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
+  const headers = Object.assign({
+    'Content-Type': type || 'text/plain; charset=utf-8',
+    'Content-Length': buf.length,
+    'Cache-Control': 'no-store',
+  }, extraHeaders || {});
+  res.writeHead(code, headers);
+  res.end(buf);
+}
+const sendJson = (res, code, obj, extra) => send(res, code, JSON.stringify(obj), 'application/json; charset=utf-8', extra);
+
+function readJson(req) {
+  return new Promise((resolve) => {
+    let b = '';
+    req.on('data', (c) => { b += c; if (b.length > 4e6) req.destroy(); });
+    req.on('end', () => { try { resolve(JSON.parse(b || '{}')); } catch (e) { resolve({}); } });
+  });
+}
+function readRaw(req, limit) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > (limit || 30 * 1024 * 1024)) { req.destroy(); resolve(null); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+  });
+}
+
+/* ---------- 登录页 ---------- */
+const LOGIN_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>登录 · 项目Git</title><style>
+*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
+background:#EDF1F7;font:14px/1.6 "Microsoft YaHei",sans-serif;color:#172033}
+.card{width:360px;background:#fff;border:1px solid #E3E9F0;border-radius:14px;padding:26px 24px;
+box-shadow:0 18px 50px rgba(16,24,40,.08)}
+h1{font-size:17px;margin:0 0 4px}p.s{color:#8A97A5;font-size:12px;margin:0 0 18px}
+label{display:block;font-size:12px;color:#5B6673;margin:12px 0 6px}
+input{width:100%;height:38px;border:1px solid #DCE4EE;border-radius:9px;padding:0 12px;font-size:14px}
+input:focus{outline:none;border-color:#9BB0C9}
+button{width:100%;height:40px;margin-top:18px;border:0;border-radius:9px;background:#1F3A5F;color:#fff;
+font-size:14px;cursor:pointer}
+button:disabled{opacity:.6;cursor:default}
+.err{color:#B42318;font-size:12px;min-height:16px;margin-top:10px}
+</style></head><body>
+<form class="card" id="f">
+  <h1>项目Git · 团队版</h1>
+  <p class="s">用你的邮箱登录；没有账号找管理员开</p>
+  <label>邮箱</label><input id="email" type="email" autocomplete="username" required>
+  <label>密码</label><input id="pwd" type="password" autocomplete="current-password" required>
+  <button id="go">登录</button>
+  <div class="err" id="err"></div>
+</form>
+<script>
+document.getElementById('f').onsubmit = async (e) => {
+  e.preventDefault();
+  const err = document.getElementById('err'); err.textContent = '';
+  const go = document.getElementById('go'); go.disabled = true;
+  try {
+    const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: document.getElementById('email').value, password: document.getElementById('pwd').value }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+    location.href = '/';
+  } catch (x) { err.textContent = x.message; go.disabled = false; }
+};
+</script></body></html>`;
+
+/* ---------- 前端垫片 ---------- */
+const SHIM = `
+(function(){
+  const J = (u, o) => fetch(u, Object.assign({ headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' }, o || {}))
+    .then(async (r) => {
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok && j && !j.error) j.error = 'HTTP ' + r.status;
+      return j;
+    }).catch(e => ({ error: String(e.message || e) }));
+  window.__PG_WEB__ = true;
+  let ME = null;
+  window.__PG_ME__ = () => ME;
+  window.__PG_CAN_WRITE__ = () => !!ME && (ME.role === 'admin' || ME.role === 'editor');
+  window.__PG_IS_ADMIN__ = () => !!ME && ME.role === 'admin';
+
+  window.api = {
+    me: () => J('/api/me').then(r => { ME = r.user || null; document.dispatchEvent(new Event('pg:me')); return r; }),
+    state: () => J('/api/state'),
+    qa: (p) => J('/api/ask', { method: 'POST', body: JSON.stringify(p) }),
+    qaInfo: () => J('/api/qa-info'),
+    qaConfig: () => J('/api/qa-config'),
+    setQaConfig: () => ({ error: '请在服务端配置模型' }),
+    search: (p) => J('/api/search?q=' + encodeURIComponent((p && p.q) || '')),
+    edit: (p) => {
+      const patch = p.patch || {};
+      if (p.op === 'summary') patch.summary = p.summary;
+      if (p.op === 'title') patch.title = p.title;
+      if (p.op === 'status') patch.status = p.status;
+      if (p.op === 'retype') patch.type = p.type;
+      return J('/api/nodes/' + encodeURIComponent(p.id), { method: 'PATCH', body: JSON.stringify({ patch: patch, version: p.version }) });
+    },
+    logout: () => fetch('/api/logout', { credentials: 'same-origin' }).then(r => r.json()),
+    saveNode: (p) => J('/api/nodes', { method: 'POST', body: JSON.stringify(p) }),
+    deleteNode: (id) => J('/api/nodes/' + encodeURIComponent(id), { method: 'DELETE' }),
+    audit: (project) => J('/api/audit' + (project ? '?project=' + encodeURIComponent(project) : '')),
+    upload: (name, blob) => fetch('/api/upload?name=' + encodeURIComponent(name), { method: 'POST', body: blob, credentials: 'same-origin' }).then(r => r.json()),
+    fileUrl: (id) => '/api/file/' + encodeURIComponent(id),
+    exportTree: () => Promise.resolve({ ok: true }),
+    resourceList: (p) => J('/api/resources' + (p && p.project ? '?project=' + encodeURIComponent(p.project) : '')),
+    resourceRefs: (p) => J('/api/refs' + (p && p.projectId ? '?project=' + encodeURIComponent(p.projectId) : '')),
+    resourceCoverage: (p) => J('/api/coverage' + (p && p.project ? '?project=' + encodeURIComponent(p.project) : '')),
+    resourceVerify: () => ({ total: 0, missing: [] }),
+    resourceScan: () => ({ error: '团队版不支持扫描本机目录' }),
+    resourceRegister: () => ({ error: '团队版不支持登记本机文件' }),
+    resourceAttach: (p) => J('/api/refs', { method: 'POST', body: JSON.stringify(p) }),
+    resourceDetach: () => ({ error: '暂不支持' }),
+    createProject: (p) => J('/api/projects', { method: 'POST', body: JSON.stringify(p) }),
+    deleteProject: (p) => J('/api/projects/' + encodeURIComponent(p.id), { method: 'DELETE' }),
+    clearAll: () => ({ error: '不支持清空' }),
+    resetState: () => ({ error: '不支持重置' }),
+    reveal: () => ({ error: '团队版不支持打开本机文件夹' }),
+    openFile: (p) => { if (p && p.nodeId) window.open('/api/open?node=' + encodeURIComponent(p.nodeId), '_blank'); return { ok: true }; },
+    openExtern: () => ({ error: '不支持' }),
+    preview: () => ({ error: '不支持' }),
+    openPdf: (p) => { if (p && p.nodeId) window.open('/api/open?node=' + encodeURIComponent(p.nodeId), '_blank'); return { ok: true }; },
+    aiModels: () => ({ error: '服务端配置' }),
+    exportTemplate: () => J('/api/export-template'),
+    setExportTemplate: () => ({ error: '暂不支持' }),
+    capture: () => ({ error: '暂不支持' }),
+    place: () => ({ error: '暂不支持' }),
+    undo: () => ({ ok: false }), redo: () => ({ ok: false }),
+    onEdit: () => {},
+  };
+
+  // 首屏补画（与桌面版一致）
+  [80, 200, 450, 900, 1600].forEach(function (t) { setTimeout(function () { try { if (window.__PG_KICK2__) window.__PG_KICK2__(); } catch (e) {} }, t); });
+
+  // 诊断（?debug=1 时显示）
+  setInterval(function () {
+    try {
+      var d = document.getElementById('pg-diag');
+      if (d && window.__PG_DIAG__) d.textContent = JSON.stringify(window.__PG_DIAG__());
+    } catch (e) {}
+  }, 800);
+
+  window.api.me().catch(function () {});
+})();
+`;
+
+/* ---------- 鉴权 ---------- */
+function authOf(req) {
+  const cookies = AUTH.parseCookies(req);
+  return AUTH.userFromToken(db, cookies[AUTH.COOKIE]);
+}
+
+/* ---------- 导出模型（与桌面版同构） ---------- */
+function buildExportModel(project, nodes, resources) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const parentOf = (n) => n.parent || (n.parents && n.parents[0]) || null;
+  const MAT = new Set(['doc', 'data', 'code']);
+  const kids = (id) => nodes.filter((x) => parentOf(x) === id).sort((a, b) => String(a.content_at).localeCompare(String(b.content_at)));
+  const trunk = nodes.filter((n) => !MAT.has(n.type) && (n.branch || 'main') === 'main')
+    .sort((a, b) => String(a.content_at).localeCompare(String(b.content_at)));
+  const dates = nodes.map((n) => String(n.content_at || '').slice(0, 10)).filter(Boolean).sort();
+  const TYPE = { decision: '决策', plan: '方案', retro: '复盘', doc: '资料', data: '数据', code: '代码', output: '产出' };
+  const model = (n, withKids) => ({
+    id: n.id, title: n.title, type: n.type, typeName: TYPE[n.type] || n.type,
+    status: n.status, statusMark: n.status === 'abandoned' ? '【已放弃】' : '',
+    date: String(n.content_at || '').slice(0, 10),
+    summary: n.summary || '', reason: (n.extra && n.extra['理由']) || '',
+    parent: parentOf(n), parentTitle: (byId.get(parentOf(n)) || {}).title || '',
+    source: n.source ? { file: n.source.file, locator: n.source.locator || null } : null,
+    children: withKids ? kids(n.id).filter((k) => !MAT.has(k.type)).map((k) => model(k, true)) : undefined,
+  });
+  return {
+    project: { id: project.id, name: project.name },
+    generatedAt: new Date().toISOString(),
+    stats: { total: nodes.length, trunk: trunk.length, materials: nodes.filter((n) => MAT.has(n.type)).length, abandoned: nodes.filter((n) => n.status === 'abandoned').length },
+    span: dates.length ? { from: dates[0], to: dates[dates.length - 1] } : null,
+    overview: {
+      start: trunk[0] ? { title: trunk[0].title, date: String(trunk[0].content_at).slice(0, 10), summary: trunk[0].summary || '' } : null,
+      current: trunk.length ? { title: trunk[trunk.length - 1].title, date: String(trunk[trunk.length - 1].content_at).slice(0, 10), summary: trunk[trunk.length - 1].summary || '' } : null,
+    },
+    mainline: nodes.filter((n) => !parentOf(n) && !MAT.has(n.type)).map((n) => model(n, true)),
+    abandoned: nodes.filter((n) => n.status === 'abandoned').map((n) => model(n, false)),
+    materials: nodes.filter((n) => MAT.has(n.type)).map((n) => Object.assign(model(n, false), {
+      file: (n.source && n.source.file) || n.title,
+      hostTitle: (byId.get(parentOf(n)) || {}).title || '',
+    })),
+    nodes: nodes.map((n) => model(n, false)),
+    resources,
+  };
+}
+
+/* ---------- API ---------- */
+async function handleApi(req, res, url, user) {
+  const p = url.pathname;
+  const need = (ok, msg) => { if (!ok) { sendJson(res, 403, { error: msg || '没有权限' }); return false; } return true; };
+
+  /* 认证 */
+  if (p === '/api/login' && req.method === 'POST') {
+    const b = await readJson(req);
+    const r = AUTH.login(db, b.email, b.password);
+    if (r.error) return sendJson(res, 401, { error: r.error });
+    DB.writeAudit(db, { user: r.user, action: 'login' });
+    return sendJson(res, 200, { user: r.user }, { 'Set-Cookie': AUTH.cookieHeader(r.token) });
+  }
+  if (p === '/api/logout') {
+    const tok = AUTH.parseCookies(req)[AUTH.COOKIE];
+    AUTH.logout(db, tok);
+    return sendJson(res, 200, { ok: true }, { 'Set-Cookie': AUTH.clearCookie() });
+  }
+  if (p === '/api/devlogin' && process.env.PG_DEV_LOGIN === '1') {
+    const email = url.searchParams.get('email') || 'admin@local';
+    const password = url.searchParams.get('password') || process.env.PG_ADMIN_PASSWORD || 'admin12345';
+    const r = AUTH.login(db, email, password);
+    if (r.error) return sendJson(res, 401, r);
+    res.writeHead(302, { 'Set-Cookie': AUTH.cookieHeader(r.token), Location: url.searchParams.get('next') || '/' });
+    return res.end();
+  }
+
+  if (p === '/api/me') {
+    return sendJson(res, 200, { user: user || null });
+  }
+
+  /* 以下都需要登录 */
+  if (!user) return sendJson(res, 401, { error: '未登录' });
+
+  if (p === '/api/state') return sendJson(res, 200, DB.loadState(db));
+  if (p === '/api/projects' && req.method === 'GET') return sendJson(res, 200, DB.loadState(db).projects);
+
+  if (p === '/api/projects' && req.method === 'POST') {
+    if (!need(AUTH.can.write(user), '只读账号不能新建项目')) return;
+    const b = await readJson(req);
+    const name = String(b.name || '').trim();
+    if (!name) return sendJson(res, 400, { error: '项目名必填' });
+    const id = 'p_' + name.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-').slice(0, 20) + '_' + crypto.randomBytes(3).toString('hex');
+    db.prepare('INSERT INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
+      .run(id, name, new Date().toISOString(), new Date().toISOString());
+    DB.writeAudit(db, { user, action: 'project.create', projectId: id, after: { name } });
+    return sendJson(res, 200, { ok: true, id, name });
+  }
+
+  if (p.startsWith('/api/projects/') && req.method === 'DELETE') {
+    if (!need(AUTH.can.admin(user), '只有管理员能删项目')) return;
+    const id = decodeURIComponent(p.slice('/api/projects/'.length));
+    db.prepare('DELETE FROM projects WHERE id = ?').run(id);
+    db.prepare('DELETE FROM nodes WHERE project_id = ?').run(id);
+    db.prepare('DELETE FROM edges WHERE project_id = ?').run(id);
+    DB.writeAudit(db, { user, action: 'project.delete', projectId: id });
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (p === '/api/tree') {
+    const id = url.searchParams.get('project');
+    const st = DB.loadState(db);
+    if (!id) return sendJson(res, 200, st);
+    return sendJson(res, 200, {
+      project: st.projects.find((x) => x.id === id) || null,
+      nodes: st.nodes.filter((n) => n.project === id),
+      edges: st.edges.filter((e) => st.nodes.some((n) => n.id === e.from && n.project === id)),
+    });
+  }
+
+  /* 节点写操作 */
+  if (p === '/api/nodes' && req.method === 'POST') {
+    if (!need(AUTH.can.write(user), '只读账号不能改')) return;
+    const b = await readJson(req);
+    const node = b.node || b;
+    if (!node || !node.id || !node.project) return sendJson(res, 400, { error: '缺少 id 或 project' });
+    const before = DB.getNode(db, node.id);
+    if (before && b.version != null && Number(b.version) !== before._version) {
+      return sendJson(res, 409, { error: '这条记录已被别人修改', current: before, yourVersion: Number(b.version) });
+    }
+    const version = DB.upsertNode(db, node, user);
+    DB.writeAudit(db, { user, action: before ? 'node.update' : 'node.create', projectId: node.project, nodeId: node.id, before, after: node });
+    return sendJson(res, 200, { ok: true, version });
+  }
+
+  if (p.startsWith('/api/nodes/') && req.method === 'PATCH') {
+    if (!need(AUTH.can.write(user), '只读账号不能改')) return;
+    const id = decodeURIComponent(p.slice('/api/nodes/'.length));
+    const b = await readJson(req);
+    const before = DB.getNode(db, id);
+    if (!before) return sendJson(res, 404, { error: '记录不存在' });
+    if (b.version != null && Number(b.version) !== before._version) {
+      return sendJson(res, 409, { error: '这条记录已被别人修改', current: before, yourVersion: Number(b.version) });
+    }
+    const patch = b.patch || {};
+    const after = Object.assign({}, before, patch);
+    delete after._version; delete after._project;
+    const version = DB.upsertNode(db, after, user);
+    DB.writeAudit(db, { user, action: 'node.update', projectId: after.project, nodeId: id, before, after });
+    return sendJson(res, 200, { ok: true, version, node: after });
+  }
+
+  if (p.startsWith('/api/nodes/') && req.method === 'DELETE') {
+    if (!need(AUTH.can.write(user), '只读账号不能删')) return;
+    const id = decodeURIComponent(p.slice('/api/nodes/'.length));
+    const before = DB.getNode(db, id);
+    if (!before) return sendJson(res, 404, { error: '记录不存在' });
+    DB.deleteNode(db, id);
+    DB.writeAudit(db, { user, action: 'node.delete', projectId: before.project, nodeId: id, before });
+    return sendJson(res, 200, { ok: true });
+  }
+
+  /* 审计 */
+  if (p === '/api/audit') {
+    const pid = url.searchParams.get('project');
+    return sendJson(res, 200, { items: DB.listAudit(db, pid, 200) });
+  }
+
+  /* 用户管理 */
+  if (p === '/api/users' && req.method === 'GET') {
+    if (!need(AUTH.can.admin(user), '只有管理员能看成员')) return;
+    return sendJson(res, 200, { users: AUTH.listUsers(db) });
+  }
+  if (p === '/api/users' && req.method === 'POST') {
+    if (!need(AUTH.can.admin(user), '只有管理员能加人')) return;
+    const b = await readJson(req);
+    const r = AUTH.createUser(db, b);
+    if (r.error) return sendJson(res, 400, r);
+    DB.writeAudit(db, { user, action: 'user.create', after: r.user });
+    return sendJson(res, 200, r);
+  }
+  if (p.startsWith('/api/users/') && req.method === 'PATCH') {
+    if (!need(AUTH.can.admin(user), '只有管理员能改角色')) return;
+    const id = decodeURIComponent(p.slice('/api/users/'.length));
+    const b = await readJson(req);
+    const r = AUTH.setRole(db, id, b.role);
+    if (r.error) return sendJson(res, 400, r);
+    DB.writeAudit(db, { user, action: 'user.role', nodeId: id, after: { role: b.role } });
+    return sendJson(res, 200, r);
+  }
+  if (p.startsWith('/api/users/') && req.method === 'DELETE') {
+    if (!need(AUTH.can.admin(user), '只有管理员能删人')) return;
+    const id = decodeURIComponent(p.slice('/api/users/'.length));
+    const r = AUTH.removeUser(db, id);
+    if (r.error) return sendJson(res, 400, r);
+    DB.writeAudit(db, { user, action: 'user.delete', nodeId: id });
+    return sendJson(res, 200, r);
+  }
+
+  /* 问答 / 检索 */
+  if (p === '/api/qa-info') {
+    const d = qa.describe();
+    return sendJson(res, 200, { mode: d.mode, model: d.model, tools: d.tools.map((t) => t.name) });
+  }
+  if (p === '/api/qa-config') return sendJson(res, 200, qa.configForUi());
+  if (p === '/api/ask' && req.method === 'POST') {
+    const b = await readJson(req);
+    const q = String(b.q || '').trim();
+    if (!q) return sendJson(res, 400, { error: '缺少问题' });
+    try { return sendJson(res, 200, await qa.ask(q)); }
+    catch (e) { return sendJson(res, 500, { error: String(e.message || e) }); }
+  }
+  if (p === '/api/search') {
+    const q = String(url.searchParams.get('q') || '');
+    return sendJson(res, 200, { hits: engine.search(q, DB.loadState(db), 20) });
+  }
+
+  /* 资源 */
+  if (p === '/api/resources') return sendJson(res, 200, { items: DB.listResources(db, url.searchParams.get('project')) });
+  if (p === '/api/refs' && req.method === 'GET') return sendJson(res, 200, { refs: DB.listRefs(db, url.searchParams.get('project')) });
+  if (p === '/api/refs' && req.method === 'POST') {
+    if (!need(AUTH.can.write(user), '只读账号不能挂文件')) return;
+    const b = await readJson(req);
+    const resRow = db.prepare('SELECT json FROM resources WHERE id = ?').get(b.resourceId);
+    if (!resRow) return sendJson(res, 404, { error: '资源不存在' });
+    const r = JSON.parse(resRow.json);
+    const id = 'rf_' + crypto.createHash('sha1').update(b.resourceId + '|' + b.nodeId).digest('hex').slice(0, 12);
+    const ref = { id, projectId: b.projectId || r.project, nodeId: b.nodeId, resourceId: b.resourceId, locator: b.locator || { kind: 'whole' }, excerpt: b.excerpt || '', createdAt: Date.now() };
+    db.prepare('INSERT OR REPLACE INTO refs (id, project_id, node_id, resource_id, json) VALUES (?, ?, ?, ?, ?)')
+      .run(id, ref.projectId, ref.nodeId, ref.resourceId, JSON.stringify(ref));
+    DB.writeAudit(db, { user, action: 'ref.attach', projectId: ref.projectId, nodeId: ref.nodeId, after: ref });
+    return sendJson(res, 200, { ok: true, ref });
+  }
+  if (p === '/api/coverage') {
+    const pid = url.searchParams.get('project');
+    const items = DB.listResources(db, pid);
+    const refs = DB.listRefs(db, pid);
+    const usedIds = new Set(refs.map((r) => r.resourceId));
+    const used = items.filter((x) => usedIds.has(x.id)).length;
+    return sendJson(res, 200, {
+      total: items.length, used, orphan: items.length - used, refs: refs.length,
+      ratio: items.length ? +(used / items.length).toFixed(3) : null,
+      orphans: items.filter((x) => !usedIds.has(x.id)).map((x) => ({ id: x.id, name: x.name, size: x.size })),
+    });
+  }
+
+  /* 上传与下载 */
+  if (p === '/api/upload' && req.method === 'POST') {
+    if (!need(AUTH.can.write(user), '只读账号不能上传')) return;
+    const name = String(url.searchParams.get('name') || 'upload.bin').replace(/[\\/:*?"<>|]/g, '_');
+    const projectId = String(url.searchParams.get('project') || '');
+    const buf = await readRaw(req);
+    if (!buf) return sendJson(res, 413, { error: '文件太大（上限 30MB）' });
+    const sha = crypto.createHash('sha256').update(buf).digest('hex');
+    const id = 'r_' + crypto.createHash('sha1').update(String(projectId) + '|' + sha).digest('hex').slice(0, 12);
+    const stored = id + '_' + name;
+    fs.writeFileSync(path.join(FILES_DIR, stored), buf);
+    const resource = {
+      id, project: projectId, name, relPath: name, ext: path.extname(name).toLowerCase(),
+      size: buf.length, sha256: sha, absPath: path.join(FILES_DIR, stored), origin: 'copied',
+      createdAt: Date.now(), revisions: [{ id: 'rv_' + sha.slice(0, 12), sha256: sha, size: buf.length, createdAt: Date.now() }],
+      currentRevisionId: 'rv_' + sha.slice(0, 12),
+    };
+    db.prepare('INSERT OR REPLACE INTO resources (id, project_id, json) VALUES (?, ?, ?)')
+      .run(id, projectId, JSON.stringify(resource));
+    DB.writeAudit(db, { user, action: 'resource.upload', projectId, after: { id, name, size: buf.length } });
+    return sendJson(res, 200, { ok: true, resource });
+  }
+
+  if (p.startsWith('/api/file/')) {
+    const id = decodeURIComponent(p.slice('/api/file/'.length));
+    const row = db.prepare('SELECT json FROM resources WHERE id = ?').get(id);
+    if (!row) return sendJson(res, 404, { error: '文件不存在' });
+    const r = JSON.parse(row.json);
+    if (!r.absPath || !fs.existsSync(r.absPath)) return sendJson(res, 404, { error: '文件已丢失' });
+    const ext = path.extname(r.name).toLowerCase();
+    res.setHeader('Content-Disposition', 'inline; filename="' + encodeURIComponent(r.name) + '"');
+    return send(res, 200, fs.readFileSync(r.absPath), MIME[ext] || 'application/octet-stream');
+  }
+
+  if (p === '/api/open') {
+    const nodeId = url.searchParams.get('node');
+    const n = DB.getNode(db, nodeId);
+    if (!n || !n.source || !n.source.file) return sendJson(res, 404, { error: '这条记录没有出处' });
+    const refs = DB.listRefs(db, null).filter((x) => x.nodeId === nodeId);
+    if (refs.length) return send(res, 302, '', 'text/plain', { Location: '/api/file/' + refs[0].resourceId });
+    const r = db.prepare('SELECT json FROM resources WHERE json LIKE ?').get('%' + n.source.file + '%');
+    if (!r) return sendJson(res, 404, { error: '找不到对应文件' });
+    return send(res, 302, '', 'text/plain', { Location: '/api/file/' + JSON.parse(r.json).id });
+  }
+
+  /* 导出 */
+  if (p.startsWith('/api/export/')) {
+    const pid = decodeURIComponent(p.slice('/api/export/'.length));
+    const st = DB.loadState(db);
+    const project = st.projects.find((x) => x.id === pid);
+    if (!project) return sendJson(res, 404, { error: '项目不存在' });
+    const nodes = st.nodes.filter((n) => n.project === pid);
+    const out = TPL.render(buildExportModel(project, nodes, DB.listResources(db, pid)), null);
+    if (url.searchParams.get('format') === 'json') return send(res, 200, out.json, 'application/json; charset=utf-8');
+    if (url.searchParams.get('download') === '1') {
+      res.setHeader('Content-Disposition', 'attachment; filename="' + encodeURIComponent(project.name) + '.md"');
+    }
+    return send(res, 200, out.md, 'text/markdown; charset=utf-8');
+  }
+
+  if (p === '/api/export-template') return sendJson(res, 200, { template: TPL.DEFAULT_TEMPLATE });
+
+  return sendJson(res, 404, { error: '未知接口: ' + p });
+}
+
+/* ---------- 静态 ---------- */
+function serveStatic(req, res, url, user) {
+  let rel = decodeURIComponent(url.pathname);
+  if (rel === '/' || rel === '') {
+    if (!user) return send(res, 200, LOGIN_HTML, MIME['.html']);
+    rel = '/index.html';
+  }
+  const file = path.join(WEB_DIR, rel);
+  if (!file.startsWith(WEB_DIR)) return send(res, 403, 'forbidden');
+  if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(res, 404, 'not found');
+
+  const ext = path.extname(file).toLowerCase();
+  if (ext === '.html') {
+    let html = fs.readFileSync(file, 'utf8');
+    html = html.replace('<script src="./app.js', '<script src="/__pg_shim.js?v=' + Date.now() + '"></script>\n<script src="./app.js');
+    if (url.searchParams.get('debug') === '1') {
+      html = html.replace('</body>', '<div id="pg-diag" style="position:fixed;left:8px;bottom:8px;z-index:9999;font:11px monospace;background:#fff;padding:4px;border:1px solid #ccc;max-width:90vw"></div></body>');
+    }
+    return send(res, 200, html, MIME['.html']);
+  }
+  return send(res, 200, fs.readFileSync(file), MIME[ext] || 'application/octet-stream');
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://' + (req.headers.host || HOST));
+  try {
+    if (url.pathname === '/__pg_shim.js') return send(res, 200, SHIM, MIME['.js']);
+    const user = authOf(req);
+    if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url, user);
+    return serveStatic(req, res, url, user);
+  } catch (e) {
+    return sendJson(res, 500, { error: String(e.message || e) });
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log('[项目Git 团队版] http://' + HOST + ':' + PORT);
+  console.log('  数据库：' + DB.DB_FILE);
+  console.log('  导入：项目 ' + imported.projects + ' · 节点 ' + imported.nodes + ' · 关系 ' + imported.edges + ' · 资源 ' + imported.resources + ' · 引用 ' + imported.refs);
+  if (seeded) console.log('  ⚠ 已创建管理员：' + seeded.email + ' / ' + seeded.pass + '（请登录后尽快改密码）');
+  const st = DB.loadState(db);
+  console.log('  当前：' + st.projects.length + ' 个项目 / ' + st.nodes.length + ' 条记录');
+});

@@ -4,30 +4,109 @@
 <meta charset="utf-8" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;">
 <title>项目Git</title>
-<link rel="stylesheet" href="./style.css" />
+<link rel="stylesheet" href="./style.css?v=9" />
 </head>
 <body>
 
-<header class="bar">
-  <div class="brand">项目Git</div>
-  <nav id="tabs" class="tabs"></nav>
-  <div class="grow"></div>
-  <input id="search" class="search" placeholder="搜索" spellcheck="false" />
-  <button id="btn-set" class="btn" title="设置">⚙</button>
-  <button id="btn-ask" class="btn">问一问</button>
-  <button id="btn-capture" class="btn">收进来</button>
-  <div id="search-hint" class="hint"></div>
-</header>
+<div class="app">
+  <!-- ============ 左栏：项目 ============ -->
+  <aside class="left">
+    <div class="brand"><i class="logo"></i><b>项目Git</b><span id="proj-count"></span></div>
+    <div class="rail-sec">
+      <div class="rail-t">项目 <b id="rail-new" title="新建项目">＋</b></div>
+      <nav id="tabs" class="tabs"></nav>
+    </div>
+    <div class="rail-sep"></div>
+    <div class="rail-nav">
+      <div class="rn" id="rail-search"><i>⌕</i>全局搜索</div>
+      <div class="rn" id="rail-recent"><i>◷</i>最近改动</div>
+      <div class="rn" id="rail-inbox"><i>⇥</i>待归类<b id="inbox-n" class="n"></b></div>
+      <div class="rn" id="rail-res"><i>▤</i>资源<b id="res-n" class="n"></b></div>
+      <div class="rn" id="rail-audit"><i>◷</i>操作记录</div>
+      <div class="rn" id="rail-members"><i>◍</i>成员</div>
+    </div>
+    <div class="rail-foot">
+      <button id="btn-set" class="btn ghost small" title="设置">⚙ 设置</button>
+      <span id="ver">v1.0</span>
+    </div>
+  </aside>
 
-<canvas id="c"></canvas>
+  <!-- ============ 中栏：标签页 + 画布 ============ -->
+  <div class="splitter" id="sp-left"></div>
+  <main class="mid">
+    <div class="topbar">
+      <div id="tabbar" class="tabbar"></div>
+      <div class="tb-right" hidden>
+        <input id="search" class="search" placeholder="搜索" spellcheck="false" />
+        <button id="btn-capture" class="btn">＋ 收进来</button>
+        <button id="btn-ask" class="btn ghost">问</button>
+      </div>
+      <div id="search-hint" class="hint"></div>
+    </div>
 
-<div id="panel" class="panel hidden">
-  <button id="p-close" class="close">✕</button>
-  <h2 id="p-title"></h2>
-  <div id="p-meta" class="meta"></div>
-  <div id="p-body" class="body"></div>
+    <div class="stage">
+      <canvas id="c"></canvas>
+      <div id="tabview" class="tabview hidden"></div>
+
+      
+      <div id="preview" class="preview hidden">
+        <div class="pv-head">
+          <div class="pv-name" id="pv-name">—</div>
+          <button id="pv-extern" class="btn ghost small">外部打开</button>
+          <button id="pv-close" class="close">✕</button>
+        </div>
+        <div id="pv-body" class="pv-body"></div>
+      </div>
+
+      <button id="btn-reset-view" class="btn ghost small view-reset" title="复位视图（回到默认缩放与位置）">复位</button>
+      <div id="dbg" class="dbg hidden"></div>
+    </div>
+
+    <div class="statusbar">
+      <span id="st-model" class="live">● 本地</span>
+      <span id="st-count">—</span>
+      <span id="st-sel" class="sel"></span>
+      <span class="grow"></span>
+      <button id="btn-dbg" class="btn ghost small" title="树调试面板（临时）">调试</button>
+      <span id="st-zoom">100%</span>
+      <span>⌘F 适配　⌘K 搜索</span>
+    </div>
+  </main>
+
+  <!-- ============ 右栏：AI ============ -->
+  <div class="splitter" id="sp-right"></div>
+  <aside class="right" id="right">
+    <div class="rtabs">
+      <b class="rt" data-rt="chat">对话</b>
+      <b class="rt" data-rt="detail">节点详情</b>
+      <span class="grow"></span>
+      <span id="ask-mode" class="ask-mode">本地</span>
+      <button id="right-collapse" class="rt-collapse" title="收起右栏">⇥</button>
+    </div>
+    <div id="panel" class="panel hidden">
+      <div class="panel-head">
+        <span class="pt">条目</span>
+        <button id="p-close" class="close">✕</button>
+      </div>
+      <h2 id="p-title"></h2>
+      <div id="p-meta" class="meta"></div>
+      <div id="p-body" class="body"></div>
+    </div>
+    <div id="ask" class="ask">
+      <div id="ask-body" class="ask-body">
+        <div class="ask-empty">问这个项目里的任意一件事：为什么这么定、后来怎么样了、原文在哪。</div>
+      </div>
+      <div id="ask-hintline" class="ask-hint"></div>
+      <div class="ask-bar">
+        <input id="ask-input" placeholder="为什么放弃这条路？现在还有效吗？" spellcheck="false" />
+        <button id="ask-go" class="btn primary small">问</button>
+      </div>
+    </div>
+    <div id="right-open" class="right-open hidden" title="展开右栏">⟨</div>
+  </aside>
 </div>
 
+<!-- ============ 弹窗 ============ -->
 <div id="modal" class="modal hidden">
   <div class="box">
     <h3>收进来</h3>
@@ -41,36 +120,22 @@
   </div>
 </div>
 
-<div id="preview" class="preview hidden">
-  <div class="pv-head">
-    <div class="pv-name" id="pv-name">—</div>
-    <button id="pv-extern" class="btn ghost small">外部打开</button>
-    <button id="pv-close" class="close">✕</button>
-  </div>
-  <div id="pv-body" class="pv-body"></div>
-</div>
-
-<div id="ask" class="ask hidden">
-  <div class="ask-head">
-    <div class="ask-title">问一问</div>
-    <button id="ask-close" class="close">✕</button>
-  </div>
-  <div class="ask-bar">
-    <input id="ask-input" placeholder="例如：为什么放弃 HID？现在还有效吗？" spellcheck="false" />
-    <button id="ask-go" class="btn primary small">问</button>
-  </div>
-  <div id="ask-hintline" class="ask-hint"></div>
-  <div id="ask-body" class="ask-body">
-    <div class="ask-empty">问团队里的任意一件事：为什么这么定、后来怎么样了、原文在哪。</div>
-  </div>
-</div>
-
 <div id="set" class="modal hidden">
   <div class="box">
     <h3>设置</h3>
+    <div class="set-row"><label>厂商</label><select id="set-vendor" class="sel"></select></div>
     <div class="set-row"><label>接口地址</label><input id="set-base" placeholder="https://api.deepseek.com/v1" /></div>
-    <div class="set-row"><label>模型</label><input id="set-model" placeholder="deepseek-chat" /></div>
+    <div class="set-row"><label>模型</label>
+      <input id="set-model" placeholder="deepseek-chat" list="set-model-options" />
+      <button class="btn ghost small" id="set-models" title="用当前 Key 拉取可用模型">拉取</button>
+    </div>
+    <datalist id="set-model-options"></datalist>
+    <div class="set-row"><label>可选模型</label>
+      <div id="set-model-list" class="mlist"></div>
+    </div>
+    <div class="set-tip" style="margin-left:82px">单击切换选中；选中的模型可在聊天窗口里切换</div>
     <div class="set-row"><label>API Key</label><input id="set-key" type="password" placeholder="sk-..." /></div>
+    <div class="set-err" id="set-err"></div>
     <div class="set-tip" id="set-tip">未配置时使用本地规划器（离线可用，准确率较低）</div>
     <div class="set-sep"></div>
     <div class="set-row"><label>项目管理</label>
@@ -93,10 +158,16 @@
 
 <div id="toast" class="toast hidden"></div>
 
+<script src="./tree-layout.js?v=9"></script>
+<script src="./tree-api.js?v=9"></script>
+<script src="./debug-panel.js?v=9"></script>
 <script src="./vendor/d3.min.js"></script>
 <script src="./vendor/marked.min.js"></script>
 <script src="./vendor/pdf.min.js"></script>
 <script src="./vendor/mammoth.browser.min.js"></script>
-<script src="./app.js"></script>
+<script src="./pg-api.js?v=9"></script>
+<script src="./app.js?v=9"></script>
 </body>
 </html>
+
+

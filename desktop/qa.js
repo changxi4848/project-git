@@ -11,7 +11,18 @@ let engine = null;
 
 function init(s, e) { store = s; engine = e; }
 
+/* 资源层注入（主进程在启动时调用） */
+let resRepo = null;
+function setResourceRepo(r) { resRepo = r; }
+module.exports._repo = () => resRepo;
+
 /* ================= 配置 ================= */
+/* OpenCode 专用：聊天基址与会话头 */
+const OCR_BASE = 'https://opencode.ai/inference/openai/v1';
+const OCR_SESSION = require('crypto').randomUUID();
+
+function isOpenCode(base) { return /opencode\.ai/i.test(String(base || '')); }
+
 function config() {
   const file = path.join(store.dataDir(), 'qa_config.json');
   let c = {};
@@ -122,6 +133,33 @@ const TOOLS = [
     },
   },
   {
+    name: 'list_resources',
+    description: '列出项目的资源文件：文件名、大小、被引用次数、是否孤儿（无人引用）。问「这个项目有哪些文件/有没有漏掉的文件」时用它。',
+    parameters: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string', description: '项目 id，省略则全部项目' },
+        onlyOrphan: { type: 'boolean', description: '只看没有被引用的文件' },
+      },
+      required: [],
+    },
+    run(args) {
+      const repo = module.exports._repo && module.exports._repo();
+      if (!repo) return { error: '资源层未初始化' };
+      const pid = (args && args.projectId) || null;
+      const cov = repo.coverage(pid);
+      const items = repo.list(pid).map((x) => ({
+        name: x.name,
+        sizeKb: Math.max(1, Math.round((x.size || 0) / 1024)),
+        refs: repo.refsOf({ resourceId: x.id }).length,
+        revisions: (x.revisions || []).length,
+        sha256: x.sha256 ? x.sha256.slice(0, 12) : null,
+      })).filter((x) => (args && args.onlyOrphan ? x.refs === 0 : true));
+      return { coverage: { total: cov.total, used: cov.used, orphan: cov.orphan, ratio: cov.ratio }, items };
+    },
+  },
+
+  {
     name: 'get_citations',
     description: '取某条目的原文出处：文件、定位方式、区间、摘录。回答必须基于它。',
     parameters: {
@@ -181,7 +219,10 @@ async function chat(cfg, messages, tools) {
   try {
     const r = await fetch(cfg.baseURL.replace(/\/$/, '') + '/chat/completions', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
+      headers: Object.assign({
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + cfg.apiKey,
+      }, isOpenCode(cfg.baseURL) ? { 'x-opencode-session': OCR_SESSION } : {}),
       body: JSON.stringify(body),
       signal: ctrl.signal,
     });
@@ -372,4 +413,5 @@ function configForUi() {
   };
 }
 
-module.exports = { init, ask, describe, TOOLS, runTool, configForUi };
+module.exports = { init, setResourceRepo, ask, describe, TOOLS, runTool, configForUi };
+module.exports._repo = () => resRepo;

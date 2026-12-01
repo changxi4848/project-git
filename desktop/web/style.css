@@ -176,3 +176,425 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .set-sep{height:1px; background:#F1F4F7; margin:6px 0 12px}
 .set-actions{display:flex; gap:8px; margin:0 0 12px 82px}
 .set-row input#set-newproj{max-width:260px}
+
+/* ==================== 三栏壳 v2 ==================== */
+.app{display:flex; height:100vh; overflow:hidden; background:#EDF1F7}
+
+/* 左栏 */
+.left{width:240px; flex:0 0 240px; background:#F7F9FC; border-right:1px solid #E3E9F0;
+      display:flex; flex-direction:column; min-height:0}
+.brand{display:flex; align-items:center; gap:8px; height:44px; padding:0 14px;
+       border-bottom:1px solid #E3E9F0; font-size:13px; color:#0F172A}
+.brand i.logo{width:13px; height:13px; border-radius:50%; background:#1F3A5F;
+              box-shadow:0 0 0 3px rgba(31,58,95,.10); display:block}
+.brand span{margin-left:auto; font-size:10.5px; color:#98A5B1}
+.rail-sec{padding:10px 8px 2px; overflow:auto; flex:0 1 auto}
+.rail-t{display:flex; align-items:center; font-size:10px; letter-spacing:1.6px; color:#98A5B1; padding:0 6px 8px}
+.rail-t b{margin-left:auto; cursor:pointer; color:#5B6673; font-weight:400}
+.rail-sep{height:1px; background:#E3E9F0; margin:8px 12px}
+.rail-nav{padding:0 6px}
+.rn{display:flex; align-items:center; gap:9px; padding:7px 8px; border-radius:8px;
+    font-size:12px; color:#5B6673; cursor:pointer}
+.rn:hover{background:#EDF2F8; color:#0F172A}
+.rn i{font-style:normal; width:14px; text-align:center; color:#98A5B1; font-size:12px}
+.rn .n{margin-left:auto; font-size:10px; background:#E7EDF5; color:#5B6673; border-radius:8px; padding:1px 6px}
+.rail-foot{margin-top:auto; padding:8px 12px; border-top:1px solid #E3E9F0;
+           display:flex; align-items:center; font-size:10.5px; color:#98A5B1}
+.rail-foot span{margin-left:auto}
+
+/* 左栏项目卡 */
+#tabs{display:flex; flex-direction:column; gap:3px; overflow:visible}
+#tabs .tab{display:flex; align-items:center; gap:9px; width:100%; height:auto; padding:8px 10px;
+           border-radius:9px; border:1px solid transparent; background:transparent; cursor:pointer;
+           text-align:left; font-size:12.5px; color:#3A4654; max-width:none}
+#tabs .tab:hover{background:#EDF2F8}
+#tabs .tab.on{background:linear-gradient(180deg,#FFFFFF,#F4F8FD); border-color:#D9E4F0;
+              box-shadow:0 1px 3px rgba(31,58,95,.07)}
+#tabs .tab .dot{width:7px; height:7px; border-radius:50%; flex:0 0 7px; background:#5AA9D6}
+#tabs .tab .nm{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#tabs .tab .cnt{font-size:10px; color:#98A5B1}
+
+/* 中栏 */
+.mid{flex:1 1 auto; min-width:0; display:flex; flex-direction:column; background:#EDF1F7}
+.topbar{height:44px; display:flex; align-items:center; gap:8px; padding:0 10px;
+        border-bottom:1px solid #E3E9F0; background:#F7F9FC; position:relative}
+.tabbar{display:flex; align-items:flex-end; gap:2px; flex:1; min-width:0; overflow:hidden; height:44px; padding-top:8px}
+.tabbar .ftab{display:flex; align-items:center; gap:7px; height:32px; padding:0 10px; max-width:200px;
+              border:1px solid transparent; border-radius:8px 8px 0 0; font-size:12px; color:#66707C; cursor:pointer}
+.tabbar .ftab:hover{background:#EDF2F8}
+.tabbar .ftab.on{background:#EDF1F7; color:#0F172A; border-color:#E3E9F0; border-bottom-color:#EDF1F7}
+.tabbar .ftab .ic{font-size:10px; color:#98A5B1}
+.tabbar .ftab.on .ic{color:#1F3A5F}
+.tabbar .ftab .nm{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.tabbar .ftab .x{font-size:10px; color:#A8B2BD; padding:0 2px}
+.tabbar .ftab .x:hover{color:#C0392B}
+.tb-right{display:flex; align-items:center; gap:6px; flex:0 0 auto; padding-bottom:6px}
+.tb-right .search{width:200px; height:30px}
+.stage{position:relative; flex:1 1 auto; min-height:0}
+#c{position:absolute; inset:0; width:100%; height:100%; display:block}
+.statusbar{height:26px; display:flex; align-items:center; gap:14px; padding:0 12px;
+           font-size:10.5px; color:#98A5B1; border-top:1px solid #E3E9F0; background:#F7F9FC}
+.statusbar .grow{flex:1}
+.statusbar .live{color:#3F9D6B}
+
+/* 标签页内容（文件） */
+.tabview{position:absolute; inset:0; background:#fff; overflow:auto; z-index:10; padding:0}
+.tabview.hidden{display:none}
+
+/* 右栏 */
+.right{width:380px; flex:0 0 380px; border-left:1px solid #E3E9F0; background:#FBFCFE;
+       display:flex; min-height:0}
+.right.collapsed{display:none}
+#ask{position:static; transform:none; width:100%; height:100%; display:flex; flex-direction:column;
+     background:transparent; border:0; box-shadow:none; border-radius:0; z-index:auto}
+#ask.hidden{display:flex}
+#ask .ask-head{padding:12px 14px 6px}
+#ask .ask-mode{font-size:10px; color:#3F9D6B; margin-left:8px; margin-right:auto}
+#ask .ask-title{flex:0 0 auto}
+#ask .ask-bar{padding:4px 14px 10px}
+#ask .ask-body{padding:10px 14px 18px; border-top:1px solid #F1F4F7}
+#ask .ask-close{display:none}
+
+/* 浮层改为 stage 内 */
+.panel{position:absolute; top:0; right:0; bottom:0; width:340px; z-index:20;
+       background:#fff; border-left:1px solid #E3E9F0; overflow:auto}
+.preview{position:absolute; inset:0; width:auto; max-width:none; z-index:25; background:#fff; overflow:auto}
+
+/* 调试面板（临时） */
+.dbg{position:absolute; left:12px; bottom:12px; width:236px; z-index:40;
+     background:rgba(20,22,28,.95); color:#E8E9EE; border:1px solid #3A3B46; border-radius:10px;
+     font-size:11px; padding:8px; box-shadow:0 10px 30px rgba(0,0,0,.35); backdrop-filter:blur(6px)}
+.dbg.hidden{display:none}
+.dbg h5{margin:0 0 6px; font-size:11px; font-weight:600; color:#CFC6FF; letter-spacing:.4px}
+.dbg .grid2{display:grid; grid-template-columns:1fr 1fr; gap:4px}
+.dbg button{background:#2A2B34; color:#DCDDE2; border:1px solid #3E3F4A; border-radius:6px;
+            padding:4px 6px; font-size:10.5px; cursor:pointer; text-align:left}
+.dbg button:hover{background:#34353F; border-color:#4E4F5C}
+.dbg .full{grid-column:1 / -1}
+.dbg .row{display:flex; gap:4px; margin-top:4px}
+.dbg .row button{flex:1}
+.dbg .sel{font-size:10px; color:#98A5B1; margin:4px 0 6px; min-height:14px}
+
+
+/* ============ 反馈修正 v3 ============ */
+.splitter{flex:0 0 5px; cursor:col-resize; background:transparent; position:relative; z-index:30}
+.splitter::after{content:""; position:absolute; top:0; bottom:0; left:2px; width:1px; background:#E3E9F0}
+.splitter:hover::after{background:#9BB0C9}
+.right{position:relative; min-width:320px; max-width:560px}
+.right.collapsed{flex:0 0 0 !important; width:0 !important; border-left:0; overflow:hidden}
+.right-open{position:fixed; right:0; top:50%; transform:translateY(-50%); width:20px; height:56px;
+  background:#F0F4FA; border:1px solid #DCE4EE; border-right:0; border-radius:8px 0 0 8px;
+  display:flex; align-items:center; justify-content:center; color:#5B6673; font-size:12px; cursor:pointer; z-index:35}
+.right-open.hidden{display:none}
+
+/* 详情面板：占满右栏，与聊天互斥 */
+#panel{position:absolute; inset:0; width:auto; z-index:22; background:#fff;
+  display:flex; flex-direction:column; border-left:0; overflow:hidden}
+#panel.hidden{display:none}
+#panel .panel-head{display:flex; align-items:center; height:40px; padding:0 12px; border-bottom:1px solid #EEF2F6}
+#panel .panel-head .pt{font-size:11px; letter-spacing:1.4px; color:#98A5B1}
+#panel .panel-head .close{margin-left:auto; position:static}
+#panel h2{padding:12px 16px 2px; margin:0}
+#panel .meta{padding:0 16px}
+#panel .body{flex:1; overflow:auto; padding:12px 16px 20px}
+
+/* 聊天：头 / 消息 / 提示 / 输入置底 */
+#ask{height:100%; display:flex; flex-direction:column; min-height:0}
+#ask .ask-body{flex:1 1 auto; min-height:0; overflow:auto; border-top:1px solid #F1F4F7}
+#ask .ask-bar{flex:0 0 auto; border-top:1px solid #EEF2F6; padding:10px 12px 12px; background:#FBFCFE}
+#ask .ask-hint{flex:0 0 auto}
+#right-collapse{margin-right:6px; padding:2px 8px}
+
+/* 调试面板可拖动 */
+.dbg{left:12px; bottom:12px; right:auto; top:auto; cursor:default}
+.dbg .dbg-bar{display:flex; align-items:center; gap:6px; margin:-2px -2px 6px; padding:2px 4px;
+  cursor:move; user-select:none; border-radius:6px}
+.dbg .dbg-bar:hover{background:#262733}
+.dbg .dbg-bar h5{margin:0; flex:1}
+.dbg .dbg-bar .x{color:#8A8F9A; font-size:11px; padding:0 4px}
+
+
+/* 状态栏与左栏字号收口 */
+.statusbar{white-space:nowrap; overflow:hidden}
+.statusbar>span{flex:0 0 auto}
+.statusbar .btn{flex:0 0 auto; padding:1px 8px; font-size:10.5px}
+#tabs .tab{font-size:12.5px}
+#tabs .tab .nm{font-size:12.5px; font-weight:400; line-height:1.35}
+#tabs .tab .cnt{font-size:10px}
+
+
+/* 右栏页签 */
+.rtabs{display:flex; align-items:center; gap:4px; height:40px; padding:0 8px 0 10px;
+       border-bottom:1px solid #EEF2F6; background:#FBFCFE; flex:0 0 auto}
+.rtabs .rt{font-size:12px; color:#8A97A5; padding:5px 10px; border-radius:7px; cursor:pointer; font-weight:500}
+.rtabs .rt:hover{background:#F0F4FA; color:#3A4654}
+.rtabs .rt.on{background:#E9EEF7; color:#1F3A5F; font-weight:600}
+.rtabs .grow{flex:1}
+#panel .panel-head{display:none}
+#ask .ask-head .ask-title{display:none}
+
+
+/* 右栏：同一时刻只显示一个面板 */
+#panel.hidden{display:none !important}
+#ask[hidden]{display:none !important}
+.right{min-width:280px}
+#panel textarea.p-sum{width:100%; box-sizing:border-box; margin:6px 0 8px; padding:8px 10px; border:1px solid #DCE4EE;
+  border-radius:8px; font:400 13px/1.6 "Microsoft YaHei"; color:#273448; resize:vertical; background:#FBFCFE}
+#panel textarea.p-sum:focus{outline:none; border-color:#9BB0C9; background:#fff}
+
+
+/* ===== 右栏 v2：对话 ===== */
+#ask{padding:0}
+#ask .ask-head{height:44px; display:flex; align-items:center; padding:0 14px; border-bottom:1px solid #EEF2F6}
+#ask .ask-mode{margin-left:auto; margin-right:8px; font-size:10.5px; color:#3F9D6B;
+  background:#EAF7F0; border:1px solid #CFEBDD; border-radius:10px; padding:1px 8px}
+#ask .ask-body{padding:16px 14px; display:flex; flex-direction:column; gap:14px}
+#ask .ask-empty{color:#98A5B1; font-size:12.5px; line-height:1.9; background:#F7F9FC;
+  border:1px dashed #DCE4EE; border-radius:10px; padding:14px}
+#ask .ask-a{background:#F7F9FC; border:1px solid #E8EEF5; border-radius:10px; padding:12px 14px;
+  font-size:13.5px; line-height:1.85; color:#273448; white-space:pre-wrap}
+#ask .ask-q{align-self:flex-end; max-width:88%; background:#EEF3FB; border:1px solid #DCE7F5;
+  color:#1F3A5F; border-radius:10px; padding:9px 12px; font-size:13px; line-height:1.7}
+#ask .ask-cites{margin-top:10px; padding-top:8px; border-top:1px dashed #E3EAF2}
+#ask .ask-cites .h{display:none}
+#ask .ask-cite{display:inline-flex; align-items:center; gap:5px; font-size:11.5px; color:#2C5C8F;
+  background:#EAF2FC; border:1px solid #D3E3F5; border-radius:6px; padding:3px 8px; margin:3px 4px 0 0; cursor:pointer}
+#ask .ask-bar{padding:10px 12px 12px; background:#FBFCFE; border-top:1px solid #EEF2F6}
+#ask .ask-bar input{height:38px; border-radius:9px}
+
+/* ===== 右栏 v2：节点详情 ===== */
+#panel{background:#fff}
+#panel .pd-head{padding:14px 16px 10px; border-bottom:1px solid #F1F4F7}
+#panel .pd-tags{display:flex; align-items:center; gap:8px; margin-bottom:8px}
+#panel .pd-type{font-size:11px; font-weight:600; padding:2px 8px; border-radius:5px; background:#EEF3FB; color:#2C5C8F}
+#panel .pd-status{font-size:11px; color:#7C8794}
+#panel .pd-title{font-size:17px; font-weight:600; line-height:1.5; color:#172033; margin:0}
+#panel .pd-meta{font-size:11.5px; color:#8A97A5; margin-top:6px}
+#panel .body{padding:14px 16px 24px}
+#panel h2{margin:0 0 8px; font-size:18px; font-weight:600; line-height:1.5; letter-spacing:0; padding:0}
+#panel .body h4{display:flex; align-items:center; gap:8px; margin:18px 0 8px; font-size:12px;
+  font-weight:600; color:#5B6673; letter-spacing:.4px}
+#panel .body h4::after{content:""; flex:1; height:1px; background:#EEF2F6}
+#panel .body h4:first-child{margin-top:0}
+#panel textarea.p-sum{border-radius:9px; background:#FBFCFE; font-size:13px; line-height:1.7}
+#panel .btn-row{display:flex; gap:8px; margin-top:8px}
+#panel .src{border:1px solid #EEF2F6; border-radius:9px; padding:10px 12px; background:#FBFCFE}
+#panel .src-file{font-size:12.5px; font-weight:600; color:#273448}
+#panel .src-path{font-size:11px; color:#8A97A5; margin-top:2px; cursor:pointer; word-break:break-all}
+#panel .src-path:hover{color:#2C5C8F}
+#panel .src-loc{font-size:11px; color:#A8B2BD; margin-top:4px}
+#panel .src-ex{font-size:12.5px; line-height:1.85; color:#3C495A; margin-top:8px;
+  border-left:2px solid #DCE4EE; padding-left:10px; max-height:112px; overflow:hidden}
+#panel .kv{display:grid; grid-template-columns:88px 1fr; gap:6px 12px; font-size:12.5px; color:#273448}
+#panel .kv .k{color:#8A97A5}
+
+.tb-right[hidden]{display:none !important}
+
+
+/* 右栏内容贴边，避免偏右被截断 */
+#ask .ask-body{align-items:stretch; box-sizing:border-box}
+#ask .ask-empty{width:auto; max-width:none; margin:0}
+#ask .ask-a, #ask .ask-q{max-width:100%}
+.right{box-sizing:border-box}
+#right{overflow:hidden}
+
+
+
+
+/* 右栏：内容必须能收缩，长文本换行而不是撑宽 */
+#right > #ask, #right > #panel{min-width:0; max-width:100%; box-sizing:border-box; overflow:hidden}
+#ask .ask-body, #ask .ask-a, #ask .ask-empty{min-width:0; overflow-wrap:anywhere}
+#panel .body{min-width:0}
+
+
+/* 对话内容改为块级流，避免 flex 把空状态挤成一条 */
+#ask .ask-body{display:block !important; padding:16px 14px}
+#ask .ask-empty{display:block; width:auto; box-sizing:border-box; margin:0}
+#ask .ask-a{display:block; width:auto; box-sizing:border-box; margin:0 0 14px}
+#ask .ask-q{display:block; float:right; clear:both; width:auto; max-width:86%; margin:0 0 14px; box-sizing:border-box}
+#ask .ask-body::after{content:""; display:block; clear:both}
+#ask .ask-cites{clear:both}
+#ask .ask-bar{display:flex; gap:8px; align-items:center}
+#ask .ask-bar input{flex:1 1 auto; min-width:0}
+
+
+/* 右栏纵向布局：页签条 + 内容区上下排列（之前是 row，导致聊天被挤到 109px） */
+#right{display:flex !important; flex-direction:column !important; align-items:stretch}
+#right .rtabs{flex:0 0 auto; width:auto}
+#right > #ask{flex:1 1 auto !important; width:auto !important; min-height:0; min-width:0}
+#right > #panel{flex:1 1 auto; width:auto; min-height:0}
+#ask .ask-body{flex:1 1 auto; min-height:0; overflow:auto}
+#ask .ask-bar{flex:0 0 auto; width:auto}
+
+
+/* 右栏收起：真正消失，不留残边 */
+#right.collapsed{display:none !important}
+
+
+/* 详情面板不要盖住页签条（页签高 40） */
+#panel{top:40px !important; height:calc(100% - 40px) !important}
+#panel .panel-head{display:none}
+
+/* 选中态：与外圈高亮区分（选中=深蓝描边+淡底，高亮=紫色光晕） */
+
+.statusbar .sel{color:#1F3A5F; font-weight:600; max-width:320px; overflow:hidden; text-overflow:ellipsis}
+
+
+/* 拖动必须跟手：边框不做过渡 */
+.left,.right{transition:none}
+/* 收起时把分隔条也藏起来，避免挡住展开条；展开条只留一个 */
+#right.collapsed ~ #sp-right, .app > .right.collapsed + .splitter{display:none}
+#sp-right{z-index:28}
+#right-open{position:fixed; right:0; top:50%; transform:translateY(-50%); width:22px; height:64px;
+  background:#EEF3FA; border:1px solid #D7E1EE; border-right:0; border-radius:10px 0 0 10px;
+  display:flex; align-items:center; justify-content:center; color:#1F3A5F; font-size:13px;
+  cursor:pointer; z-index:60; box-shadow:-2px 0 8px rgba(16,24,40,.06)}
+#right-open.hidden{display:none !important}
+
+
+/* 右栏顶栏：一行放下 页签 + 状态 + 收起 */
+.rtabs{height:42px; padding:0 8px 0 10px; gap:2px}
+.rtabs .rt-collapse{margin-left:2px; width:28px; height:26px; border:1px solid #DCE4EE; background:#fff;
+  border-radius:7px; color:#5B6673; font-size:12px; line-height:1; cursor:pointer;
+  display:flex; align-items:center; justify-content:center; position:static}
+.rtabs .rt-collapse:hover{background:#F0F4FA; color:#1F3A5F}
+.rtabs #ask-mode{margin:0 6px 0 0; white-space:nowrap}
+#ask .ask-head{display:none !important}
+#ask .ask-body{padding-top:14px}
+
+.set-row select.sel{height:32px; border:1px solid #DCE2E9; border-radius:8px; padding:0 8px; background:#fff; font:400 13px "Microsoft YaHei"; color:#273448}
+#set-models{flex:0 0 auto}
+
+/* 聊天工具条：模型 / 思考度 / 权限 */
+.floating-composer{display:flex; align-items:center; gap:6px; padding:6px 12px 0; flex-wrap:wrap}
+.floating-composer select{height:26px; font:400 11.5px "Microsoft YaHei"; color:#3A4654;
+  border:1px solid #DCE4EE; border-radius:7px; background:#fff; padding:0 6px}
+.floating-composer .lab{font-size:10.5px; color:#98A5B1}
+
+
+/* 聊天工具条排版：两行紧凑，不换行到第三行 */
+.floating-composer{display:flex; align-items:center; gap:5px; padding:8px 12px 0; flex-wrap:wrap; row-gap:6px}
+.floating-composer .lab{font-size:10.5px; color:#98A5B1; flex:0 0 auto}
+.floating-composer select{height:26px; max-width:104px; font:400 11px "Microsoft YaHei";
+  border:1px solid #DCE4EE; border-radius:7px; background:#fff; color:#3A4654; padding:0 4px}
+#composer-model{max-width:128px}
+
+
+/* 复位按钮：画布右下角 */
+.view-reset{position:absolute; right:12px; bottom:12px; z-index:20; height:26px; padding:0 10px;
+  background:rgba(255,255,255,.92); border:1px solid #DCE4EE; color:#5B6673; font-size:11px;
+  backdrop-filter:blur(4px)}
+.view-reset:hover{color:#1F3A5F; border-color:#B9CBE0}
+
+/* 工具条在输入框下方，横向不占宽 */
+#ask .floating-composer{order:9; padding:6px 12px 12px; border-top:1px solid #F3F6FA}
+#ask{display:flex; flex-direction:column}
+#ask .ask-bar{order:8}
+
+
+/* 中间区不越界，也不压住侧栏 */
+.mid{overflow:hidden}
+.stage{overflow:hidden}
+#c{z-index:0}
+.right{z-index:30}
+.left{z-index:30}
+
+/* 冻结画布在拖动时不要浮到侧栏之上 */
+#c[style*="fixed"]{z-index:1 !important}
+
+/* 工具条：单行、可压缩，不再占两行 */
+.floating-composer{flex-wrap:nowrap; overflow:hidden; padding:6px 10px 8px; gap:4px; order:9}
+.floating-composer .lab{flex:0 0 auto; font-size:10px}
+.floating-composer select{flex:1 1 0; min-width:0; max-width:92px; height:24px; font-size:10.5px; padding:0 2px}
+#composer-model{max-width:108px}
+
+/* 右栏内部不留空白：body 撑满，输入与工具条贴底 */
+#ask{display:flex; flex-direction:column; height:100%; min-height:0}
+#ask .ask-body{flex:1 1 auto; min-height:0; overflow:auto; order:0}
+#ask .ask-hint{order:7; flex:0 0 auto}
+#ask .ask-bar{order:8; flex:0 0 auto}
+#ask .floating-composer{order:9; flex:0 0 auto; border-top:1px solid #F3F6FA}
+
+
+/* 右栏收起：宽度过渡，保留动画空间 */
+#right.rail-anim{transition:flex-basis .26s cubic-bezier(.4,0,.2,1), width .26s cubic-bezier(.4,0,.2,1), opacity .2s}
+#right:not(.rail-anim){transition:none !important}
+#right.collapsed{flex:0 0 0 !important; width:0 !important; max-width:0 !important;
+  min-width:0 !important; border-left:0; overflow:hidden; opacity:0; pointer-events:none}
+
+.set-err{font-size:11.5px; color:#B42318; min-height:16px; margin:-4px 0 6px 82px; word-break:break-all}
+
+
+/* 多选模型列表 */
+.set-row select.modellist{flex:1; min-width:240px; height:auto; padding:4px; border:1px solid #DCE2E9;
+  border-radius:8px; font:400 12px/1.6 "Microsoft YaHei"; color:#273448; background:#fff}
+.set-row select.modellist option{padding:2px 6px; border-radius:4px}
+.set-row select.modellist option:checked{background:#E9EEF7; color:#1F3A5F}
+
+
+/* 模型多选：行式，选中态明显 */
+.mlist{flex:1; min-width:240px; max-height:186px; overflow:auto; border:1px solid #DCE2E9; border-radius:9px;
+  background:#fff; padding:4px}
+.mrow{display:flex; align-items:center; gap:8px; padding:5px 8px; border-radius:7px; cursor:pointer;
+  font:400 12px/1.5 "Microsoft YaHei"; color:#3A4654}
+.mrow:hover{background:#F3F6FA}
+.mrow.on{background:#E9EEF7; color:#12305A}
+.mrow .mck{width:13px; height:13px; padding:0; margin:0; border:1.5px solid #C7D2E0; border-radius:3px;
+  flex:0 0 13px; position:relative; background:#fff; box-sizing:border-box}
+.mrow.on .mck{background:#1F3A5F; border-color:#1F3A5F}
+.mrow.on .mck::after{content:""; position:absolute; left:3px; top:0.5px; width:3px; height:6px;
+  border:1.5px solid #fff; border-top:0; border-left:0; transform:rotate(42deg)}
+.mrow .nm{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.mrow .meta{font-size:10px; color:#98A5B1; white-space:nowrap}
+.mrow.on .meta{color:#5B7FA6}
+.mrow .chip{font-size:9.5px; padding:0 4px; border-radius:3px; background:#EEF2F7; color:#6C7A89}
+.mrow.on .chip{background:#D8E4F2; color:#2C5C8F}
+
+
+/* 资源视图 */
+.res-cov{margin:2px 0 10px}
+.res-bar{height:6px; background:#EEF2F7; border-radius:4px; overflow:hidden}
+.res-bar i{display:block; height:100%; background:linear-gradient(90deg,#3F8FC4,#1F3A5F)}
+.res-stat{font-size:11.5px; color:#5B6673; margin-top:6px}
+.res-stat b{color:#1F3A5F}
+.res-row{display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:7px; font-size:12px}
+.res-row:hover{background:#F5F8FC}
+.res-name{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#273448}
+.res-size{font-size:10.5px; color:#98A5B1}
+
+
+/* 资源 → 引用 展开 */
+.res-item{border-radius:8px; margin-bottom:2px}
+.res-head{cursor:default}
+.res-item:hover .res-head{background:#F5F8FC}
+.res-refs{margin:0 0 6px 16px; border-left:2px solid #E6EDF6; padding-left:8px}
+.res-refs.hidden{display:none}
+.res-ref{display:flex; align-items:center; gap:8px; padding:4px 6px; border-radius:6px; cursor:pointer; font-size:11.5px; color:#3A4654}
+.res-ref:hover{background:#EEF3FA; color:#1F3A5F}
+.res-ref-t{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+
+
+/* Web 版编辑区 */
+.pg-editor{border:1px solid #E6EDF6; border-radius:10px; padding:10px 12px; margin:0 0 14px; background:#FAFCFF}
+.pg-editor h4{margin:0 0 8px; font-size:12px; color:#5B6673; display:flex; align-items:center; gap:8px}
+.pg-editor h4::after{content:""; flex:1; height:1px; background:#E9EFF6}
+.pg-editor .pg-l{display:block; font-size:11.5px; color:#7A8696; margin:6px 0 4px}
+.pg-editor input,.pg-editor select{width:100%; height:30px; border:1px solid #DCE4EE; border-radius:7px;
+  padding:0 8px; font:400 12.5px "Microsoft YaHei"; color:#273448; background:#fff}
+.pg-editor .pg-row{display:flex; gap:8px; margin-top:8px}
+.pg-editor .pg-row > *{flex:1}
+.pg-editor .pg-row > button{flex:0 0 auto}
+.pg-tip{font-size:11px; min-height:15px; margin-top:6px; color:#8A97A5}
+.pg-tip.ok{color:#2F8A5B}
+.pg-tip.err{color:#B42318}
+.pg-user{font-size:11px; color:#5B6673; margin-right:8px}
+
+
+/* 成员 / 记录 */
+.pg-mini{height:26px; border:1px solid #DCE4EE; border-radius:6px; font:400 11.5px "Microsoft YaHei"; padding:0 4px; color:#3A4654}
+.audit-row{display:flex; gap:8px; align-items:center; font-size:11.5px; padding:5px 6px; border-radius:6px}
+.audit-row:hover{background:#F5F8FC}
+.audit-when{color:#98A5B1; font-variant-numeric:tabular-nums; width:112px}
+.audit-who{color:#273448; width:64px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.audit-act{color:#2C5C8F; width:110px}
+.audit-id{color:#A8B2BD; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}

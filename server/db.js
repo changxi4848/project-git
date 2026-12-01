@@ -1,0 +1,173 @@
+'use strict';
+/* 团队版 · 数据库层（Node 内置 node:sqlite，零外部依赖）
+   v2：节点/关系拆表（支持按条写入、版本号、审计），保留项目与资源表。
+*/
+const { DatabaseSync } = require('node:sqlite');
+const fs = require('fs');
+const path = require('path');
+
+const SERVER_ROOT = path.resolve(__dirname);
+const REPO_ROOT = path.resolve(SERVER_ROOT, '..');
+const DATA_DIR = path.join(SERVER_ROOT, 'data');
+const DB_FILE = path.join(DATA_DIR, 'app.db');
+const LEGACY_STATE = path.join(REPO_ROOT, 'data', 'state.json');
+const LEGACY_RES = path.join(REPO_ROOT, 'data', 'resources.json');
+
+function open() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const db = new DatabaseSync(DB_FILE);
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS projects (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS nodes (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      json TEXT NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT,
+      updated_by TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_nodes_project ON nodes(project_id);
+    CREATE TABLE IF NOT EXISTS edges (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      from_id TEXT NOT NULL,
+      to_id TEXT NOT NULL,
+      json TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_edges_project ON edges(project_id);
+    CREATE TABLE IF NOT EXISTS resources (
+      id TEXT PRIMARY KEY, project_id TEXT NOT NULL, json TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS refs (
+      id TEXT PRIMARY KEY, project_id TEXT NOT NULL, node_id TEXT NOT NULL,
+      resource_id TEXT NOT NULL, json TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('admin','editor','viewer')),
+      pass_hash TEXT NOT NULL, salt TEXT NOT NULL, created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+      token TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS audit (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      at TEXT NOT NULL, user_id TEXT, user_name TEXT,
+      action TEXT NOT NULL, project_id TEXT, node_id TEXT,
+      before_json TEXT, after_json TEXT
+    );
+  `);
+  return db;
+}
+
+/* 把旧的「每项目一段 JSON」导入成节点/关系表（幂等） */
+function importLegacy(db) {
+  const out = { projects: 0, nodes: 0, edges: 0, resources: 0, refs: 0, skipped: 0 };
+  const hasNodes = db.prepare('SELECT COUNT(*) AS c FROM nodes').get().c;
+  if (hasNodes > 0) { out.skipped = 1; return out; }
+  if (!fs.existsSync(LEGACY_STATE)) return out;
+
+  const st = JSON.parse(fs.readFileSync(LEGACY_STATE, 'utf8'));
+  const now = new Date().toISOString();
+  const insP = db.prepare('INSERT OR REPLACE INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)');
+  const insN = db.prepare('INSERT OR REPLACE INTO nodes (id, project_id, json, version, updated_at, updated_by) VALUES (?, ?, ?, 1, ?, ?)');
+  const insE = db.prepare('INSERT OR REPLACE INTO edges (id, project_id, from_id, to_id, json) VALUES (?, ?, ?, ?, ?)');
+
+  (st.projects || []).forEach((p) => {
+    insP.run(p.id, p.name, now, now);
+    out.projects++;
+  });
+
+  (st.nodes || []).forEach((n) => {
+    if (n.status === 'deleted') return;
+    insN.run(n.id, n.project, JSON.stringify(n), now, 'import');
+    out.nodes++;
+  });
+
+  (st.edges || []).forEach((e, i) => {
+    const proj = (st.nodes || []).find((n) => n.id === e.from);
+    if (!proj) return;
+    insE.run('e_' + i + '_' + e.from + '_' + e.to, proj.project, e.from, e.to, JSON.stringify(e));
+    out.edges++;
+  });
+
+  if (fs.existsSync(LEGACY_RES)) {
+    const res = JSON.parse(fs.readFileSync(LEGACY_RES, 'utf8'));
+    const insR = db.prepare('INSERT OR REPLACE INTO resources (id, project_id, json) VALUES (?, ?, ?)');
+    (res.items || []).forEach((r) => { insR.run(r.id, r.project, JSON.stringify(r)); out.resources++; });
+    const insF = db.prepare('INSERT OR REPLACE INTO refs (id, project_id, node_id, resource_id, json) VALUES (?, ?, ?, ?, ?)');
+    (res.refs || []).forEach((r) => { insF.run(r.id, r.projectId, r.nodeId, r.resourceId, JSON.stringify(r)); out.refs++; });
+  }
+  return out;
+}
+
+function loadState(db) {
+  const projects = db.prepare('SELECT id, name FROM projects ORDER BY rowid').all();
+  const nodes = db.prepare('SELECT json FROM nodes').all().map((r) => JSON.parse(r.json));
+  const edges = db.prepare('SELECT json FROM edges').all().map((r) => JSON.parse(r.json));
+  return { projects, nodes, edges };
+}
+
+/* ---------- 节点写操作（带版本号） ---------- */
+function getNode(db, id) {
+  const row = db.prepare('SELECT id, project_id, json, version FROM nodes WHERE id = ?').get(id);
+  if (!row) return null;
+  return Object.assign(JSON.parse(row.json), { _version: row.version, _project: row.project_id });
+}
+
+function upsertNode(db, node, user) {
+  const now = new Date().toISOString();
+  const exists = getNode(db, node.id);
+  const version = exists ? exists._version + 1 : 1;
+  const payload = Object.assign({}, node);
+  delete payload._version; delete payload._project;
+  db.prepare('INSERT OR REPLACE INTO nodes (id, project_id, json, version, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(node.id, node.project, JSON.stringify(payload), version, now, user ? user.id : null);
+  return version;
+}
+
+function deleteNode(db, id) {
+  db.prepare('DELETE FROM nodes WHERE id = ?').run(id);
+  db.prepare('DELETE FROM edges WHERE from_id = ? OR to_id = ?').run(id, id);
+}
+
+function listAudit(db, projectId, limit) {
+  const rows = projectId
+    ? db.prepare('SELECT * FROM audit WHERE project_id = ? ORDER BY id DESC LIMIT ?').all(projectId, limit || 100)
+    : db.prepare('SELECT * FROM audit ORDER BY id DESC LIMIT ?').all(limit || 100);
+  return rows;
+}
+function writeAudit(db, { user, action, projectId, nodeId, before, after }) {
+  db.prepare('INSERT INTO audit (at, user_id, user_name, action, project_id, node_id, before_json, after_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(new Date().toISOString(), user ? user.id : null, user ? user.name : null,
+      action, projectId || null, nodeId || null,
+      before ? JSON.stringify(before).slice(0, 4000) : null,
+      after ? JSON.stringify(after).slice(0, 4000) : null);
+}
+
+function listResources(db, projectId) {
+  const rows = projectId
+    ? db.prepare('SELECT json FROM resources WHERE project_id = ?').all(projectId)
+    : db.prepare('SELECT json FROM resources').all();
+  return rows.map((r) => JSON.parse(r.json));
+}
+function listRefs(db, projectId) {
+  const rows = projectId
+    ? db.prepare('SELECT json FROM refs WHERE project_id = ?').all(projectId)
+    : db.prepare('SELECT json FROM refs').all();
+  return rows.map((r) => JSON.parse(r.json));
+}
+
+module.exports = {
+  open, importLegacy, loadState, getNode, upsertNode, deleteNode,
+  listAudit, writeAudit, listResources, listRefs,
+  DB_FILE, DATA_DIR, REPO_ROOT,
+};

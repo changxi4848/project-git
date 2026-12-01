@@ -1,0 +1,90 @@
+# 项目Git · 团队版（Web）
+
+零外部依赖：Node 自带 `node:sqlite` 与 `http`，`node server/index.js` 直接跑。
+
+## 启动
+
+```bash
+node server/index.js                 # http://127.0.0.1:8787
+PG_WEB_HOST=0.0.0.0 node server/index.js   # 让同事访问（内网）
+```
+
+首次启动自动从桌面版 `data/state.json` + `data/resources.json` 导入，并创建管理员：
+
+```
+⚠ 已创建管理员：admin@local / <随机密码>
+```
+
+密码可用环境变量固定：`PG_ADMIN_PASSWORD=你的密码 node server/index.js`。
+
+## 账号与角色
+
+| 角色 | 能做什么 |
+|---|---|
+| `admin` | 看、改、删、管成员、删项目 |
+| `editor` | 看、改、删条目、上传材料 |
+| `viewer` | 只看、只问 |
+
+登录页在 `/`（未登录时显示）。管理员在 `POST /api/users` 里加人。
+
+## 接口
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | `/api/login` | 公开 | `{email,password}`，发 HttpOnly Cookie |
+| GET | `/api/me` | 公开 | 当前用户（未登录返回 null） |
+| POST | `/api/logout` | 登录 | 清会话 |
+| GET | `/api/state` | 登录 | 全量项目/节点/关系 |
+| GET | `/api/tree?project=` | 登录 | 单项目树 |
+| POST | `/api/nodes` | editor+ | 新建/覆盖节点（带 `version` 校验） |
+| PATCH | `/api/nodes/:id` | editor+ | `{patch,version}`；版本不符返回 **409** |
+| DELETE | `/api/nodes/:id` | editor+ | 删除节点与其关系 |
+| POST | `/api/projects` | editor+ | 新建项目 |
+| DELETE | `/api/projects/:id` | admin | 删项目 |
+| GET | `/api/users` | admin | 成员列表 |
+| POST | `/api/users` | admin | 加人 `{email,name,role,password}` |
+| PATCH | `/api/users/:id` | admin | 改角色 `{role}` |
+| DELETE | `/api/users/:id` | admin | 删人（至少留一个管理员） |
+| GET | `/api/audit?project=` | 登录 | 操作记录（谁、何时、改了什么） |
+| POST | `/api/upload?name=&project=` | editor+ | 上传文件（≤30MB），落 `server/data/files` |
+| GET | `/api/file/:resourceId` | 登录 | 下载/预览文件 |
+| GET | `/api/open?node=` | 登录 | 打开该条目的出处（302 到文件） |
+| GET | `/api/export/:projectId` | 登录 | 固定模板 Markdown（`?format=json` / `?download=1`） |
+| POST | `/api/ask` | 登录 | 问答 `{q}` |
+| GET | `/api/search?q=` | 登录 | 检索 |
+| GET | `/api/resources` `/api/refs` `/api/coverage` | 登录 | 资源清单/引用/覆盖率 |
+
+## 版本冲突
+
+每条记录带 `version`。编辑时把读到的版本号一起提交：
+
+- 版本一致 → 版本 +1，写入审计；
+- 版本不一致 → **409**，返回当前内容，前端提示"这条记录已被别人修改"。
+
+## 审计
+
+每次写操作落一行：`at / user_name / action / project_id / node_id / before / after`。
+查询：`GET /api/audit?project=p_tourbox`。
+
+## 目录
+
+```
+server/
+  index.js   HTTP 服务、路由、静态托管、前端垫片
+  db.js      SQLite 建表 / 导入 / 节点与审计读写
+  auth.js    scrypt 密码、会话、角色
+  data/app.db        数据库（自动生成）
+  data/files/        上传的文件
+```
+
+## 复用
+
+`desktop/qa.js`（问答）、`desktop/export-template.js`（导出模板）、`desktop/engine.js`（检索）、
+`desktop/web/*`（整个前端）**原样复用**；前端通过 `/__pg_shim.js` 把 `window.api.*` 映射成 HTTP。
+
+## 已知边界
+
+- 没有邮件邀请、没有找回密码（管理员直接重置需手工改库）；
+- 没有文件版本历史 UI（数据库里有 `revisions` 字段，页面只显示当前版本）；
+- 预览：Markdown/PDF/图片由浏览器直接渲染，Word 暂不支持在线预览（可下载）；
+- 桌面版与团队版目前是"导入一次"，还没做双向同步。

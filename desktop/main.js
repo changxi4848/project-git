@@ -10,6 +10,8 @@ const fs = require('fs');
 const os = require('os');
 const { execFile } = require('child_process');
 const engine = require('./engine');
+const TPL = require('./export-template');
+const RES = require('./resources');
 const store = require('./store');
 const qa = require('./qa');
 
@@ -113,6 +115,7 @@ function edit(p) {
     n.parent = p.parent || null;
   } else if (p.op === 'retype' && n) n.type = p.type;
   else if (p.op === 'status' && n) n.status = p.status;
+  else if (p.op === 'summary' && n) n.summary = p.summary;
   else if (p.op === 'title' && n) n.title = p.title;
   else if (p.op === 'delete' && n) n.status = 'deleted';
   else if (p.op === 'supersede' && n) {
@@ -261,9 +264,18 @@ function gitSync({ repo } = {}) {
 
 /* ---------------- 窗口 ---------------- */
 
+function normalizeBaseURL(u) {
+  const s = String(u || '').trim();
+  if (!s) return s;
+  // 历史错误地址迁移（我早期猜错的）
+  if (/api\.opencode\.ai/i.test(s)) return 'https://opencode.ai/zen/v1';
+  return s;
+}
+
 function createWindow() {
+  const SHOT = process.argv.includes('--screenshot');
   win = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 960, minHeight: 640,
+    width: SHOT ? 1600 : 1440, height: SHOT ? 1000 : 900, minWidth: 960, minHeight: 640,
     backgroundColor: '#141519',
     title: '项目Git',
     icon: path.join(__dirname, 'assets', 'icon.png'),
@@ -325,7 +337,7 @@ function createWindow() {
           try {
             await win.webContents.executeJavaScript('curProject="p_relay";rebuild();');
             await new Promise(r => setTimeout(r, 700));
-            await win.webContents.executeJavaScript('select("a2");"ok"');
+            await win.webContents.executeJavaScript('const n0=S.nodes.find(function(x){return x.project===curProject&&x.status!=="deleted"}); if(n0){select(n0.id); if(window.switchRight) switchRight("detail");}"ok"');
           } catch(e) {}
           await new Promise(r => setTimeout(r, 1200));
         }
@@ -492,17 +504,27 @@ function registerIpc() {
   });
 
   ipcMain.handle('qa:config', async () => {
+    try {
+      const f = path.join(store.dataDir(), 'qa_config.json');
+      if (fs.existsSync(f)) {
+        const c = JSON.parse(fs.readFileSync(f, 'utf8'));
+        const nb = normalizeBaseURL(c.baseURL || c.base);
+        if (nb && nb !== (c.baseURL || c.base)) { c.baseURL = nb; fs.writeFileSync(f, JSON.stringify(c, null, 2)); }
+      }
+    } catch (x) {}
     const qa = require('./qa');
-    const c = qa.configForUi();
-    return { ok: true, ...c };
+    let models = [];
+    try { const c2 = JSON.parse(fs.readFileSync(path.join(store.dataDir(), 'qa_config.json'), 'utf8')); models = c2.models || []; } catch (x) {}
+    return { ok: true, ...qa.configForUi(), models };
   });
 
   ipcMain.handle('qa:config:set', async (e, p) => {
     const file = path.join(store.dataDir(), 'qa_config.json');
     let c = {};
     try { if (fs.existsSync(file)) c = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (x) {}
-    if (p.baseURL) c.baseURL = String(p.baseURL).trim();
+    if (p.baseURL) c.baseURL = normalizeBaseURL(String(p.baseURL).trim());
     if (p.model) c.model = String(p.model).trim();
+    if (Array.isArray(p.models)) c.models = p.models.map((x) => (typeof x === 'string' ? { id: x } : x)).filter((x) => x && x.id).slice(0, 40);
     if (typeof p.apiKey === 'string') c.apiKey = p.apiKey.trim();
     fs.writeFileSync(file, JSON.stringify(c, null, 2));
     return { ok: true };
@@ -532,6 +554,171 @@ function registerIpc() {
     try { fs.writeFileSync(path.join(store.dataDir(), 'state.before-delete.json'), JSON.stringify(st, null, 1)); } catch (x) {}
     store.save();
     return { ok: true, name: proj.name, removedNodes: n0 - st.nodes.length, removedEdges: e0 - st.edges.length };
+  });
+
+  // ---------- 资源层 ----------
+  let resRepo = null;
+  function repo() {
+    if (!resRepo) resRepo = RES.makeRepo(RES.createLocalStorage(store.dataDir(), path.join(store.dataDir(), 'files')));
+    return resRepo;
+  }
+
+  try { require('./qa').setResourceRepo(repo); } catch (x) {}
+
+  ipcMain.handle('resource:scan', async (e, p) => {
+    const st = RES.createLocalStorage(store.dataDir());
+    const r = await st.scan(p && p.root, { limit: (p && p.limit) || 3000 });
+    if (r.error) return { error: r.error };
+    return r;
+  });
+
+  ipcMain.handle('resource:register', async (e, p) => {
+    const items = (p && p.items) || [];
+    const out = [];
+    for (const it of items) {
+      out.push(repo().add(Object.assign({ project: p.project }, it)));
+    }
+    return { ok: true, added: out.length, items: out.map((x) => x.id) };
+  });
+
+  ipcMain.handle('resource:list', async (e, p) => ({ items: repo().list(p && p.project) }));
+
+  ipcMain.handle('resource:attach', async (e, p) => repo().attach({ projectId: p.projectId, nodeId: p.nodeId, resourceId: p.resourceId, locator: p.locator, excerpt: p.excerpt }));
+  ipcMain.handle('resource:detach', async (e, p) => repo().detach({ nodeId: p.nodeId, resourceId: p.resourceId, refId: p.refId }));
+
+  ipcMain.handle('resource:refs', async (e, p) => ({ refs: repo().refsOf(p || {}) }));
+
+  ipcMain.handle('resource:snapshot', async () => repo().snapshot());
+
+  ipcMain.handle('resource:integrity', async () => ({
+    errors: repo().integrity(store.get().nodes),
+  }));
+
+  ipcMain.handle('resource:coverage', async (e, p) => repo().coverage(p && p.project));
+  ipcMain.handle('resource:verify', async (e, p) => repo().verify(p && p.project));
+
+  ipcMain.handle('tree:export', async (e, p) => {
+    try {
+      const dir = path.join(store.dataDir(), 'exports');
+      fs.mkdirSync(dir, { recursive: true });
+      const tplPath = path.join(store.dataDir(), 'export_template.json');
+      let raw = null;
+      try { raw = JSON.parse(fs.readFileSync(tplPath, 'utf8')); } catch (x) { raw = null; }
+      if (!raw) { try { fs.writeFileSync(tplPath, JSON.stringify(TPL.DEFAULT_TEMPLATE, null, 1), 'utf8'); } catch (x) {} }
+      const out = TPL.render(p.model, raw);
+      const base = String((p && p.project) || 'project').replace(/[^\w\u4e00-\u9fa5-]+/g, '_');
+      fs.writeFileSync(path.join(dir, base + '.md'), out.md, 'utf8');
+      fs.writeFileSync(path.join(dir, base + '.json'), out.json, 'utf8');
+
+      // 资源清单（人看 md / 机读 json），与主文档分离，避免破坏固定模板
+      try {
+        const cov = repo().coverage(p.project);
+        const items = repo().list(p.project);
+        const lines = [];
+        lines.push('# ' + (p.model && p.model.project ? p.model.project.name : p.project) + ' · 资源清单');
+        lines.push('');
+        lines.push('- 文件总数：' + cov.total + ' · 已引用 ' + cov.used + ' · 孤儿 ' + cov.orphan + ' · 引用边 ' + cov.refs);
+        lines.push('- 覆盖率：' + (cov.ratio == null ? '—' : Math.round(cov.ratio * 100) + '%'));
+        lines.push('');
+        lines.push('| 文件 | 大小 | 引用 | 状态 |');
+        lines.push('| --- | --- | --- | --- |');
+        items.forEach((x) => {
+          const used = (repo().refsOf({ resourceId: x.id }) || []).length;
+          lines.push('| ' + x.name + ' | ' + Math.max(1, Math.round((x.size || 0) / 1024)) + ' KB | ' + used + ' | ' + (used ? '已引用' : '孤儿') + ' |');
+        });
+        fs.writeFileSync(path.join(dir, base + '.manifest.md'), lines.join('\n') + '\n', 'utf8');
+        fs.writeFileSync(path.join(dir, base + '.manifest.json'), JSON.stringify({
+          project: p.project,
+          generatedAt: new Date().toISOString(),
+          coverage: { total: cov.total, used: cov.used, orphan: cov.orphan, refs: cov.refs, ratio: cov.ratio },
+          items: items.map((x) => ({
+            id: x.id, name: x.name, relPath: x.relPath, size: x.size, sha256: x.sha256,
+            origin: x.origin, revisions: (x.revisions || []).length,
+            refs: repo().refsOf({ resourceId: x.id }).map((r) => r.nodeId),
+          })),
+        }, null, 1), 'utf8');
+      } catch (e) { /* 资源层不可用时不阻断导出 */ }
+      return { ok: true, dir, md: base + '.md', json: base + '.json', sections: out.template.sections.filter((s) => s.enabled).map((s) => s.key) };
+    } catch (x) { return { error: x.message }; }
+  });
+
+  ipcMain.handle('ai:models', async (e, p) => {
+    const cfgFile = path.join(store.dataDir(), 'qa_config.json');
+    let cfg = {};
+    try { if (fs.existsSync(cfgFile)) cfg = JSON.parse(fs.readFileSync(cfgFile, 'utf8')); } catch (x) {}
+    let base = normalizeBaseURL(String((p && p.base) || cfg.baseURL || cfg.base || '')).replace(/\/+$/, '');
+    let key = String((p && p.key) || '').trim();
+    if (!key || key.startsWith('已保存') || key.includes('****')) key = String(cfg.apiKey || process.env.PG_QA_API_KEY || '').trim();
+    if (!/^https?:\/\//i.test(base)) base = 'https://' + base;
+    if (base === 'https://') return { error: '缺少接口地址，且本地没有保存过' };
+
+    // 候选路径：不同厂商的 /models 位置不一样（有的带版本号，有的不带）
+    const cands = [];
+    cands.push(base + '/models');
+    const noVer = base.replace(/\/v\d+$/i, '');
+    if (noVer !== base) cands.push(noVer + '/models');
+    if (/opencode\.ai/i.test(base)) cands.push('https://opencode.ai/zen/v1/models');
+    const withV1 = base + '/v1/models';
+    if (!/\/v\d+$/i.test(base)) cands.push(withV1);
+
+    const tryOne = (url) => new Promise((resolve) => {
+      const http = require(/^http:/i.test(url) ? 'http' : 'https');
+      const headers = { Accept: 'application/json' };
+      if (key) headers.Authorization = 'Bearer ' + key;
+      const req = http.get(url, { headers, timeout: 15000 }, (res) => {
+        let buf = '';
+        res.setEncoding('utf8');
+        res.on('data', (c) => { buf += c; });
+        res.on('end', () => {
+          if (res.statusCode < 200 || res.statusCode >= 300) {
+            return resolve({ url, error: 'HTTP ' + res.statusCode + ' ' + buf.slice(0, 120) });
+          }
+          try {
+            const j = JSON.parse(buf);
+            const arr = j.data || j.models || j.result || [];
+            const models = arr.map((x) => {
+              if (typeof x === 'string') return { id: x, name: x, vision: false, text: true, context: null };
+              const inp = (x.modalities && x.modalities.input) || [];
+              const ctx = (x.limit && (x.limit.context || x.limit.input)) || x.context_length || null;
+              return {
+                id: x.id || x.name || x.model,
+                name: x.name || x.id,
+                vision: inp.includes('image'),
+                text: inp.includes('text') || inp.length === 0,
+                context: ctx,
+                reasoning: !!(x.capabilities && x.capabilities.reasoning && x.capabilities.reasoning.supported),
+              };
+            }).filter((x) => x && x.id);
+            resolve(models.length ? { url, models } : { url, error: '返回里没有模型字段' });
+          } catch (x) { resolve({ url, error: '返回不是 JSON：' + buf.slice(0, 80) }); }
+        });
+      });
+      req.on('timeout', () => { req.destroy(); resolve({ url, error: '超时（15s）' }); });
+      req.on('error', (x) => resolve({ url, error: x.message }));
+    });
+
+    const tried = [];
+    for (const url of cands) {
+      const r = await tryOne(url);
+      tried.push({ url, error: r.error || null });
+      if (r.models) return { ok: true, url, models: r.models, tried };
+    }
+    return { error: tried.map((t) => t.url + ' → ' + t.error).join('；'), tried };
+  });
+
+  ipcMain.handle('export:template', async () => {
+    const tplPath = path.join(store.dataDir(), 'export_template.json');
+    try { return { template: TPL.normalize(JSON.parse(fs.readFileSync(tplPath, 'utf8'))) }; }
+    catch (x) { return { template: TPL.DEFAULT_TEMPLATE }; }
+  });
+
+  ipcMain.handle('export:template:set', async (e, p) => {
+    const tplPath = path.join(store.dataDir(), 'export_template.json');
+    const tpl = TPL.normalize(p && p.template);
+    const errs = TPL.validate(tpl);
+    if (errs.length) return { error: errs.join('; ') };
+    fs.writeFileSync(tplPath, JSON.stringify(tpl, null, 1), 'utf8');
+    return { ok: true, template: tpl };
   });
 
   ipcMain.handle('state:clear', async () => {
