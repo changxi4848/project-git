@@ -2134,6 +2134,21 @@ async function renderMembers() {
     if (!res.error) renderMembers();
   };
 
+  const imp = document.createElement('div');
+  imp.className = 'pg-editor';
+  imp.innerHTML = '<h4>数据同步</h4><div class="pg-tip">把桌面版 data/state.json 的内容重新导入（同名条目覆盖，不动成员与记录）</div>'
+    + '<div class="pg-row"><button class="btn ghost small" id="pg-reimport">从桌面版重新导入</button></div>'
+    + '<div class="pg-tip" id="pg-reimport-tip"></div>';
+  body.appendChild(imp);
+  imp.querySelector('#pg-reimport').onclick = async () => {
+    if (!confirm('用桌面版最新数据覆盖同名条目？')) return;
+    const r = await fetch('/api/admin/reimport', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
+    const tip = imp.querySelector('#pg-reimport-tip');
+    tip.textContent = r.error || ('已导入：项目 ' + r.projects + ' · 条目 ' + r.nodes);
+    tip.className = 'pg-tip ' + (r.error ? 'err' : 'ok');
+    if (!r.error) await refreshState();
+  };
+
   body.appendChild(h4('现有成员'));
   (r.users || []).forEach((u) => {
     const row = document.createElement('div');

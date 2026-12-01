@@ -82,7 +82,25 @@ server/
 `desktop/qa.js`（问答）、`desktop/export-template.js`（导出模板）、`desktop/engine.js`（检索）、
 `desktop/web/*`（整个前端）**原样复用**；前端通过 `/__pg_shim.js` 把 `window.api.*` 映射成 HTTP。
 
+
+## 在线预览
+
+| 格式 | 方式 |
+|---|---|
+| Markdown | 服务端渲染成 HTML（marked） |
+| PDF | 浏览器内嵌 iframe |
+| Word (.docx) | mammoth 转 HTML（保留标题、表格、列表） |
+| 图片 / 文本 / JSON / CSV | 直接展示 |
+
+入口：`/viewer.html?id=<resourceId>`；从条目点「在应用内打开」会经 `/api/view?node=` 302 过去。
+
+## 与桌面版同步
+
+- 首次启动自动导入 `data/state.json`；
+- 之后桌面版有新内容：管理员 → 成员页 →「从桌面版重新导入」（`POST /api/admin/reimport`，按 id 覆盖节点，不动成员与审计）。
+
 ## 已知边界
+
 
 - 没有邮件邀请、没有找回密码（管理员直接重置需手工改库）；
 - 没有文件版本历史 UI（数据库里有 `revisions` 字段，页面只显示当前版本）；

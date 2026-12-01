@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>预览 · 项目Git</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#F7F9FC;font:14px/1.75 "Microsoft YaHei",-apple-system,sans-serif;color:#273448}
+  header{position:sticky;top:0;display:flex;align-items:center;gap:10px;height:46px;padding:0 16px;
+    background:#fff;border-bottom:1px solid #E3E9F0;z-index:5}
+  header b{font-size:13px;color:#172033;font-weight:600}
+  header .meta{font-size:11.5px;color:#98A5B1}
+  header .sp{flex:1}
+  header a,header button{font-size:12px;color:#2C5C8F;text-decoration:none;border:1px solid #D3E3F5;
+    background:#EAF2FC;border-radius:7px;padding:4px 10px;cursor:pointer}
+  main{max-width:900px;margin:0 auto;padding:22px 20px 60px;background:#fff;min-height:calc(100vh - 46px)}
+  h1,h2,h3{line-height:1.4;color:#172033}
+  h1{font-size:22px}h2{font-size:18px}h3{font-size:15px}
+  p,li{font-size:14px}
+  pre{background:#F5F8FC;border:1px solid #E6EDF6;border-radius:8px;padding:12px;overflow:auto;font-size:12.5px}
+  code{background:#F1F5FA;border-radius:4px;padding:1px 5px;font-size:12.5px}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:13px}
+  th,td{border:1px solid #E6EDF6;padding:6px 10px;text-align:left}
+  th{background:#F7FAFD}
+  blockquote{margin:12px 0;padding:8px 12px;border-left:3px solid #D6E2F0;background:#FAFCFF;color:#4A5563}
+  .pdf{width:100%;height:calc(100vh - 46px);border:0}
+  .img{max-width:100%;border-radius:8px;border:1px solid #E6EDF6}
+  .err{color:#B42318;background:#FDECEA;border:1px solid #F5C2C0;border-radius:8px;padding:12px}
+  .loading{color:#98A5B1;padding:20px 0}
+</style>
+</head>
+<body>
+<header>
+  <b id="name">加载中…</b>
+  <span class="meta" id="meta"></span>
+  <span class="sp"></span>
+  <a id="dl" href="#" download>下载原文件</a>
+</header>
+<main id="body"><div class="loading">正在加载…</div></main>
+
+<script src="/vendor/marked.min.js"></script>
+<script src="/vendor/mammoth.browser.min.js"></script>
+<script>
+(function () {
+  const id = new URLSearchParams(location.search).get('id') || '';
+  const body = document.getElementById('body');
+  const nameEl = document.getElementById('name');
+  const metaEl = document.getElementById('meta');
+  const dl = document.getElementById('dl');
+
+  function fail(msg) {
+    body.innerHTML = '<div class="err">' + msg + '</div>';
+  }
+
+  async function boot() {
+    if (!id) return fail('缺少文件 id');
+    const meta = await fetch('/api/resource?id=' + encodeURIComponent(id), { credentials: 'same-origin' }).then(r => r.json());
+    if (meta.error) return fail(meta.error);
+    nameEl.textContent = meta.name;
+    metaEl.textContent = Math.max(1, Math.round((meta.size || 0) / 1024)) + ' KB · ' + (meta.ext || '');
+    dl.href = '/api/file/' + encodeURIComponent(id);
+    dl.setAttribute('download', meta.name);
+
+    const url = '/api/file/' + encodeURIComponent(id);
+    const ext = (meta.ext || '').toLowerCase();
+
+    if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'].includes(ext)) {
+      body.innerHTML = '<img class="img" src="' + url + '" alt="">';
+      return;
+    }
+    if (ext === '.pdf') {
+      body.innerHTML = '<iframe class="pdf" src="' + url + '"></iframe>';
+      body.style.padding = '0'; body.style.maxWidth = 'none';
+      return;
+    }
+    if (ext === '.md' || ext === '.markdown') {
+      const text = await fetch(url, { credentials: 'same-origin' }).then(r => r.text());
+      body.innerHTML = marked.parse(text);
+      return;
+    }
+    if (ext === '.txt' || ext === '.log' || ext === '.json' || ext === '.csv') {
+      const text = await fetch(url, { credentials: 'same-origin' }).then(r => r.text());
+      body.innerHTML = '<pre></pre>';
+      body.querySelector('pre').textContent = text;
+      return;
+    }
+    if (ext === '.docx') {
+      const buf = await fetch(url, { credentials: 'same-origin' }).then(r => r.arrayBuffer());
+      const out = await mammoth.convertToHtml({ arrayBuffer: buf });
+      body.innerHTML = out.value || '<div class="err">这份 Word 里没有可显示的正文</div>';
+      return;
+    }
+    // 其它类型：给出下载入口
+    body.innerHTML = '<div class="loading">这个格式不支持在线预览，请点右上角下载。</div>';
+  }
+  boot().catch(e => fail('加载失败：' + e.message));
+})();
+</script>
+</body>
+</html>

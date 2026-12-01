@@ -178,10 +178,10 @@ const SHIM = `
     clearAll: () => ({ error: '不支持清空' }),
     resetState: () => ({ error: '不支持重置' }),
     reveal: () => ({ error: '团队版不支持打开本机文件夹' }),
-    openFile: (p) => { if (p && p.nodeId) window.open('/api/open?node=' + encodeURIComponent(p.nodeId), '_blank'); return { ok: true }; },
+    openFile: (p) => { if (p && p.nodeId) window.open('/api/view?node=' + encodeURIComponent(p.nodeId), '_blank'); return { ok: true }; },
     openExtern: () => ({ error: '不支持' }),
     preview: () => ({ error: '不支持' }),
-    openPdf: (p) => { if (p && p.nodeId) window.open('/api/open?node=' + encodeURIComponent(p.nodeId), '_blank'); return { ok: true }; },
+    openPdf: (p) => { if (p && p.nodeId) window.open('/api/view?node=' + encodeURIComponent(p.nodeId), '_blank'); return { ok: true }; },
     aiModels: () => ({ error: '服务端配置' }),
     exportTemplate: () => J('/api/export-template'),
     setExportTemplate: () => ({ error: '暂不支持' }),
@@ -470,6 +470,14 @@ async function handleApi(req, res, url, user) {
     return sendJson(res, 200, { ok: true, resource });
   }
 
+  if (p === '/api/resource') {
+    const id = url.searchParams.get('id') || '';
+    const row = db.prepare('SELECT json FROM resources WHERE id = ?').get(id);
+    if (!row) return sendJson(res, 404, { error: '资源不存在' });
+    const r = JSON.parse(row.json);
+    return sendJson(res, 200, { id: r.id, name: r.name, ext: r.ext || '', size: r.size || 0, sha256: r.sha256 || null });
+  }
+
   if (p.startsWith('/api/file/')) {
     const id = decodeURIComponent(p.slice('/api/file/'.length));
     const row = db.prepare('SELECT json FROM resources WHERE id = ?').get(id);
@@ -479,6 +487,18 @@ async function handleApi(req, res, url, user) {
     const ext = path.extname(r.name).toLowerCase();
     res.setHeader('Content-Disposition', 'inline; filename="' + encodeURIComponent(r.name) + '"');
     return send(res, 200, fs.readFileSync(r.absPath), MIME[ext] || 'application/octet-stream');
+  }
+
+  if (p === '/api/view') {
+    const nodeId = url.searchParams.get('node');
+    const refs = DB.listRefs(db, null).filter((x) => x.nodeId === nodeId);
+    if (refs.length) return send(res, 302, '', 'text/plain', { Location: '/viewer.html?id=' + encodeURIComponent(refs[0].resourceId) });
+    const n = DB.getNode(db, nodeId);
+    if (n && n.source && n.source.file) {
+      const row = db.prepare('SELECT json FROM resources WHERE json LIKE ?').get('%' + n.source.file + '%');
+      if (row) return send(res, 302, '', 'text/plain', { Location: '/viewer.html?id=' + encodeURIComponent(JSON.parse(row.json).id) });
+    }
+    return sendJson(res, 404, { error: '这条记录没有可打开的文件' });
   }
 
   if (p === '/api/open') {
@@ -507,14 +527,41 @@ async function handleApi(req, res, url, user) {
     return send(res, 200, out.md, 'text/markdown; charset=utf-8');
   }
 
+  if (p === '/api/admin/reimport' && req.method === 'POST') {
+    if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能导入' });
+    const st = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'data', 'state.json'), 'utf8'));
+    const now = new Date().toISOString();
+    let n = 0, pj = 0;
+    (st.projects || []).forEach((pr) => {
+      const exists = db.prepare('SELECT 1 FROM projects WHERE id = ?').get(pr.id);
+      if (!exists) { db.prepare('INSERT INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)').run(pr.id, pr.name, now, now); pj++; }
+      else db.prepare('UPDATE projects SET name = ?, updated_at = ? WHERE id = ?').run(pr.name, now, pr.id);
+    });
+    (st.nodes || []).forEach((node) => {
+      if (node.status === 'deleted') return;
+      DB.upsertNode(db, node, user);
+      n++;
+    });
+    DB.writeAudit(db, { user, action: 'admin.reimport', after: { nodes: n, projects: pj } });
+    return sendJson(res, 200, { ok: true, projects: pj, nodes: n });
+  }
+
   if (p === '/api/export-template') return sendJson(res, 200, { template: TPL.DEFAULT_TEMPLATE });
 
   return sendJson(res, 404, { error: '未知接口: ' + p });
 }
 
 /* ---------- 静态 ---------- */
+const PUBLIC_DIR = path.join(__dirname, 'public');
+function servePublic(res, rel) {
+  const f = path.join(PUBLIC_DIR, rel);
+  if (!f.startsWith(PUBLIC_DIR) || !fs.existsSync(f)) return send(res, 404, 'not found');
+  return send(res, 200, fs.readFileSync(f), MIME[path.extname(f).toLowerCase()] || 'text/html; charset=utf-8');
+}
+
 function serveStatic(req, res, url, user) {
   let rel = decodeURIComponent(url.pathname);
+  if (rel === '/viewer.html') return servePublic(res, 'viewer.html');
   if (rel === '/' || rel === '') {
     if (!user) return send(res, 200, LOGIN_HTML, MIME['.html']);
     rel = '/index.html';
