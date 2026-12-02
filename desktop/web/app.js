@@ -61,7 +61,7 @@ function renderTabs() {
     const meta = document.createElement('span');
     meta.className = 'cnt';
     const unread = ns.filter((x) => x._unread).length;
-    meta.textContent = ns.length + ' 条' + (last ? ' · ' + last.slice(5, 10) : '') + (unread ? ' · ' + unread + ' 新' : '');
+    meta.textContent = ns.length + ' · ' + (last ? last.slice(5, 10) : '—') + (unread ? ' · ' + unread + '新' : '');
     b.appendChild(nm); b.appendChild(meta);
     b.onclick = () => setProject(p.id);
     box.appendChild(b);
@@ -111,6 +111,18 @@ function wrapText(text, maxW, font, maxLines) {
     } else cur = t;
   }
   if (cur && lines.length < LIMIT) lines.push(cur);
+  // 避免末行只剩一个字（"规则" 被拆成 "规" / "则"）
+  if (lines.length > 1) {
+    const lastLine = lines[lines.length - 1];
+    if (Array.from(lastLine).length === 1) {
+      const prevChars = Array.from(lines[lines.length - 2]);
+      if (prevChars.length > 3) {
+        const moved = prevChars.pop();
+        lines[lines.length - 2] = prevChars.join('');
+        lines[lines.length - 1] = moved + lastLine;
+      }
+    }
+  }
   ctx.restore();
   return lines.length ? lines : [text];
 }
@@ -1944,15 +1956,17 @@ function initComposer() {
   if (saved.effort) effSel.value = saved.effort;
   if (saved.perm === 'global' || saved.perm === 'workspace') permSel.value = saved.perm;
 
+  const shortModel = (id) => String(id || '').replace(/^opencode-go\//, '').replace(/^opencode\//, '');
+
   const fill = (models, current) => {
     modelSel.innerHTML = '<option value="">默认</option>';
     (models || []).forEach((id) => {
-      const o = document.createElement('option'); o.value = id; o.textContent = id;
+      const o = document.createElement('option'); o.value = id; o.textContent = shortModel(id); o.title = id;
       modelSel.appendChild(o);
     });
     if (current) {
       if (![...modelSel.options].some((o) => o.value === current)) {
-        const o = document.createElement('option'); o.value = current; o.textContent = current; modelSel.appendChild(o);
+        const o = document.createElement('option'); o.value = current; o.textContent = shortModel(current); o.title = current; modelSel.appendChild(o);
       }
       modelSel.value = current;
     }
@@ -2087,7 +2101,8 @@ async function renderResources() {
       if (!v.missing.length) return toast('全部 ' + v.total + ' 个文件都在');
       toast('有 ' + v.missing.length + ' 个文件找不到：' + v.missing.slice(0, 2).map((x) => x.name).join('、'));
     };
-    scanRow.appendChild(scanBtn); scanRow.appendChild(verifyBtn);
+    if (!window.__PG_WEB__) scanRow.appendChild(scanBtn);
+    scanRow.appendChild(verifyBtn);
     body.appendChild(scanRow);
 
     const filterRow = document.createElement('div');
@@ -4032,3 +4047,17 @@ function bundleModeDialog(onPick) {
   box.querySelector('[data-a="ref"]').onclick = () => { close(); onPick('referenced'); };
   box.querySelector('[data-a="all"]').onclick = () => { close(); onPick('all'); };
 }
+
+
+/* 提问空态里的示例问题：点一下直接问 */
+window.addEventListener('DOMContentLoaded', function () {
+  if (!window.__PG_WEB__) return;
+  document.addEventListener('click', function (e) {
+    const b = e.target.closest && e.target.closest('#ask-body .pg-ask-chips button');
+    if (!b) return;
+    const q = b.getAttribute('data-q') || b.textContent;
+    const inp = document.getElementById('ask-input');
+    if (inp) inp.value = q;
+    if (typeof submitAsk === 'function') submitAsk();
+  });
+});

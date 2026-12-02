@@ -62,7 +62,7 @@ canvas{position:fixed; inset:46px 0 0 0; width:100%; height:calc(100% - 46px); d
 .src-loc{font-size:11px; color:var(--dim); margin-top:2px}
 .src-ex{font-size:12px; color:#4B5563; margin-top:8px; background:#fff; border:1px solid var(--line2);
   border-radius:6px; padding:8px; white-space:pre-wrap; max-height:120px; overflow:auto}
-.kv{display:grid; grid-template-columns:70px 1fr; gap:4px 8px; font-size:12px; color:#374151}
+.kv{display:grid; grid-template-columns:56px 1fr; gap:4px 10px; font-size:12px; color:#374151}
 .kv .k{color:var(--dim)}
 .rel{margin-bottom:4px; font-size:12px; color:#4B5563; cursor:pointer}
 .rel:hover{color:var(--accent)}
@@ -193,7 +193,7 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .rail-t b{margin-left:auto; cursor:pointer; color:#5B6673; font-weight:400}
 .rail-sep{height:1px; background:#E3E9F0; margin:8px 12px}
 .rail-nav{padding:0 6px}
-.rn{display:flex; align-items:center; gap:9px; padding:7px 8px; border-radius:8px;
+.rn{display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:7px;
     font-size:12px; color:#5B6673; cursor:pointer}
 .rn:hover{background:#EDF2F8; color:#0F172A}
 .rn i{font-style:normal; width:14px; text-align:center; color:#98A5B1; font-size:12px}
@@ -211,8 +211,8 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 #tabs .tab.on{background:linear-gradient(180deg,#FFFFFF,#F4F8FD); border-color:#D9E4F0;
               box-shadow:0 1px 3px rgba(31,58,95,.07)}
 #tabs .tab .dot{width:7px; height:7px; border-radius:50%; flex:0 0 7px; background:#5AA9D6}
-#tabs .tab .nm{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-#tabs .tab .cnt{font-size:10px; color:#98A5B1}
+#tabs .tab .nm{flex:1 1 auto; min-width:52px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#tabs .tab .cnt{font-size:9.5px; color:#98A5B1; letter-spacing:-.2px; flex:0 0 auto}
 
 /* 中栏 */
 .mid{flex:1 1 auto; min-width:0; display:flex; flex-direction:column; background:#EDF1F7}
@@ -802,3 +802,21 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .recent-diff{margin:2px 0 8px 8px; padding:4px 6px}
 .recent-diff table{font-size:11px}
 .recent-row button{margin-left:6px; padding:1px 7px; font-size:10.5px}
+
+
+/* 通用隐藏（此前只对具体组件生效，导致空态提示会漏出来） */
+.hidden{display:none !important}
+
+
+/* 提问空态：更像"引导"而不是一个输入框 */
+.ask-empty.pg-ask-hero{display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:6px; border:0; background:transparent; padding:26px 14px; text-align:center}
+.pg-ask-icon{font-size:20px; color:#9BB0C9; line-height:1}
+.pg-ask-title{font-size:13.5px; color:#273448; font-weight:600}
+.pg-ask-sub{font-size:11.5px; color:#98A5B1; margin-bottom:6px}
+.pg-ask-chips{display:flex; flex-direction:column; gap:6px; width:100%; max-width:280px}
+.pg-ask-chips button{border:1px solid #E1E9F3; background:#FBFCFE; color:#3A4654; font:400 12px "Microsoft YaHei";
+  padding:7px 10px; border-radius:8px; cursor:pointer; text-align:left}
+.pg-ask-chips button:hover{background:#F2F7FD; border-color:#CBDCEB; color:#1F3A5F}
+/* 模型/思考/权限 三个下拉：别把模型名截太狠 */
+#ask .row select, .ask-tools select{min-width:104px; max-width:170px; text-overflow:ellipsis}

@@ -15,7 +15,7 @@
 
   const DEFAULTS = {
     trunkX: 0,
-    trunkCardW: 230,
+    trunkCardW: 256,
     trunkSideGap: 44,
     hGap: 28,
     levelGap: 112,
