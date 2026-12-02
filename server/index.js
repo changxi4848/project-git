@@ -356,6 +356,10 @@ const SHIM = `
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
   }
 
+  if (location.search.indexOf('railoff=1') >= 0) {
+    setTimeout(function () { try { document.body.classList.add('pg-rail-off'); } catch (e) {} }, 2400);
+  }
+
   if (location.search.indexOf('sheet=1') >= 0) {
     setTimeout(function () {
       try { document.body.classList.add('pg-sheet'); } catch (e) {}

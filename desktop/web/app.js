@@ -4524,3 +4524,37 @@ window.addEventListener('DOMContentLoaded', function () {
     if (e.key === 'Escape' && document.body.classList.contains('pg-sheet')) close();
   });
 });
+
+/* 窄屏：左栏收起/展开（记住选择） */
+window.addEventListener('DOMContentLoaded', function () {
+  if (!window.__PG_WEB__) return;
+  const KEY = 'pg.rail.off';
+  if (localStorage.getItem(KEY) === '1') document.body.classList.add('pg-rail-off');
+  const btn = document.createElement('button');
+  btn.id = 'pg-rail-btn';
+  btn.type = 'button';
+  btn.textContent = '项目列表';
+  document.body.appendChild(btn);
+  const sync = () => {
+    const off = document.body.classList.contains('pg-rail-off');
+    btn.textContent = '项目列表';
+    try { localStorage.setItem(KEY, off ? '1' : '0'); } catch (e) {}
+  };
+  // 只在窄屏显示收起入口：把「项目 +」旁的收起按钮作为开关
+  const head = document.querySelector('.rail-t');
+  if (head && !head.querySelector('#pg-rail-collapse')) {
+    const c = document.createElement('b');
+    c.id = 'pg-rail-collapse';
+    c.textContent = '«';
+    c.title = '收起项目列表';
+    c.style.cssText = 'margin-left:6px; cursor:pointer; color:#98A5B1; font-weight:400';
+    c.onclick = function () {
+      if (!window.matchMedia('(max-width: 900px)').matches) return;
+      document.body.classList.add('pg-rail-off');
+      sync();
+    };
+    head.appendChild(c);
+  }
+  btn.onclick = function () { document.body.classList.remove('pg-rail-off'); sync(); };
+  sync();
+});

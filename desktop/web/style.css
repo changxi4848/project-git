@@ -1020,7 +1020,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
   }
   #pg-sheet-btn:active{transform:translateY(1px)}
   .splitter{display:none}
-  #rail{min-width:150px !important; max-width:170px !important}
+  .left{min-width:150px !important; max-width:170px !important}
 }
 
 #pg-sheet-close{display:none}
@@ -1031,4 +1031,21 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
     background:#fff; color:#5B6673; font-size:15px; line-height:1; cursor:pointer;
   }
   body.pg-sheet #pg-sheet-close:hover{background:#F2F7FD; color:#1F3A5F}
+}
+
+
+/* ---- 窄屏：左栏也可收起 ---- */
+#pg-rail-btn{display:none}
+@media (max-width: 900px){
+  body.pg-rail-off .left{display:none !important}
+  body.pg-rail-off #sp-left{display:none}
+  body.pg-rail-off #pg-rail-btn{
+    display:flex; position:fixed; left:14px; bottom:96px; z-index:80; align-items:center; gap:6px;
+    height:36px; padding:0 14px; border-radius:18px; background:#fff; color:#1F3A5F;
+    border:1px solid #D9E3EF; font:500 12.5px "Microsoft YaHei"; cursor:pointer;
+    box-shadow:0 6px 18px rgba(15,23,42,.12);
+  }
+  /* 状态栏次要信息让位 */
+  .statusbar > span:last-child{display:none}
+  #btn-dbg{display:none}
 }
