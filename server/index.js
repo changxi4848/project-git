@@ -301,6 +301,20 @@ const SHIM = `
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
   }
 
+  if (location.search.indexOf('recentref=1') >= 0) {
+    setTimeout(function () {
+      try {
+        var b = document.getElementById('rail-recent');
+        if (b) b.click();
+        setTimeout(function () {
+          var btns = Array.prototype.filter.call(document.querySelectorAll('.recent-row button'), function (x) { return x.textContent === '看改动'; });
+          var target = btns.find(function (b2) { return /挂载|清除/.test((b2.closest('.recent-row') || {}).textContent || ''); });
+          if (target) target.click();
+        }, 1500);
+      } catch (e) {}
+    }, 2200);
+  }
+
   if (location.search.indexOf('recentdiff=1') >= 0) {
     setTimeout(function () {
       try {
@@ -869,7 +883,7 @@ async function handleApi(req, res, url, user) {
     const ref = { id, projectId: b.projectId || r.project, nodeId: b.nodeId, resourceId: b.resourceId, locator: b.locator || { kind: 'whole' }, excerpt: b.excerpt || '', createdAt: Date.now() };
     db.prepare('INSERT OR REPLACE INTO refs (id, project_id, node_id, resource_id, json) VALUES (?, ?, ?, ?, ?)')
       .run(id, ref.projectId, ref.nodeId, ref.resourceId, JSON.stringify(ref));
-    DB.writeAudit(db, { user, action: 'ref.attach', projectId: ref.projectId, nodeId: ref.nodeId, after: ref });
+    DB.writeAudit(db, { user, action: 'ref.attach', projectId: ref.projectId, nodeId: ref.nodeId, after: Object.assign({}, ref, { name: r.name }) });
     return sendJson(res, 200, { ok: true, ref });
   }
   if (p === '/api/refs/batch' && req.method === 'POST') {
@@ -910,7 +924,13 @@ async function handleApi(req, res, url, user) {
       db.prepare('DELETE FROM refs WHERE id = ?').run(r.id);
       removed++;
     });
-    if (removed) DB.writeAudit(db, { user, action: 'ref.detach', projectId: before[0].projectId, nodeId: b.nodeId, before: before.map((r) => ({ resourceId: r.resourceId })) });
+    if (removed) {
+      const names = before.map((r) => {
+        const row = db.prepare('SELECT json FROM resources WHERE id = ?').get(r.resourceId);
+        return { resourceId: r.resourceId, name: row ? JSON.parse(row.json).name : r.resourceId };
+      });
+      DB.writeAudit(db, { user, action: 'ref.detach', projectId: before[0].projectId, nodeId: b.nodeId, before: names });
+    }
     return sendJson(res, 200, { ok: true, removed });
   }
 

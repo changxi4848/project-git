@@ -3565,7 +3565,7 @@ async function renderRecent(scopeAll) {
       if (body) body.appendChild(row);
 
       // 字段级改动：点一下展开
-      const DIFFABLE = ['node.update', 'sync.apply', 'node.rollback'];
+      const DIFFABLE = ['node.update', 'sync.apply', 'node.rollback', 'ref.attach', 'ref.detach', 'ref.batch'];
       const diffs = DIFFABLE.includes(it.action) ? diffAudit(it) : [];
       if (diffs.length) {
         const more = document.createElement('button');
@@ -3806,6 +3806,23 @@ function openPaste(row, item) {
 
 /* 审计记录的字段级差异 */
 function diffAudit(it) {
+  // 引用类动作：直接列文件名
+  if (['ref.attach', 'ref.detach', 'ref.batch'].includes(it.action)) {
+    const parse = (x) => { try { return x ? JSON.parse(x) : null; } catch (e) { return null; } };
+    const b = parse(it.before_json), af = parse(it.after_json);
+    const nameOf = (x) => (x && (x.name || x.resourceId)) || '（未知文件）';
+    const short = (s) => String(s || '').slice(0, 10);
+    if (it.action === 'ref.attach') {
+      return [{ label: '挂载文件', before: '—', after: af ? (af.name || short(af.resourceId)) : '—' }];
+    }
+    if (it.action === 'ref.detach') {
+      const list = Array.isArray(b) ? b : (b ? [b] : []);
+      return [{ label: '清除引用', before: list.map(nameOf).join('、') || '—', after: '（已移除）' }];
+    }
+    const names = (af && af.names) || [];
+    return [{ label: '批量挂载', before: '—', after: (af && af.count ? af.count + ' 个：' : '') + names.join('、') }];
+  }
+
   const LABEL = { title: '标题', type: '类型', status: '状态', summary: '简介', parent: '父节点', extra: '字段' };
   let b = null, af = null;
   try { b = it.before_json ? JSON.parse(it.before_json) : null; } catch (e) {}
