@@ -351,6 +351,15 @@ function roundRect(x, y, w, h, r) {
 }
 
 /* 缩得很小时只画轮廓与色条，避免文字糊成一片 */
+function tnameWpFor(n) {
+  const t = TYPE_NAME[n.type] || n.type || '';
+  const prev = ctx.font;
+  ctx.font = '600 13px "Microsoft YaHei"';
+  const w = ctx.measureText(t).width + 16;
+  ctx.font = prev;
+  return w;
+}
+
 function drawCardLod(it, hot) {
   const { x, y, w, h, n } = it;
   const dead = n.status === 'abandoned' || n.status === 'superseded';
@@ -491,6 +500,21 @@ function drawCard(it, hot) {
   ctx.textBaseline = 'middle';
   const dateStr = two ? String(n.content_at || '') : String(n.content_at || '').slice(5);
   ctx.fillText(dateStr, padX, metaY);
+  // 创建人：跟在日期后面，空间不够就省略
+  const creator = String(n._createdByName || '').trim();
+  if (creator) {
+    const dw = ctx.measureText(dateStr).width;
+    const avail = (x0 + w - 14 - tnameWpFor(n)) - (padX + dw + 10);
+    if (avail > 24) {
+      let who = creator.length > 4 ? creator.slice(0, 4) : creator;
+      ctx.font = '400 11px "Microsoft YaHei"';
+      while (who.length > 1 && ctx.measureText(who).width > avail) who = who.slice(0, -1);
+      ctx.fillStyle = '#98A5B1';
+      ctx.fillText(who, padX + dw + 8, metaY + 0.5);
+      ctx.font = '600 14px "Microsoft YaHei"';
+      ctx.fillStyle = '#475467';
+    }
+  }
 
   // 类型胶囊（右下）
   const tname = TYPE_NAME[n.type] || n.type;
@@ -2571,7 +2595,7 @@ function webEditor(n) {
     btn.onclick = () => { editorOpen = true; select(n.id); };
     const hint = document.createElement('span');
     hint.className = 'pg-tip';
-    hint.textContent = n._updatedAt ? ('最后修改：' + (n._updatedBy || '-') + ' · ' + String(n._updatedAt).replace('T', ' ').slice(0, 16)) : '';
+    hint.textContent = (n._createdByName ? ('创建人：' + n._createdByName + '　') : '') + (n._updatedAt ? ('最后修改：' + (n._updatedBy || '-') + ' · ' + String(n._updatedAt).replace('T', ' ').slice(0, 16)) : '');
     bar.appendChild(btn);
     bar.appendChild(hint);
     return bar;
