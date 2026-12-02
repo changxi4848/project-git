@@ -948,3 +948,15 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 .pg-editor label.pg-l input{display:block; width:100%; margin-top:4px; box-sizing:border-box; height:30px;
   border:1px solid #DDE5EE; border-radius:7px; padding:0 9px; font:400 12.5px "Microsoft YaHei"; color:#273448}
 .pg-editor label.pg-l input:focus{outline:none; border-color:#9BB0C9}
+
+
+/* 项目行：hover 才出现的「更多」 */
+#tabs .tab{position:relative; padding-right:26px}
+.tab-more{position:absolute; right:4px; top:50%; transform:translateY(-50%);
+  width:18px; height:18px; line-height:16px; text-align:center; border-radius:5px;
+  color:#8A97A5; font-weight:400; font-size:13px; opacity:0; transition:opacity .12s, background .12s}
+#tabs .tab:hover .tab-more{opacity:1}
+.tab-more:hover{background:#E7EEF6; color:#1F3A5F}
+
+/* 修改历史：展开后限高，避免把面板撑太长 */
+.pg-hist-body{max-height:220px; overflow:auto}

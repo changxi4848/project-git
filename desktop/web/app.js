@@ -61,6 +61,18 @@ function renderTabs() {
     const meta = document.createElement('span');
     meta.className = 'cnt';
     const unread = ns.filter((x) => x._unread).length;
+    if (!b.querySelector('.tab-more')) {
+      const more = document.createElement('b');
+      more.className = 'tab-more';
+      more.textContent = '⋯';
+      more.title = '更多操作';
+      more.onclick = function (e) {
+        e.stopPropagation();
+        const r = more.getBoundingClientRect();
+        showProjectMenu(r.left - 60, r.bottom + 4, p);
+      };
+      b.appendChild(more);
+    }
     meta.innerHTML = esc2(String(ns.length))
       + '<span class="cnt-date"> · ' + esc2(last ? last.slice(5, 10) : '—') + '</span>'
       + (unread ? ' · ' + unread + '新' : '');
@@ -3409,8 +3421,9 @@ function showProjectMenu(x, y, p) {
   const m = document.createElement('div');
   m.className = 'pg-menu';
   m.style.left = x + 'px'; m.style.top = y + 'px';
-  const canWrite = window.PGPerm ? PGPerm.can('project.create') : false;
-  const canDel = window.PGPerm ? PGPerm.can('project.delete') : false;
+  const perm = (action, fallback) => (typeof PGPerm !== 'undefined' ? PGPerm.can(action) : (fallback ? fallback() : false));
+  const canWrite = perm('project.create', window.__PG_CAN_WRITE__);
+  const canDel = perm('project.delete', window.__PG_IS_ADMIN__);
   m.innerHTML = '<div data-a="open">打开</div>'
     + (canWrite ? '<div data-a="rename">重命名</div>' : '')
     + (canDel ? '<div data-a="delete" class="danger">删除项目</div>' : '');
