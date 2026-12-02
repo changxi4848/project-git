@@ -2004,7 +2004,7 @@ async function renderResources() {
     const bar = document.createElement('div');
     bar.className = 'res-cov';
     bar.innerHTML = '<div class="res-bar"><i style="width:' + (cov.ratio == null ? 0 : Math.round(cov.ratio * 100)) + '%"></i></div>'
-      + '<div class="res-stat">已引用 <b>' + cov.used + '</b> / 共 <b>' + cov.total + '</b> · 孤儿 <b>' + cov.orphan + '</b> · 引用 ' + cov.refs + ' 条' + (cov.ratio == null ? '（尚无资源）' : '') + '</div>';
+      + '<div class="res-stat">共 <b>' + cov.total + '</b> 个文件 · 已引用 <b>' + cov.used + '</b> · 孤儿 <b>' + cov.orphan + '</b> · 引用 ' + cov.refs + ' 条' + (cov.ratio == null ? '（尚无资源）' : '') + '</div>';
     body.appendChild(bar);
 
     const scanRow = document.createElement('div');
@@ -2045,10 +2045,20 @@ async function renderResources() {
     body.appendChild(filterRow);
     const applyFilter = () => {
       const q = (filterRow.querySelector('#pg-res-filter').value || '').trim().toLowerCase();
-      body.querySelectorAll('.res-filterable').forEach((row) => {
-        const n = row.dataset.name || '';
-        row.style.display = (!q || n.includes(q)) ? '' : 'none';
-      });
+      const check = (wrapId, emptyId) => {
+        const wrap = document.getElementById(wrapId);
+        const empty = document.getElementById(emptyId);
+        if (!wrap) return;
+        let shown = 0;
+        wrap.querySelectorAll('.res-filterable').forEach((row) => {
+          const hit = !q || (row.dataset.name || '').includes(q);
+          row.style.display = hit ? '' : 'none';
+          if (hit) shown++;
+        });
+        if (empty) empty.classList.toggle('hidden', !(q && shown === 0));
+      };
+      check('pg-orphan-wrap', 'pg-orphan-empty');
+      check('pg-used-wrap', 'pg-used-empty');
     };
     filterRow.querySelector('#pg-res-filter').oninput = applyFilter;
 
@@ -2096,6 +2106,14 @@ async function renderResources() {
       body.appendChild(div('summary', '没有孤儿文件。'));
     } else {
       const projNodes = S.nodes.filter((x) => x.project === curProject && x.status !== 'deleted');
+      const orphanWrap = document.createElement('div');
+      orphanWrap.id = 'pg-orphan-wrap';
+      body.appendChild(orphanWrap);
+      const orphanEmpty = document.createElement('div');
+      orphanEmpty.className = 'pg-tip hidden';
+      orphanEmpty.id = 'pg-orphan-empty';
+      orphanEmpty.textContent = '没有匹配的文件';
+      body.appendChild(orphanEmpty);
       cov.orphans.slice(0, 40).forEach((o) => {
         const row = document.createElement('div');
         row.className = 'res-row orphan-row res-filterable';
@@ -2148,7 +2166,7 @@ async function renderResources() {
         row.appendChild(view);
         row.appendChild(sel);
         row.appendChild(btn);
-        body.appendChild(row);
+        orphanWrap.appendChild(row);
       });
     }
 
@@ -2156,6 +2174,15 @@ async function renderResources() {
     if (!used.length) {
       body.appendChild(div('summary', '还没有被引用的文件。'));
     } else {
+      const usedWrap = document.createElement('div');
+      usedWrap.id = 'pg-used-wrap';
+      body.appendChild(usedWrap);
+      const usedEmpty = document.createElement('div');
+      usedEmpty.className = 'pg-tip hidden';
+      usedEmpty.id = 'pg-used-empty';
+      usedEmpty.textContent = '没有匹配的文件';
+      body.appendChild(usedEmpty);
+
       used.forEach((res) => {
         const refs = refsByRes.get(res.id) || [];
         const wrap = document.createElement('div');
@@ -2179,7 +2206,7 @@ async function renderResources() {
         });
         head.onclick = () => list.classList.toggle('hidden');
         wrap.appendChild(head); wrap.appendChild(list);
-        body.appendChild(wrap);
+        usedWrap.appendChild(wrap);
       });
     }
   }
