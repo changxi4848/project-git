@@ -2197,6 +2197,7 @@ function webEditor(n) {
     + '</div>'
     + '<div class="pg-row">'
     + '<button class="btn primary small" id="pg-e-save">保存修改</button>'
+    + '<button class="btn ghost small" id="pg-diff-btn">看看改了啥</button>'
     + '<button class="btn ghost small" id="pg-e-upload">上传材料并挂载</button>'
     + '<button class="btn ghost small" id="pg-e-addchild">＋ 子节点</button>'
     + '<button class="btn ghost small" id="pg-e-del">删除</button>'
@@ -2215,6 +2216,13 @@ function webEditor(n) {
     options.map((x) => '<option value="' + esc2(x.id) + '"' + ((n.parent || (n.parents && n.parents[0])) === x.id ? ' selected' : '') + '>' + esc2(x.title) + '</option>').join('') +
     '</select>';
   box.appendChild(parentRow);
+
+  // 简介
+  const sumRow = document.createElement('label');
+  sumRow.className = 'pg-l';
+  sumRow.innerHTML = '简介<textarea id="pg-e-summary" rows="3" placeholder="一句话结论"></textarea>';
+  box.appendChild(sumRow);
+  box.querySelector('#pg-e-summary').value = n.summary || '';
 
   // 可编辑字段（理由/目标等）
   const extraWrap = document.createElement('div');
@@ -2330,6 +2338,57 @@ function webEditor(n) {
   box.addEventListener('input', markDirty);
   box.addEventListener('change', markDirty);
 
+  function collectDraft() {
+    const extra = {};
+    box.querySelectorAll('#pg-e-extra .pg-extra-row').forEach((row) => {
+      const k = (row.querySelector('.pg-extra-k').value || '').trim();
+      const v = row.querySelector('.pg-extra-v').value;
+      if (k) extra[k] = v;
+    });
+    return {
+      title: (box.querySelector('#pg-e-title').value || '').trim(),
+      type: box.querySelector('#pg-e-type').value,
+      status: box.querySelector('#pg-e-status').value,
+      summary: (box.querySelector('#pg-e-summary').value || '').trim(),
+      parent: box.querySelector('#pg-e-parent').value || '',
+      extra: extra,
+    };
+  }
+
+  function diffDraft() {
+    const d = collectDraft();
+    const cur = {
+      title: n.title || '',
+      type: n.type || '',
+      status: n.status || '',
+      summary: n.summary || '',
+      parent: n.parent || (n.parents && n.parents[0]) || '',
+      extra: n.extra || {},
+    };
+    const LABEL = { title: '标题', type: '类型', status: '状态', summary: '简介', parent: '父节点' };
+    const rows = [];
+    ['title', 'type', 'status', 'summary', 'parent'].forEach((k) => {
+      if (String(d[k]) !== String(cur[k])) {
+        const show = (k === 'parent')
+          ? (v) => (v ? ((S.nodes.find((x) => x.id === v) || {}).title || v) : '（作为根节点）')
+          : (v) => String(v || '（空）');
+        rows.push({ label: LABEL[k], now: show(cur[k]), to: show(d[k]) });
+      }
+    });
+    const keys = new Set([].concat(Object.keys(cur.extra || {}), Object.keys(d.extra || {})));
+    keys.forEach((k) => {
+      const a2 = String((cur.extra || {})[k] || '');
+      const b2 = String((d.extra || {})[k] || '');
+      if (a2 !== b2) rows.push({ label: '字段·' + k, now: a2 || '（空）', to: b2 || '（已删除）' });
+    });
+    return rows;
+  }
+
+  box.querySelector('#pg-diff-btn').onclick = () => {
+    const rows = diffDraft();
+    showDraftDiff(rows);
+  };
+
   box.querySelector('#pg-e-save').onclick = async () => {
     const extra = {};
     box.querySelectorAll('#pg-e-extra .pg-extra-row').forEach((row) => {
@@ -2339,6 +2398,7 @@ function webEditor(n) {
     });
     const patch = {
       extra: extra,
+      summary: (box.querySelector('#pg-e-summary').value || '').trim(),
       title: box.querySelector('#pg-e-title').value.trim(),
       type: box.querySelector('#pg-e-type').value,
       status: box.querySelector('#pg-e-status').value,
@@ -3249,3 +3309,25 @@ window.addEventListener('beforeunload', function (e) {
     return '';
   }
 });
+
+
+/* 保存前的改动预览 */
+function showDraftDiff(rows) {
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg';
+  if (!rows.length) {
+    box.innerHTML = '<h3>没有改动</h3><div class="pg-dlg-sub">当前输入和已保存的内容一致。</div>'
+      + '<div class="pg-dlg-actions"><button class="btn primary small" data-a="ok">知道了</button></div>';
+  } else {
+    box.innerHTML = '<h3>将要保存的改动</h3><div class="pg-dlg-sub">共 ' + rows.length + ' 处</div>'
+      + '<table class="pg-diff"><thead><tr><th>字段</th><th>现在（已保存）</th><th>将改为</th></tr></thead><tbody>'
+      + rows.map((r) => '<tr><td class="f">' + esc2(r.label) + '</td><td class="now">' + esc2(r.now) + '</td><td class="to">' + esc2(r.to) + '</td></tr>').join('')
+      + '</tbody></table><div class="pg-dlg-actions"><button class="btn primary small" data-a="ok">知道了</button></div>';
+  }
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  box.querySelector('[data-a="ok"]').onclick = () => mask.remove();
+  mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
+}
