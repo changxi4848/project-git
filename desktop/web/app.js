@@ -2117,6 +2117,10 @@ function onProjectSwitched() {
   else if (tab === 'inbox') renderInboxPanel();
 }
 
+function clearRightTabs() {
+  document.querySelectorAll('.rtabs .rt').forEach((el) => el.classList.remove('on'));
+}
+
 function switchRight(which) {
   const right = document.getElementById('right');
   if (right && right.classList.contains('collapsed')) {
@@ -2137,14 +2141,18 @@ function switchRight(which) {
   if (which === 'inbox') renderInboxPanel();
   if (which === 'files') { renderFiles().then(function () { if (selected) filesOfNode(selected).then(function (fs2) { if (fs2.length) highlightFileRows(fs2.map(function (x) { return x.id; })); }); }); try { setTimeout(function(){ resize(); draw(); }, 80); } catch (e) {} }
   if (ask) ask.style.display = which === 'chat' ? 'flex' : 'none';
-  document.querySelectorAll('.rtabs .rt').forEach((el) => {
-    el.classList.toggle('on', el.dataset.rt === which);
-  });
+  if (window.__PG_NO_TAB__) {
+    clearRightTabs();
+  } else {
+    document.querySelectorAll('.rtabs .rt').forEach((el) => {
+      el.classList.toggle('on', el.dataset.rt === which);
+    });
+  }
 }
 
 window.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('.rtabs .rt').forEach((el) => {
-    el.onclick = () => switchRight(el.dataset.rt);
+    el.onclick = () => { window.__PG_NO_TAB__ = false; switchRight(el.dataset.rt); };
   });
   const askBtn = document.getElementById('btn-ask');
   if (askBtn) askBtn.onclick = () => switchRight('chat');
@@ -2275,7 +2283,7 @@ window.addEventListener('DOMContentLoaded', () => {
   };
 
   const rr = document.getElementById('rail-recent');
-  if (rr) rr.onclick = () => { renderRecent(false); setTimeout(function () { markRecentSeen(curProject); }, 400); };
+  if (rr) rr.onclick = () => { clearRightTabs(); renderRecent(false); setTimeout(function () { markRecentSeen(curProject); }, 400); };
 
   const ri = document.getElementById('rail-inbox');
   if (ri) ri.onclick = () => switchRight('inbox');
@@ -2513,6 +2521,8 @@ function getSelectedModels() {
 
 /* ================= 资源视图（清单 / 覆盖率 / 孤儿） ================= */
 async function renderResources() {
+  window.__PG_NO_TAB__ = true;
+  try { clearRightTabs(); } catch (e) {}
   switchRight('detail');
   const title = document.getElementById('p-title');
   const meta = document.getElementById('p-meta');
@@ -2802,7 +2812,7 @@ async function renderResources() {
 
 window.addEventListener('DOMContentLoaded', () => {
   const rr = document.getElementById('rail-res');
-  if (rr) rr.onclick = () => renderResources();
+  if (rr) rr.onclick = () => { clearRightTabs(); renderResources(); };
 });
 
 
@@ -3305,6 +3315,8 @@ async function renderPending(box) {
 }
 
 async function renderMembers() {
+  window.__PG_NO_TAB__ = true;
+  try { clearRightTabs(); } catch (e) {}
   if (!(window.PGPerm ? PGPerm.can('member.view') : window.__PG_IS_ADMIN__())) return toast('只有管理员能看成员');
   switchRight('detail');
   const title = document.getElementById('p-title');
@@ -3652,6 +3664,8 @@ async function renderMembers() {
 }
 
 async function renderAudit() {
+  window.__PG_NO_TAB__ = true;
+  try { clearRightTabs(); } catch (e) {}
   switchRight('detail');
   const title = document.getElementById('p-title');
   const meta = document.getElementById('p-meta');
@@ -5518,7 +5532,7 @@ const nodeFilesCache = new Map();     // nodeId → files[]
 
 function rightTab() {
   const el = document.querySelector('.rtabs .rt.on');
-  return el ? el.dataset.rt : 'chat';
+  return el ? el.dataset.rt : null;
 }
 
 async function filesOfNode(nodeId) {
@@ -5682,7 +5696,7 @@ window.addEventListener('DOMContentLoaded', function () {
 
 /* antiAutofill：浏览器密码管理器会把账号填进普通文本框，这里在用户动手前清掉 */
 function antiAutofill() {
-  const ids = ['ask-input', 'q'];
+  const ids = ['ask-input', 'q', 'rail-q'];
   const state = {};
   ids.forEach((id) => {
     const el = document.getElementById(id);
@@ -6040,28 +6054,29 @@ function initDropZone() {
 let pendingBusy = false;
 async function uploadToPending(files) {
   if (!files.length || pendingBusy) return;
-  if (!curProject) return toast('先选一个项目');
+  if (!curProject) {
+    const first = (S.projects && S.projects[0]) || null;
+    if (!first) return toast('还没有项目，先建一个项目');
+  }
   pendingBusy = true;
-  let ok = 0, fail = 0, i = 0;
+  let ok = 0, fail = 0, i = 0, firstErr = '';
   for (const f of files) {
     i++;
-    const z = document.getElementById('pg-drop');
-    if (z) z.querySelector('.dz-line').textContent = '上传中 ' + i + '/' + files.length;
     try {
       const r = await fetch('/api/pending/upload', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(f.name) },
         body: f,
       }).then((x) => x.json());
-      if (r.error) { fail++; toast(r.error); } else { ok++; }
-    } catch (e) { fail++; }
+      if (r && r.error) { fail++; if (!firstErr) firstErr = r.error; }
+      else ok++;
+    } catch (e) {
+      fail++;
+      if (!firstErr) firstErr = String((e && e.message) || e);
+    }
   }
   pendingBusy = false;
-  const z2 = document.getElementById('pg-drop');
-  if (z2) {
-    z2.querySelector('.dz-line').textContent = '拖文件到这里';
-    z2.querySelector('.dz-sub').textContent = '或点击选择 · 进待处理库';
-  }
+  if (fail && !ok) toast('上传失败：' + (firstErr || '原因不明'));
   toast('已收进待处理库：' + ok + (fail ? '，失败 ' + fail : ''));
   refreshDock();
   openPageTab('pending');
@@ -6203,10 +6218,12 @@ function initDropOverlay() {
   window.addEventListener('drop', (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
+    e.stopPropagation();
     depth = 0;
     ov.classList.remove('on');
     const files = Array.prototype.slice.call((e.dataTransfer && e.dataTransfer.files) || []);
     if (files.length) flyToDock(files, e.clientX, e.clientY);
+    else toast('没有读到文件，请从资源管理器直接拖文件（不要拖文件夹）');
   });
 }
 

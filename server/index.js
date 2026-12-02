@@ -498,6 +498,20 @@ const SHIM = `
     }, 2600);
   }
 
+  if (location.search.indexOf('simdrop=1') >= 0) {
+    setTimeout(async function () {
+      try {
+        var dt = new DataTransfer();
+        dt.items.add(new File(['模拟拖拽内容'], '模拟拖拽.md', { type: 'text/markdown' }));
+        window.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true }));
+        window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, clientX: 700, clientY: 400 }));
+        await new Promise(function (r) { setTimeout(r, 2500); });
+        var j = await fetch('/api/pending', { credentials: 'same-origin' }).then(function (x) { return x.json(); });
+        document.title = 'SIM pending=' + (j.items ? j.items.length : 'err') + ' first=' + (j.items && j.items[0] ? (j.items[0].name + ':' + j.items[0].status) : 'none');
+      } catch (e) { document.title = 'SIMERR ' + e.message; }
+    }, 2600);
+  }
+
   if (location.search.indexOf('dropover=1') >= 0) {
     setTimeout(function () {
       var ov = document.getElementById('pg-drop-overlay');
