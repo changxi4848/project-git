@@ -186,7 +186,7 @@ function resize() {
   if (nw === W && nh === H && canvas.width === Math.round(nw * dpr)) return false;
   W = nw; H = nh;
   canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-  scheduleDraw();   // resize 清屏后补画
+  drawBody();       // resize 清屏后立刻补画，避免首屏空白
   return true;
 }
 
@@ -1548,6 +1548,7 @@ const ro = new ResizeObserver(() => { if (window.__PG_DRAGGING__) { return; } if
 
 window.addEventListener('DOMContentLoaded', () => {
   watchCanvasSize();
+  try { if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { try { drawBody(); } catch (e) {} }); } catch (e) {}
   // 首屏补画：字体/布局稳定后各画一次，避免首次绘制被清空
   window.__PG_BURST__ = true;
   [80, 200, 450, 900, 1600].forEach(function (t) { setTimeout(function () { try { resize(); draw(); } catch (e) {} }, t); });
