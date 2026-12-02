@@ -500,6 +500,26 @@ function hexA(hex, a) {
 
 function drawMaterial(it) {
   const { x, y, w, h, n } = it;
+  if (cam.k < 0.52) {
+    const col0 = COLOR[n.type] || '#8A97A5';
+    const xm = x - w / 2, ym = y - h / 2;
+    roundRect(xm, ym, w, h, 5);
+    ctx.fillStyle = '#FFFFFF'; ctx.fill();
+    ctx.strokeStyle = '#E1E8F0'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = col0;
+    roundRect(xm, ym, 3, h, 1.5); ctx.fill();
+    if (w * cam.k >= 26) {
+      ctx.save();
+      ctx.translate(xm + 6 / cam.k, y);
+      ctx.scale(1 / cam.k, 1 / cam.k);
+      ctx.font = '700 11px "Microsoft YaHei"';
+      ctx.fillStyle = col0;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText((TYPE_NAME[n.type] || '').slice(0, 1), 0, 0);
+      ctx.restore();
+    }
+    return;
+  }
   const col = COLOR[n.type] || '#8A97A5';
   const x0 = x - w / 2, y0 = y - h / 2;
   roundRect(x0, y0, w, h, 7);
@@ -532,6 +552,12 @@ function draw() {
   const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
   drawBody();
   window.__DRAW_MS__ = +((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0).toFixed(2);
+  const zm = document.getElementById('st-zoom');
+  if (zm) {
+    const pct = Math.round(cam.k * 100) + '%';
+    zm.textContent = cam.k < 0.52 ? (pct + ' · 简化') : pct;
+    zm.title = cam.k < 0.52 ? '缩小后只显示类型与色条，放大可看详情' : '';
+  }
 }
 
 function drawBody() {
@@ -584,7 +610,7 @@ function drawBody() {
   });
 
   // ---------- 衔接文字（引擎算好位置，这里只画） ----------
-  (model.labels || []).forEach((L0) => {
+  if (cam.k >= 0.55) (model.labels || []).forEach((L0) => {
     const r = L0.rect;
     roundRect(r.x, r.y, r.w, r.h, 6);
     ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.fill();
