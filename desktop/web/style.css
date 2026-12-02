@@ -1400,3 +1400,33 @@ body.files-open .rtabs .rt{font-size:12px; padding:4px 8px}
 /* 最近改动：条目更紧凑 */
 .recent-row{padding:3px 7px !important; margin:0 0 2px !important}
 .recent-row .rr-t{line-height:1.45}
+
+
+/* 底部聚拢：聊天输入与模型行贴底，去掉多余空白 */
+#ask{padding-bottom:0 !important}
+#ask .ask-bar{padding-bottom:6px !important}
+#ask > *:last-child{margin-bottom:0 !important; padding-bottom:4px !important}
+
+/* 最近改动：一行显示更多，左右留白收紧 */
+#panel .recent-row{display:grid; grid-template-columns:44px 62px 78px minmax(0,1fr); gap:6px; align-items:baseline;
+  padding:2px 4px !important; margin:0 !important; font-size:12px}
+#panel .recent-row .recent-time{color:#98A5B1; font-variant-numeric:tabular-nums}
+#panel .recent-row .recent-who{color:#5B6673; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#panel .recent-row .recent-act{color:#3A4654}
+#panel .recent-row .recent-node{color:#273448; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#panel .body h4{margin:10px 0 4px}
+
+/* 右栏三个面板：禁止选中文字（避免多选时误选） */
+#panel, #files, #inbox{-webkit-user-select:none; user-select:none}
+#panel input, #panel textarea, #files input, #inbox input,
+#panel .summary, #files .fp-md, #inbox .res-name{ -webkit-user-select:text; user-select:text }
+
+/* 项目资源：行更紧凑 */
+#panel .res-row{padding:3px 6px !important; margin:0 0 2px !important; grid-template-columns:minmax(0,1fr) auto !important}
+#panel .res-list, #panel .body{padding-right:2px}
+
+
+/* 文件多选态 */
+.fb-row.sel{background:#EAF2FB !important; border-color:#9DBBD9 !important}
+.fb-row.sel .fb-name{color:#12324F; font-weight:600}
+.pg-ctx-h{padding:4px 10px 6px; font-size:11px; color:#98A5B1; border-bottom:1px solid #EEF2F7; margin-bottom:2px}

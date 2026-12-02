@@ -4805,8 +4805,12 @@ window.addEventListener('DOMContentLoaded', function () {
     if (!b) return;
     const q = b.getAttribute('data-q') || b.textContent;
     const inp = document.getElementById('ask-input');
-    if (inp) inp.value = q;
-    if (typeof submitAsk === 'function') submitAsk();
+    if (!inp) return;
+    const cur = inp.value.replace(/\s+$/, '');
+    inp.value = cur ? (cur + ' ' + q + ' ') : (q + ' ');
+    inp.focus();
+    try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}
+    if (window.__PG_GROW_ASK__) window.__PG_GROW_ASK__();
   });
 });
 
@@ -5291,7 +5295,7 @@ window.__PG_LOD_DEMO__ = function (k) {
 };
 
 /* ================= 项目文件（服务端统一管理） ================= */
-const filesState = { dir: '', trash: false, sort: 'name', desc: false };
+const filesState = { dir: '', trash: false, sort: 'name', desc: false, sel: new Set(), anchor: null };
 
 function fsize(n) {
   const b = Number(n || 0);
@@ -5441,9 +5445,39 @@ async function renderFiles() {
       + '<span class="fb-meta" title="' + esc2(f.ownerName || '-') + ' · ' + fdate(f.updatedAt || f.createdAt) + '">'
       + fsize(f.size) + ' · ' + esc2((f.ownerName || '-').replace('（导入）', '')) + (f.refs ? ' · ' + f.refs + ' 引用' : '') + '</span></span>';
     row.dataset.file = f.id;
-    row.onclick = () => onFileClick(f);
+    if (filesState.sel.has(f.id)) row.classList.add('sel');
+    row.onclick = (e) => {
+      const ids = filesSorted.map((x) => x.id);
+      if (e.shiftKey && filesState.anchor) {
+        const i0 = ids.indexOf(filesState.anchor);
+        const i1 = ids.indexOf(f.id);
+        if (i0 >= 0 && i1 >= 0) {
+          filesState.sel = new Set(ids.slice(Math.min(i0, i1), Math.max(i0, i1) + 1));
+        }
+      } else if (e.ctrlKey || e.metaKey) {
+        if (filesState.sel.has(f.id)) filesState.sel.delete(f.id); else filesState.sel.add(f.id);
+        filesState.anchor = f.id;
+      } else {
+        if (filesState.sel.size === 1 && filesState.sel.has(f.id)) {
+          // 再次单击同一条：保留单选，用于高亮卡片
+        } else {
+          filesState.sel = new Set([f.id]);
+        }
+        filesState.anchor = f.id;
+        onFileClick(f);
+      }
+      document.querySelectorAll('.fb-row[data-file]').forEach((r) => {
+        r.classList.toggle('sel', filesState.sel.has(r.dataset.file));
+      });
+      if (filesState.sel.size > 1) toast('已选 ' + filesState.sel.size + ' 个文件');
+    };
     row.ondblclick = () => openFileById(f);
-    row.oncontextmenu = (e) => { e.preventDefault(); showFileMenu(e.clientX, e.clientY, f); };
+    row.oncontextmenu = (e) => {
+      e.preventDefault();
+      if (!filesState.sel.has(f.id)) { filesState.sel = new Set([f.id]); document.querySelectorAll('.fb-row[data-file]').forEach((r) => r.classList.toggle('sel', r.dataset.file === f.id)); }
+      if (filesState.sel.size > 1) showBatchMenu(e.clientX, e.clientY, Array.from(filesState.sel));
+      else showFileMenu(e.clientX, e.clientY, f);
+    };
     row.title = '单击高亮对应卡片 · 双击打开 · 右键更多';
     body.appendChild(row);
   });
@@ -6027,6 +6061,7 @@ async function renderPending(panelBody, panelMeta) {
         if (r.error) { toast(r.error); apply.disabled = false; return; }
         toast('已生成卡片：' + (r.attached && r.attached.name ? r.attached.name : ''));
         await refreshState();
+        refreshDock();
         renderPending();
       };
       acts.appendChild(proj); acts.appendChild(type); acts.appendChild(title);
@@ -6044,6 +6079,7 @@ async function renderPending(panelBody, panelMeta) {
     del.textContent = '移出待处理';
     del.onclick = async () => {
       await fetch('/api/pending/' + encodeURIComponent(it.id), { method: 'DELETE', credentials: 'same-origin' });
+      refreshDock();
       renderPending();
     };
     acts.appendChild(del);
@@ -6376,3 +6412,44 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAllMe
 window.addEventListener('scroll', () => closeAllMenus(), true);
 window.addEventListener('resize', () => closeAllMenus());
 window.addEventListener('DOMContentLoaded', function () { setTimeout(bindSearchBox, 200); });
+
+/* 批量操作菜单（Ctrl/Shift 多选后右键） */
+function showBatchMenu(x, y, ids) {
+  const old = document.getElementById('pg-file-menu');
+  if (old) old.remove();
+  const m = document.createElement('div');
+  m.id = 'pg-file-menu';
+  m.className = 'pg-ctx';
+  m.style.left = Math.min(x, window.innerWidth - 190) + 'px';
+  m.style.top = Math.min(y, window.innerHeight - 160) + 'px';
+  const head = document.createElement('div');
+  head.className = 'pg-ctx-h';
+  head.textContent = '已选 ' + ids.length + ' 个文件';
+  m.appendChild(head);
+  const item = (label, fn, danger) => {
+    const d = document.createElement('div');
+    d.className = 'pg-ctx-i' + (danger ? ' danger' : '');
+    d.textContent = label;
+    d.onclick = () => { m.remove(); fn(); };
+    m.appendChild(d);
+  };
+  item('全部下载', () => {
+    ids.forEach((id, i) => setTimeout(() => {
+      const a = document.createElement('a');
+      a.href = '/api/files/' + encodeURIComponent(id) + '/raw?download=1';
+      document.body.appendChild(a); a.click(); a.remove();
+    }, i * 300));
+  });
+  item('全部移入回收站', async () => {
+    if (!confirm('把选中的 ' + ids.length + ' 个文件移入回收站？')) return;
+    let ok = 0, fail = 0;
+    for (const id of ids) {
+      const r = await fetch('/api/files/' + encodeURIComponent(id), { method: 'DELETE', credentials: 'same-origin' }).then((x) => x.json()).catch(() => ({}));
+      if (r.error) fail++; else ok++;
+    }
+    filesState.sel = new Set();
+    toast('已删除 ' + ok + (fail ? '，失败 ' + fail : ''));
+    renderFiles();
+  }, true);
+  document.body.appendChild(m);
+}
