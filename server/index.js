@@ -1358,6 +1358,29 @@ async function handleApi(req, res, url, user) {
     return sendJson(res, 200, { ok: true, applied: applied.length, skipped: skipped.length, items: applied, skippedItems: skipped });
   }
 
+  if (p === '/api/admin/vacuum' && req.method === 'POST') {
+    if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能压缩数据库' });
+    const sizeOf = () => {
+      let kb = 0;
+      ['app.db', 'app.db-wal', 'app.db-shm'].forEach((f) => {
+        const q = path.join(DB.DATA_DIR, f);
+        if (fs.existsSync(q)) kb += Math.round(fs.statSync(q).size / 1024);
+      });
+      return kb;
+    };
+    const before = sizeOf();
+    try {
+      try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch (e) {}
+      db.exec('VACUUM');
+      try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch (e) {}
+    } catch (e) {
+      return sendJson(res, 500, { error: '压缩失败：' + e.message });
+    }
+    const after = sizeOf();
+    DB.writeAudit(db, { user, action: 'admin.vacuum', after: { beforeKb: before, afterKb: after } });
+    return sendJson(res, 200, { ok: true, beforeKb: before, afterKb: after, savedKb: Math.max(0, before - after) });
+  }
+
   if (p === '/api/admin/storage') {
     if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能看存储占用' });
     const dirSize = (dir) => {

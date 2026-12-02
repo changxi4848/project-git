@@ -2876,7 +2876,8 @@ async function renderMembers() {
   bk.innerHTML = '<h4>数据备份</h4><div class="pg-tip" id="pg-bk-info">加载中…</div>'
     + '<div id="pg-bk-list" class="pg-sync-list"></div>'
     + '<div class="pg-row"><button class="btn ghost small" id="pg-bk-refresh">刷新</button>'
-    + '<button class="btn primary small" id="pg-backup-now">立即备份</button></div>';
+    + '<button class="btn primary small" id="pg-backup-now">立即备份</button>'
+    + '<button class="btn ghost small" id="pg-vacuum">压缩数据库</button></div>';
   body.appendChild(bk);
 
   async function refreshBackups() {
@@ -2950,6 +2951,17 @@ async function renderMembers() {
       + (d.overWarn ? ' · <span style="color:#B42318">超过提醒阈值 ' + mb(d.warnKb) + '</span>' : '');
   }
   refreshStorage();
+
+  bk.querySelector('#pg-vacuum').onclick = async () => {
+    if (!confirm('压缩数据库会短暂锁库（通常不到 1 秒），期间别人保存会失败。继续？')) return;
+    const btn = bk.querySelector('#pg-vacuum');
+    btn.disabled = true; btn.textContent = '压缩中…';
+    const r = await fetch('/api/admin/vacuum', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
+    btn.disabled = false; btn.textContent = '压缩数据库';
+    if (r.error) return toast(r.error);
+    toast('已压缩：' + r.beforeKb + ' KB → ' + r.afterKb + ' KB，省 ' + r.savedKb + ' KB');
+    refreshStorage(); refreshBackups();
+  };
 
   bk.querySelector('#pg-bk-refresh').onclick = () => { refreshBackups(); refreshStorage(); };
   bk.querySelector('#pg-backup-now').onclick = async () => {

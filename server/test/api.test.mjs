@@ -353,8 +353,16 @@ test('备份：管理员可立即备份并列出，只读 403', async () => {
   assert.ok(st.json.totalKb >= st.json.db.kb);
   assert.equal(typeof st.json.overWarn, 'boolean');
 
+  const vac = await api('/api/admin/vacuum', { method: 'POST', cookie: a.cookie });
+  assert.equal(vac.status, 200);
+  assert.ok(vac.json.beforeKb > 0);
+  assert.ok(vac.json.afterKb > 0);
+  assert.ok(vac.json.savedKb >= 0);
+  assert.equal(typeof vac.json.savedKb, 'number');
+
   const v = await login('v@test', 'viewer-pass');
   assert.equal((await api('/api/admin/backups', { cookie: v.cookie })).status, 403);
+  assert.equal((await api('/api/admin/vacuum', { method: 'POST', cookie: v.cookie })).status, 403);
   assert.equal((await api('/api/admin/storage', { cookie: v.cookie })).status, 403);
   assert.equal((await api('/api/admin/restore', { method: 'POST', cookie: v.cookie, body: { file: bk.json.file } })).status, 403);
   assert.equal((await api('/api/admin/backup', { method: 'POST', cookie: v.cookie })).status, 403);
