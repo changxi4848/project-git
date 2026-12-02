@@ -76,10 +76,23 @@
     const MAT = new Set(['document', 'data', 'code', 'doc']);
     const isMat = (n) => MAT.has(n.type);
     const materialsByHost = new Map();
+    // 材料挂在材料下面时，向上找到第一个非材料祖先作为宿主（否则这条记录会从画面上消失）
+    function hostOfMaterial(n) {
+      let p = n.parent, guard = 0;
+      while (p && guard++ < 60) {
+        const pn = byId.get(p);
+        if (!pn) return null;
+        if (!isMat(pn)) return p;
+        p = pn.parent;
+      }
+      return null;
+    }
     nodes.forEach((n) => {
       if (!isMat(n) || !n.parent) return;
-      if (!materialsByHost.has(n.parent)) materialsByHost.set(n.parent, []);
-      materialsByHost.get(n.parent).push(n);
+      const host = hostOfMaterial(n);
+      if (!host) return;              // 无宿主：留给下面"游离材料"兜底
+      if (!materialsByHost.has(host)) materialsByHost.set(host, []);
+      materialsByHost.get(host).push(n);
     });
     materialsByHost.forEach((list) => list.sort((a, b) => (a.id < b.id ? -1 : 1)));
 
@@ -163,7 +176,7 @@
     const lanes = {};
 
     function placeMaterials(hostRect, hostId) {
-      const list = (materialsByHost.get(hostId) || []).slice(0, C.maxMat);
+      const list = (materialsByHost.get(hostId) || []).slice();   // 不再截断：多出来的材料继续往下排，避免记录从画面上消失
       if (!list.length) return;
       const H = list.length * C.matH + (list.length - 1) * C.matGap;
       let top = cy(hostRect) - H / 2;
