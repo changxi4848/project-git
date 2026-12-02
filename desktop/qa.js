@@ -491,5 +491,23 @@ function configForUi() {
   };
 }
 
-module.exports = { init, setResourceRepo, ask, describe, TOOLS, runTool, configForUi };
+/* 一次性分类调用：不带工具，要求返回 JSON */
+async function classify(prompt) {
+  const cfg = config();
+  if (!cfg || !cfg.hasKey) return { error: '服务端未配置模型 Key' };
+  const messages = [
+    { role: 'system', content: '你是一个文件归档助手，只输出 JSON，不要解释。' },
+    { role: 'user', content: prompt },
+  ];
+  let text = '';
+  try {
+    const r = await chatStream(Object.assign({}, cfg, { noTools: true }), messages, null, null);
+    text = (r && (r.text || r.content)) || '';
+  } catch (e) {
+    return { error: String(e.message || e) };
+  }
+  return { ok: true, text: String(text || '') };
+}
+
+module.exports = { init, setResourceRepo, ask, classify, describe, TOOLS, runTool, configForUi };
 module.exports._repo = () => resRepo;

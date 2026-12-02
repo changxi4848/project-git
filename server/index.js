@@ -74,6 +74,16 @@ const imported = DB.importLegacy(db);
 const seeded = AUTH.seedAdmin(db);
 FILES.init(process.env.PG_DATA_DIR ? path.resolve(process.env.PG_DATA_DIR) : path.join(__dirname, 'data'));
 FILES.ensure(db);
+db.exec(`CREATE TABLE IF NOT EXISTS pending_files (
+  id TEXT PRIMARY KEY, at TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0,
+  mime TEXT, sha256 TEXT, status TEXT NOT NULL DEFAULT 'new', error TEXT,
+  analysis_json TEXT, project_id TEXT, node_id TEXT, file_id TEXT,
+  uploader_id TEXT, uploader_name TEXT, applied_at TEXT
+)`);
+try {
+  const pc = db.prepare('PRAGMA table_info(pending_files)').all().map((c) => c.name);
+  if (pc.indexOf('file_id') < 0) db.exec('ALTER TABLE pending_files ADD COLUMN file_id TEXT');
+} catch (e) {}
 const fileMigration = migrateFilesFromResources(db);
 const blobFix = FILES.backfillBlobs(db);
 if (blobFix) console.log('  补齐 blob 索引：' + blobFix + ' 条');
@@ -431,6 +441,10 @@ const SHIM = `
     }, 3000);
   }
 
+  if (location.search.indexOf('profile=1') >= 0) {
+    setTimeout(function () { try { if (window.__PG_OPEN_PAGE__) window.__PG_OPEN_PAGE__('profile'); } catch (e) {} }, 2200);
+  }
+
   if (location.search.indexOf('grow=1') >= 0) {
     setTimeout(function () {
       try {
@@ -468,6 +482,15 @@ const SHIM = `
     setTimeout(function () {
       try { if (window.__PG_LINK__) window.__PG_LINK__.openNodeFiles('tb3'); } catch (e) {}
     }, 3000);
+  }
+
+  if (location.search.indexOf('pending=1') >= 0) {
+    setTimeout(function () {
+      try {
+        var t = Array.prototype.find.call(document.querySelectorAll('.rtabs .rt'), function (x) { return x.dataset.rt === 'pending'; });
+        if (t) t.click();
+      } catch (e) {}
+    }, 2400);
   }
 
   if (location.search.indexOf('files=1') >= 0) {
@@ -831,6 +854,133 @@ function migrateFilesFromResources(db) {
   return { done, skipped, missing };
 }
 
+/* 待处理库：AI 归类 + 自动长卡 */
+
+const PENDING_TYPES = ['decision', 'plan', 'retro', 'doc', 'data', 'code', 'output'];
+
+function pendingPrompt(db, row) {
+  const st = DB.loadState(db);
+  const projects = st.projects.map((x) => ({ id: x.id, name: x.name }));
+  const sample = st.nodes.slice(0, 12).map((n) => ({ project: n.project, type: n.type, title: n.title }));
+  return [
+    '把下面这个文件归档到某个项目，并判断它在时间轴里属于哪种卡片。',
+    '',
+    '可选项目：' + JSON.stringify(projects),
+    '可选卡片类型：decision(决策) / plan(方案) / retro(复盘) / doc(资料) / data(数据) / code(代码) / output(产出)',
+    '已有条目示例：' + JSON.stringify(sample),
+    '',
+    '文件信息：文件名=' + row.name + '，大小=' + row.size + ' 字节，类型=' + (row.mime || '未知'),
+    '',
+    '只输出一个 JSON 对象，字段：',
+    '{"project":"项目 id","type":"卡片类型","title":"不超过 20 字的标题","summary":"40-60 字，说明这是什么、为什么进这个项目","confidence":0-1,"reason":"一句话判断依据"}',
+  ].join('\n');
+}
+
+async function analyzePending(db, row, user) {
+  if (!qa.classify) return { error: '模型模块不支持分类' };
+  const r = await qa.classify(pendingPrompt(db, row));
+  if (r.error) {
+    db.prepare("UPDATE pending_files SET status = 'error', error = ? WHERE id = ?").run(r.error.slice(0, 300), row.id);
+    return { error: r.error };
+  }
+  let plan = null;
+  const txt = String(r.text || '');
+  const m = txt.match(/\{[\s\S]*\}/);
+  try { plan = JSON.parse(m ? m[0] : txt); } catch (e) { plan = null; }
+  if (!plan || !plan.project) {
+    db.prepare("UPDATE pending_files SET status = 'error', error = ? WHERE id = ?").run('模型没有返回可用的 JSON', row.id);
+    return { error: '模型没有返回可用的 JSON', raw: txt.slice(0, 300) };
+  }
+  // 校验项目与类型
+  const st = DB.loadState(db);
+  if (!st.projects.some((x) => x.id === plan.project)) {
+    db.prepare("UPDATE pending_files SET status = 'error', error = ? WHERE id = ?").run('模型给的项目不存在', row.id);
+    return { error: '模型给的项目不存在：' + plan.project, plan };
+  }
+  if (PENDING_TYPES.indexOf(plan.type) < 0) plan.type = 'doc';
+  plan.title = String(plan.title || row.name).slice(0, 40);
+  plan.summary = String(plan.summary || '').slice(0, 200);
+  db.prepare("UPDATE pending_files SET status = 'analyzed', analysis_json = ?, project_id = ?, error = NULL WHERE id = ?")
+    .run(JSON.stringify(plan), plan.project, row.id);
+
+  // 高置信度直接落卡
+  if (Number(plan.confidence || 0) >= 0.55) {
+    const applied = applyPending(db, row, plan, user);
+    return { ok: true, plan, autoApplied: !applied.error, applied };
+  }
+  return { ok: true, plan, autoApplied: false };
+}
+
+function applyPending(db, row, plan, user) {
+  const st = DB.loadState(db);
+  const proj = plan.project;
+  if (!st.projects.some((x) => x.id === proj)) return { error: '项目不存在' };
+  const today = new Date().toISOString().slice(0, 10);
+  const id = 'n_' + crypto.randomBytes(6).toString('hex');
+  // 挂到该项目主线最后一个非材料节点后面
+  const MATS = new Set(['doc', 'data', 'code']);
+  const trunk = st.nodes.filter((n) => n.project === proj && n.status !== 'deleted' && !MATS.has(n.type))
+    .sort((a, b) => String(a.content_at || '').localeCompare(String(b.content_at || '')));
+  const parent = trunk.length ? trunk[trunk.length - 1].id : null;
+  const node = {
+    id, project: proj, type: plan.type || 'doc', title: plan.title || row.name,
+    summary: plan.summary || '', content_at: today, status: 'active', branch: 'main',
+    parents: parent ? [parent] : [], parent, extra: {},
+    source: null, resourceIds: [],
+  };
+  DB.upsertNode(db, node, user);
+  DB.writeAudit(db, { user, action: 'node.create', projectId: proj, nodeId: id, after: node });
+
+  // 文件 → 资源 → 挂到新卡片
+  let attached = null;
+  try {
+    attached = attachFileToNode(db, row, id, proj, user);
+  } catch (e) {
+    attached = { error: String(e.message || e) };
+  }
+
+  db.prepare("UPDATE pending_files SET status = 'applied', node_id = ?, applied_at = ? WHERE id = ?")
+    .run(id, new Date().toISOString(), row.id);
+  return { ok: true, nodeId: id, project: proj, attached, attachError: attached && attached.error ? attached.error : null };
+}
+
+/* 把待处理文件变成一条资源并挂到节点上 */
+function attachFileToNode(db, row, nodeId, projectId, user) {
+  // 1) 先在项目里建一个文件条目（内容已在 blob 里，不会重复存）
+  const up = FILES.upsertFile(db, {
+    projectId, path: row.name, sha256: row.sha256, size: row.size,
+    mime: row.mime || FILES.mimeOf(row.name), user,
+  });
+  if (up.error) return { error: up.error };
+  const fileId = up.file.id;
+  db.prepare('UPDATE pending_files SET file_id = ? WHERE id = ?').run(fileId, row.id);
+
+  // 2) 资源行（时间轴引用依赖 resources）
+  let rid = db.prepare('SELECT id FROM resources WHERE file_id = ? LIMIT 1').get(fileId);
+  rid = rid && rid.id;
+  if (!rid) {
+    rid = 'r_' + crypto.createHash('sha1').update(fileId + projectId).digest('hex').slice(0, 12);
+    const json = {
+      id: rid, project: projectId, absPath: FILES.blobPath(row.sha256),
+      relPath: up.file.path, name: up.file.name, ext: FILES.extOf(up.file.name),
+      size: row.size, mtime: Date.now(), sha256: row.sha256,
+      origin: 'pending', createdAt: Date.now(), fileId,
+    };
+    db.prepare('INSERT OR REPLACE INTO resources (id, project_id, json, file_id) VALUES (?, ?, ?, ?)')
+      .run(rid, projectId, JSON.stringify(json), fileId);
+  }
+
+  // 3) 引用 + 节点出处
+  const refId = 'rf_' + crypto.createHash('sha1').update(rid + '|' + nodeId).digest('hex').slice(0, 12);
+  const ref = { id: refId, projectId, nodeId, resourceId: rid, locator: { kind: 'whole' }, excerpt: '', createdAt: Date.now() };
+  db.prepare('INSERT OR REPLACE INTO refs (id, project_id, node_id, resource_id, json) VALUES (?, ?, ?, ?, ?)')
+    .run(refId, projectId, nodeId, rid, JSON.stringify(ref));
+  const n = DB.getNode(db, nodeId);
+  if (n && (!n.source || !n.source.file)) {
+    DB.upsertNode(db, Object.assign({}, n, { source: { file: up.file.name, locator: { kind: 'file' } } }), user);
+  }
+  return { resourceId: rid, fileId, name: up.file.name, path: up.file.path };
+}
 /* ---------- 导出模型（与桌面版同构） ---------- */
 function buildExportModel(project, nodes, resources) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -976,6 +1126,28 @@ async function handleApi(req, res, url, user) {
       ip: (req.socket && req.socket.remoteAddress) || null,
     });
     return sendJson(res, r.error ? 400 : 200, r);
+  }
+
+  if (p === '/api/me' && req.method === 'PATCH') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    const b = await readJson(req);
+    const r = AUTH.updateName(db, user.id, b.name);
+    if (r.error) return sendJson(res, 400, r);
+    DB.writeAudit(db, { user, action: 'user.rename', nodeId: user.id, after: { name: r.name } });
+    return sendJson(res, 200, { ok: true, user: AUTH.publicUser(AUTH.userFromToken(db, AUTH.parseCookies(req)[AUTH.COOKIE]) || user) });
+  }
+  if (p === '/api/me/sessions' && req.method === 'GET') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    const cur = AUTH.parseCookies(req)[AUTH.COOKIE];
+    const items = AUTH.listSessions(db, user.id).map((x) => Object.assign(x, { current: x.token === cur }));
+    items.forEach((x) => { delete x.token; });
+    return sendJson(res, 200, { items });
+  }
+  if (p === '/api/me/logout-others' && req.method === 'POST') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    const cur = AUTH.parseCookies(req)[AUTH.COOKIE];
+    const r = AUTH.logoutOthers(db, user.id, cur);
+    return sendJson(res, 200, r);
   }
 
   /* 自助改密 */
@@ -1289,6 +1461,76 @@ async function handleApi(req, res, url, user) {
     if (r.error) return sendJson(res, 400, r);
     DB.writeAudit(db, { user, action: 'user.delete', nodeId: id });
     return sendJson(res, 200, r);
+  }
+
+  /* ---------- 待处理库：上传 → AI 归类 → 自动长成卡片 ---------- */
+  if (p === '/api/pending/upload' && req.method === 'POST') {
+    if (!PERMS.can(user, 'file.upload')) return sendJson(res, 403, { error: '只读账号不能上传' });
+    const guard = FILES.diskGuard();
+    if (!guard.ok) return sendJson(res, 507, { error: guard.error });
+    const name = decodeURIComponent(String(req.headers['x-file-name'] || url.searchParams.get('name') || ''));
+    if (!name) return sendJson(res, 400, { error: '缺少文件名' });
+    const up = await FILES.receiveTmp(req);
+    if (up.error) return sendJson(res, 400, { error: up.error });
+    if (!up.size) { try { fs.unlinkSync(up.tmp); } catch (e) {} return sendJson(res, 400, { error: '空文件' }); }
+    FILES.storeBlob(db, up.tmp, up.sha256, up.size, FILES.mimeOf(name));
+    const id = 'pf_' + crypto.randomBytes(8).toString('hex');
+    db.prepare(`INSERT INTO pending_files (id, at, name, size, mime, sha256, status, uploader_id, uploader_name)
+                VALUES (?, ?, ?, ?, ?, ?, 'new', ?, ?)`)
+      .run(id, new Date().toISOString(), name, up.size, FILES.mimeOf(name), up.sha256, user.id, user.name || user.email);
+    FILES.logEvent(db, { user, action: 'pending.upload', fileId: null, size: up.size, meta: { name } });
+    return sendJson(res, 200, { ok: true, id, name, size: up.size, status: 'new' });
+  }
+
+  if (p === '/api/pending' && req.method === 'GET') {
+    if (!PERMS.can(user, 'file.upload')) return sendJson(res, 403, { error: '没有权限' });
+    const rows = db.prepare('SELECT * FROM pending_files ORDER BY at DESC LIMIT 100').all();
+    return sendJson(res, 200, {
+      items: rows.map((r) => ({
+        id: r.id, at: r.at, name: r.name, size: r.size, mime: r.mime, status: r.status,
+        uploader: r.uploader_name, error: r.error, nodeId: r.node_id, project: r.project_id,
+        analysis: r.analysis_json ? JSON.parse(r.analysis_json) : null,
+      })),
+    });
+  }
+
+  if (/^\/api\/pending\/[^/]+$/.test(p) && req.method === 'DELETE') {
+    if (!PERMS.can(user, 'file.upload')) return sendJson(res, 403, { error: '没有权限' });
+    const id = decodeURIComponent(p.split('/')[3]);
+    db.prepare('DELETE FROM pending_files WHERE id = ?').run(id);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (/^\/api\/pending\/[^/]+\/analyze$/.test(p) && req.method === 'POST') {
+    if (!PERMS.can(user, 'file.upload')) return sendJson(res, 403, { error: '没有权限' });
+    const id = decodeURIComponent(p.split('/')[3]);
+    const row = db.prepare('SELECT * FROM pending_files WHERE id = ?').get(id);
+    if (!row) return sendJson(res, 404, { error: '待处理文件不存在' });
+    const result = await analyzePending(db, row, user);
+    return sendJson(res, result.error ? 400 : 200, result);
+  }
+
+  if (/^\/api\/pending\/[^/]+\/apply$/.test(p) && req.method === 'POST') {
+    if (!PERMS.can(user, 'file.upload')) return sendJson(res, 403, { error: '没有权限' });
+    const id = decodeURIComponent(p.split('/')[3]);
+    const row = db.prepare('SELECT * FROM pending_files WHERE id = ?').get(id);
+    if (!row) return sendJson(res, 404, { error: '待处理文件不存在' });
+    const body = await readJson(req);
+    let plan = row.analysis_json ? JSON.parse(row.analysis_json) : null;
+    // 允许人工指定（模型没配置/判断不对时）
+    if (body && body.project) {
+      plan = Object.assign({}, plan || {}, {
+        project: String(body.project), type: String(body.type || (plan && plan.type) || 'doc'),
+        title: String(body.title || (plan && plan.title) || row.name).slice(0, 40),
+        summary: String(body.summary || (plan && plan.summary) || '').slice(0, 200),
+        manual: true,
+      });
+      db.prepare("UPDATE pending_files SET analysis_json = ?, project_id = ? WHERE id = ?")
+        .run(JSON.stringify(plan), plan.project, row.id);
+    }
+    if (!plan) return sendJson(res, 400, { error: '还没有分析结果，请先选项目和卡片类型' });
+    const applied = applyPending(db, row, plan, user);
+    return sendJson(res, applied.error ? 400 : 200, applied);
   }
 
   /* ---------- 文件系统（服务端统一管理） ---------- */

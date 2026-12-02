@@ -1294,3 +1294,39 @@ body.files-open .rtabs .rt{font-size:12px; padding:4px 8px}
 }
 .ask-bar textarea:focus{outline:none; border-color:#9BB0C9}
 .ask-bar{align-items:flex-end}
+
+
+/* 设置 / 个人页 */
+.pg-page-sec{background:#fff; border:1px solid #E3EAF3; border-radius:10px; padding:14px 16px; margin:0 0 12px; max-width:760px}
+.pg-page-sec h3{margin:0 0 4px; font-size:13.5px; color:#172033}
+.pg-page-hint{font-size:11.5px; color:#98A5B1; margin-bottom:10px}
+.pg-page-row{display:flex; align-items:center; gap:10px; margin:8px 0; font-size:12.5px}
+.pg-page-row label{flex:0 0 84px; color:#7A8794}
+.pg-page-row input{flex:0 1 300px; height:30px; border:1px solid #DCE4EE; border-radius:7px; padding:0 9px; font:400 12.5px "Microsoft YaHei"}
+.pg-page-row input:focus{outline:none; border-color:#9BB0C9}
+.pg-page-row span{color:#3A4654}
+
+/* 待处理库 */
+.pending-card{border:1px solid #E3EAF3; border-radius:9px; padding:9px 10px; margin:0 0 8px; background:#fff}
+.pending-card.pc-error{border-color:#F0CFCA; background:#FFF9F8}
+.pending-card.pc-applied{background:#F6FBF8; border-color:#CFE7DA}
+.pc-head{display:flex; align-items:center; gap:8px; font-size:12.5px}
+.pc-head b{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#172033}
+.pc-badge{flex:0 0 auto; font-size:10px; padding:1px 6px; border-radius:6px; background:#EEF3FA; color:#5B6673}
+.pc-error .pc-badge{background:#FDECEA; color:#A23B32}
+.pc-applied .pc-badge{background:#E7F5EE; color:#1F6B45}
+.pc-size{flex:0 0 auto; font-size:10.5px; color:#98A5B1}
+.pc-plan{font-size:11.5px; color:#5B6673; margin-top:4px}
+.pc-err{font-size:11.5px; color:#A23B32; margin-top:4px}
+.pc-acts{display:flex; gap:5px; flex-wrap:wrap; margin-top:8px}
+.pc-acts input.pg-mini{flex:1 1 140px; min-width:0; height:24px; border:1px solid #DCE4EE; border-radius:6px; padding:0 7px; font:400 11.5px "Microsoft YaHei"}
+
+/* 左下角收件框 */
+#pg-drop{position:fixed; left:16px; bottom:64px; width:196px; z-index:70; padding:12px 12px;
+  border:1.5px dashed #B9CBE0; border-radius:12px; background:rgba(255,255,255,.94);
+  text-align:center; cursor:pointer; box-shadow:0 6px 18px rgba(16,24,40,.06); transition:border-color .12s, background .12s}
+#pg-drop:hover{background:#F7FBFF; border-color:#8FB2D2}
+#pg-drop.over{border-color:#3F8FC4; background:#EAF4FD}
+#pg-drop .dz-line{font-size:12px; color:#3A4654; font-weight:600}
+#pg-drop .dz-sub{font-size:10.5px; color:#98A5B1; margin-top:2px}
+@media (max-width: 900px){ #pg-drop{width:150px; bottom:150px; padding:9px} #pg-drop .dz-sub{display:none} }

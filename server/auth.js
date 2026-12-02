@@ -315,9 +315,24 @@ const can = {
   admin: (u) => !!u && (u.role === 'admin' || Number(u.is_root) === 1),
 };
 
+function updateName(db, id, name) {
+  const nm = String(name || '').trim().slice(0, 30);
+  if (!nm) return { error: '名字不能为空' };
+  db.prepare('UPDATE users SET name = ? WHERE id = ?').run(nm, id);
+  return { ok: true, name: nm };
+}
+function listSessions(db, userId) {
+  return db.prepare('SELECT token, created_at, expires_at, ip, ua FROM sessions WHERE user_id = ? ORDER BY created_at DESC').all(userId)
+    .map((x) => ({ created: x.created_at, expires: x.expires_at, ip: x.ip, ua: x.ua, current: false, token: x.token }));
+}
+function logoutOthers(db, userId, keepToken) {
+  const r = db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(userId, keepToken || '');
+  return { ok: true, removed: r.changes };
+}
+
 module.exports = {
   hash, verify, migrate, seedAdmin, createUser, register, listPending, approve, reject,
   login, logout, logoutAll, userFromToken, parseCookies, cookieHeader, clearCookie,
   listUsers, setRole, setStatus, removeUser, transferRoot,
-  changePassword, resetPassword, publicUser, logAuth, can, COOKIE, SESSION_DAYS,
+  changePassword, resetPassword, publicUser, logAuth, can, updateName, listSessions, logoutOthers, COOKIE, SESSION_DAYS,
 };

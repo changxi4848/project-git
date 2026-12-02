@@ -858,7 +858,7 @@ function bindUI() {
   const exportBtn = $('#set-export');
   if (exportBtn) exportBtn.onclick = exportPng;
   const setBtn = $('#btn-set');
-  if (setBtn) setBtn.onclick = openSettings;
+  if (setBtn) setBtn.onclick = () => { if (window.__PG_WEB__) openPageTab('settings'); else openSettings(); };
   const newGo = $('#set-newgo');
   if (newGo) newGo.onclick = async () => {
     const name = ($('#set-newproj').value || '').trim();
@@ -1806,7 +1806,8 @@ function activateTab(key) {
     draw();
   } else {
     if (cv) cv.style.visibility = 'hidden';
-    if (t.file) {
+    if (t.page) { renderPage(t.page); }
+    else if (t.file) {
       const pv = document.getElementById('preview');
       if (pv) pv.classList.remove('hidden');
       const box = document.getElementById('pv-body');
@@ -2112,10 +2113,13 @@ function switchRight(which) {
   const panel = document.getElementById('panel');
   const ask = document.getElementById('ask');
   const filesEl = document.getElementById('files');
+  const pendEl = document.getElementById('pending');
+  if (pendEl) pendEl.classList.toggle('hidden', which !== 'pending');
   if (panel) panel.classList.toggle('hidden', which !== 'detail');
   if (filesEl) filesEl.classList.toggle('hidden', which !== 'files');
   if (which === 'detail' && !selected) showDetailEmpty();
   document.body.classList.toggle('files-open', which === 'files');
+  if (which === 'pending') renderPending();
   if (which === 'files') { renderFiles().then(function () { if (selected) filesOfNode(selected).then(function (fs2) { if (fs2.length) highlightFileRows(fs2.map(function (x) { return x.id; })); }); }); try { setTimeout(function(){ resize(); draw(); }, 80); } catch (e) {} }
   if (ask) ask.style.display = which === 'chat' ? 'flex' : 'none';
   document.querySelectorAll('.rtabs .rt').forEach((el) => {
@@ -5305,6 +5309,19 @@ async function renderFiles() {
     toast('已新建文件夹');
     renderFiles();
   };
+  if (filesState.dir) {
+    const upBtn = document.createElement('button');
+    upBtn.className = 'btn ghost small';
+    upBtn.textContent = '← 上级';
+    upBtn.title = '回到上一级';
+    upBtn.onclick = () => {
+      const segs = filesState.dir.split('/');
+      segs.pop();
+      filesState.dir = segs.join('/');
+      renderFiles();
+    };
+    bar.appendChild(upBtn);
+  }
   const tr = document.createElement('button');
   tr.className = 'btn ghost small';
   tr.textContent = '回收站';
@@ -5506,8 +5523,11 @@ function showFilesDialog(title, html) {
 }
 
 window.addEventListener('DOMContentLoaded', function () {
+  if (window.__PG_WEB__) initDropZone();
   const c = document.getElementById('files-close');
   if (c) c.onclick = function () { switchRight('chat'); };
+  const pc = document.getElementById('pending-close');
+  if (pc) pc.onclick = function () { switchRight('chat'); };
 });
 
 /* ================= 卡片 ↔ 文件 联动 ================= */
@@ -5655,6 +5675,7 @@ function highlightFileRows(ids) {
 }
 
 window.__PG_TABS__ = function () { return tabList.map(function (t) { return t.kind + ':' + t.key; }).join('|') + ' active=' + activeTab; };
+window.__PG_OPEN_PAGE__ = openPageTab;
 window.__PG_LINK__ = { onCardClick, openNodeFiles, onFileClick, highlightFileRows, openFileById, openFileTab };
 
 /* ask-autofill-clean：浏览器可能把账号自动填进聊天输入框，启动时清掉 */
@@ -5686,7 +5707,6 @@ function antiAutofill() {
       if (window.__PG_GROW_ASK__ && id === 'ask-input') setTimeout(window.__PG_GROW_ASK__, 20);
     }, true);
     el.addEventListener('paste', mark, true);
-    el.addEventListener('input', mark, true);
     el.addEventListener('compositionstart', mark, true);
     el.addEventListener('focus', () => {
       // 聚焦瞬间若还是账号串，先清掉
@@ -5706,8 +5726,353 @@ function antiAutofill() {
       const s = state[id];
       if (!s.typed && looksLikeAccount(s.el.value)) s.el.value = '';
     });
-    if (n >= 150) clearInterval(timer);
+    if (n >= 300) clearInterval(timer);
   }, 400);
 }
 window.addEventListener('DOMContentLoaded', function () { setTimeout(antiAutofill, 120); });
 window.__PG_ANTIFILL__ = antiAutofill;
+
+/* ================= 设置 / 个人页（in-app 标签页） ================= */
+function openPageTab(kind) {
+  const title = kind === 'settings' ? '设置' : '我的账号';
+  const key = 'page:' + kind;
+  if (!tabList.some((t) => t.key === key)) {
+    tabList.push({ kind: 'page', key, title, page: kind, closable: true });
+  }
+  activateTab(key);
+}
+
+function renderPage(kind) {
+  const cv = document.getElementById('c');
+  if (cv) cv.style.visibility = 'hidden';
+  const pv = document.getElementById('preview');
+  if (pv) pv.classList.remove('hidden');
+  const box = document.getElementById('pv-body');
+  const nameEl = document.getElementById('pv-name');
+  if (!box) return;
+  if (nameEl) nameEl.textContent = kind === 'settings' ? '设置' : '我的账号';
+  box.innerHTML = '';
+  if (kind === 'settings') renderSettingsPage(box);
+  else renderProfilePage(box);
+}
+
+function pageSection(box, title, hint) {
+  const sec = document.createElement('div');
+  sec.className = 'pg-page-sec';
+  sec.innerHTML = '<h3>' + esc2(title) + '</h3>' + (hint ? '<div class="pg-page-hint">' + esc2(hint) + '</div>' : '');
+  box.appendChild(sec);
+  return sec;
+}
+
+function isAdminNow() {
+  const me = (window.__PG_ME__ && window.__PG_ME__()) || {};
+  if (me.isRoot || me.role === 'admin') return true;
+  const caps = window.__PG_CAPS__ || [];
+  return caps.indexOf('*') >= 0 || caps.indexOf('config.model.edit') >= 0;
+}
+
+function renderSettingsPage(box) {
+  const me = (window.__PG_ME__ && window.__PG_ME__()) || {};
+
+  const acc = pageSection(box, '账号', '昵称、密码、登录会话都放在「我的账号」里');
+  const go = document.createElement('button');
+  go.className = 'btn ghost small';
+  go.textContent = '打开我的账号 →';
+  go.onclick = () => openPageTab('profile');
+  acc.appendChild(go);
+
+  if (!isAdminNow()) {
+    const ro = pageSection(box, '模型与 Key', '由管理员统一配置；普通成员看不到具体值，也不能修改');
+    ro.appendChild(div('pg-tip', '当前账号：' + (me.role || '-') + (me.isRoot ? '（0 号账户）' : '')));
+    return;
+  }
+
+  const model = pageSection(box, '模型与 Key', '改完立刻生效，不需要重启服务');
+  model.innerHTML += ''
+    + '<div class="pg-page-row"><label>厂商</label><select id="pgcfg-vendor" class="pg-mini"></select></div>'
+    + '<div class="pg-page-row"><label>接口地址</label><input id="pgcfg-base" placeholder="https://api.deepseek.com/v1"></div>'
+    + '<div class="pg-page-row"><label>模型</label><input id="pgcfg-model" placeholder="deepseek-chat"></div>'
+    + '<div class="pg-page-row"><label>API Key</label><input id="pgcfg-key" type="password" placeholder="sk-..."></div>'
+    + '<div class="pg-row"><button class="btn primary small" id="pgcfg-save">保存模型设置</button>'
+    + '<span class="pg-tip" id="pgcfg-tip"></span></div>';
+  fetch('/api/qa-config', { credentials: 'same-origin' }).then((r) => r.json()).then((c) => {
+    const v = box.querySelector('#pgcfg-vendor');
+    if (v) {
+      [['openai', '自定义（兼容 OpenAI）'], ['deepseek', 'DeepSeek'], ['opencode', 'OpenCode Go']].forEach(([val, label]) => {
+        const o = document.createElement('option'); o.value = val; o.textContent = label; v.appendChild(o);
+      });
+      v.value = c.vendor || 'openai';
+    }
+    const base = box.querySelector('#pgcfg-base'); if (base) base.value = c.baseURL || '';
+    const m = box.querySelector('#pgcfg-model'); if (m) m.value = c.model || '';
+    const tip = box.querySelector('#pgcfg-tip');
+    if (tip) tip.textContent = c.hasKey ? ('已配置：' + (c.maskedKey || '***')) : '尚未配置 Key';
+  }).catch(() => {});
+  const saveBtn = box.querySelector('#pgcfg-save');
+  if (saveBtn) saveBtn.onclick = async () => {
+    const payload = {
+      vendor: box.querySelector('#pgcfg-vendor').value,
+      baseURL: box.querySelector('#pgcfg-base').value.trim(),
+      model: box.querySelector('#pgcfg-model').value.trim(),
+      apiKey: box.querySelector('#pgcfg-key').value.trim(),
+    };
+    const r = await fetch('/api/qa-config', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin', body: JSON.stringify(payload),
+    }).then((x) => x.json());
+    const tip = box.querySelector('#pgcfg-tip');
+    if (r.error) { if (tip) tip.textContent = r.error; return; }
+    if (tip) tip.textContent = '已保存，下一条提问开始使用新配置';
+    toast('模型设置已保存');
+  };
+
+  const st = pageSection(box, '存储与备份', '保留期、占用与备份都在这里管');
+  st.innerHTML += '<div class="pg-page-row"><label>回收站保留</label><input id="pgcfg-retention" type="number" min="0" max="3650" style="width:90px"> <span class="pg-tip">天（0 = 永久保留）</span>'
+    + '<button class="btn ghost small" id="pgcfg-retention-save">保存</button></div>'
+    + '<div class="pg-tip" id="pgcfg-storage">读取中…</div>';
+  fetch('/api/config/files', { credentials: 'same-origin' }).then((r) => r.json()).then((d) => {
+    const inp = box.querySelector('#pgcfg-retention');
+    if (inp) inp.value = d.retentionDays;
+    const el = box.querySelector('#pgcfg-storage');
+    if (el) el.textContent = '磁盘剩余 ' + (d.diskFree ? (d.diskFree / 1073741824).toFixed(1) + ' GB' : '未知')
+      + '　·　blob ' + (d.blobs ? d.blobs.c : 0) + ' 个（' + Math.round(((d.blobs && d.blobs.bytes) || 0) / 1024) + ' KB）';
+  }).catch(() => {});
+  const rs = box.querySelector('#pgcfg-retention-save');
+  if (rs) rs.onclick = async () => {
+    const days = Number(box.querySelector('#pgcfg-retention').value || 0);
+    const r = await fetch('/api/config/files', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin', body: JSON.stringify({ retentionDays: days }),
+    }).then((x) => x.json());
+    if (r.error) return toast(r.error);
+    toast('保留期已改为 ' + r.retentionDays + ' 天');
+  };
+
+  const bk = pageSection(box, '备份', '每日自动快照，也可立即备份');
+  bk.innerHTML += '<div class="pg-row"><button class="btn ghost small" id="pgcfg-backup">立即备份</button>'
+    + '<button class="btn ghost small" id="pgcfg-vacuum">压缩数据库</button><span class="pg-tip" id="pgcfg-bkinfo"></span></div>';
+  fetch('/api/admin/backups', { credentials: 'same-origin' }).then((r) => r.json()).then((d) => {
+    const el = box.querySelector('#pgcfg-bkinfo');
+    if (el) el.textContent = '共 ' + ((d.items || []).length) + ' 份备份 · 存档 ' + ((d.snapshots || []).length) + ' 份';
+  }).catch(() => {});
+  const bb = box.querySelector('#pgcfg-backup');
+  if (bb) bb.onclick = async () => {
+    const r = await fetch('/api/admin/backup', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
+    toast(r.error ? r.error : ('已备份：' + r.file));
+  };
+  const vb = box.querySelector('#pgcfg-vacuum');
+  if (vb) vb.onclick = async () => {
+    if (!confirm('压缩数据库会短暂锁库，继续？')) return;
+    const r = await fetch('/api/admin/vacuum', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
+    toast(r.error ? r.error : ('已压缩：' + r.beforeKb + ' → ' + r.afterKb + ' KB'));
+  };
+
+  const ab = pageSection(box, '关于');
+  ab.appendChild(div('pg-tip', '项目Git 团队版 · 服务端 ' + location.host));
+}
+
+function renderProfilePage(box) {
+  const me = (window.__PG_ME__ && window.__PG_ME__()) || {};
+  const roleName = { admin: '管理员', editor: '可编辑', viewer: '只读' }[me.role] || me.role;
+
+  const info = pageSection(box, '基本信息');
+  info.innerHTML += '<div class="pg-page-row"><label>邮箱</label><span>' + esc2(me.email || '-') + '</span></div>'
+    + '<div class="pg-page-row"><label>身份</label><span>' + esc2(roleName) + (me.isRoot ? '（0 号账户）' : '') + '</span></div>'
+    + '<div class="pg-page-row"><label>昵称</label><input id="pgme-name" value="' + esc2(me.name || '') + '" maxlength="30">'
+    + '<button class="btn ghost small" id="pgme-save">保存</button></div>';
+
+  const pw = pageSection(box, '修改密码', '改完所有设备需要重新登录');
+  pw.innerHTML += '<div class="pg-page-row"><label>原密码</label><input id="pgme-old" type="password" autocomplete="current-password"></div>'
+    + '<div class="pg-page-row"><label>新密码</label><input id="pgme-new" type="password" autocomplete="new-password" placeholder="至少 8 位"></div>'
+    + '<div class="pg-row"><button class="btn primary small" id="pgme-pw">改密码</button><span class="pg-tip" id="pgme-pwtip"></span></div>';
+
+  const ss = pageSection(box, '登录会话', '发现陌生设备就退出其它设备');
+  ss.innerHTML += '<div id="pgme-sessions" class="pg-tip">读取中…</div>'
+    + '<div class="pg-row"><button class="btn ghost small" id="pgme-kick">退出其它设备</button></div>';
+
+  const lo = pageSection(box, '退出登录');
+  lo.innerHTML += '<div class="pg-row"><button class="btn ghost small" id="pgme-logout">退出当前账号</button></div>';
+
+  const saveName = box.querySelector('#pgme-save');
+  if (saveName) saveName.onclick = async () => {
+    const name = box.querySelector('#pgme-name').value.trim();
+    const r = await fetch('/api/me', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin', body: JSON.stringify({ name }),
+    }).then((x) => x.json());
+    if (r.error) return toast(r.error);
+    toast('昵称已更新');
+    try { await window.api.me(); } catch (e) {}
+    renderPage('profile');
+  };
+
+  const pwBtn = box.querySelector('#pgme-pw');
+  if (pwBtn) pwBtn.onclick = async () => {
+    const tip = box.querySelector('#pgme-pwtip');
+    const r = await fetch('/api/me/password', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ oldPassword: box.querySelector('#pgme-old').value, newPassword: box.querySelector('#pgme-new').value }),
+    }).then((x) => x.json());
+    if (r.error) { if (tip) tip.textContent = r.error; return; }
+    toast('密码已修改，请重新登录');
+    setTimeout(() => location.reload(), 800);
+  };
+
+  fetch('/api/me/sessions', { credentials: 'same-origin' }).then((r) => r.json()).then((d) => {
+    const el = box.querySelector('#pgme-sessions');
+    if (!el) return;
+    const items = d.items || [];
+    el.innerHTML = items.map((x) => '<div class="pg-page-row"><label>' + (x.current ? '当前' : '设备')
+      + '</label><span>' + esc2(String(x.created || '').replace('T', ' ').slice(0, 16))
+      + '　' + esc2(x.ip || '') + '</span></div>').join('') || '没有记录';
+  }).catch(() => {});
+
+  const kick = box.querySelector('#pgme-kick');
+  if (kick) kick.onclick = async () => {
+    const r = await fetch('/api/me/logout-others', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
+    toast(r.error ? r.error : ('已退出 ' + (r.removed || 0) + ' 个会话'));
+  };
+  const logout = box.querySelector('#pgme-logout');
+  if (logout) logout.onclick = async () => { await window.api.logout(); location.reload(); };
+}
+
+/* ================= 待处理库 ================= */
+async function renderPending() {
+  const body = document.getElementById('pending-body');
+  const meta = document.getElementById('pending-meta');
+  if (!body) return;
+  body.innerHTML = '';
+  body.appendChild(div('pg-tip', '加载中…'));
+  const d = await fetch('/api/pending', { credentials: 'same-origin' }).then((r) => r.json()).catch(() => ({}));
+  body.innerHTML = '';
+  const items = d.items || [];
+  if (meta) meta.textContent = items.length ? ('共 ' + items.length + ' 个待处理文件') : '还没有待处理文件';
+  if (!items.length) {
+    body.appendChild(emptyState('待处理库是空的', '把文件拖到左下角的框里，或点它选择文件'));
+    return;
+  }
+  items.forEach((it) => {
+    const card = document.createElement('div');
+    card.className = 'pending-card pc-' + it.status;
+    const statusText = { new: '待分析', analyzing: '分析中', analyzed: '已分析', applied: '已归档', error: '需要处理' }[it.status] || it.status;
+    card.innerHTML = '<div class="pc-head"><b>' + esc2(it.name) + '</b>'
+      + '<span class="pc-badge">' + esc2(statusText) + '</span>'
+      + '<span class="pc-size">' + fsize(it.size) + '</span></div>'
+      + (it.analysis ? ('<div class="pc-plan">建议：' + esc2(it.analysis.title || '') + ' · ' + esc2(it.analysis.summary || '') + '</div>') : '')
+      + (it.error ? ('<div class="pc-err">' + esc2(it.error) + '</div>') : '');
+    const acts = document.createElement('div');
+    acts.className = 'pc-acts';
+
+    if (it.status !== 'applied') {
+      const proj = document.createElement('select');
+      proj.className = 'pg-mini';
+      (S.projects || []).forEach((p) => {
+        const o = document.createElement('option'); o.value = p.id; o.textContent = p.name;
+        if ((it.analysis && it.analysis.project) === p.id) o.selected = true;
+        proj.appendChild(o);
+      });
+      const type = document.createElement('select');
+      type.className = 'pg-mini';
+      [['decision', '决策'], ['plan', '方案'], ['retro', '复盘'], ['doc', '资料'], ['data', '数据'], ['code', '代码'], ['output', '产出']].forEach(([v, l]) => {
+        const o = document.createElement('option'); o.value = v; o.textContent = l;
+        if ((it.analysis && it.analysis.type) === v) o.selected = true;
+        type.appendChild(o);
+      });
+      const title = document.createElement('input');
+      title.className = 'pg-mini';
+      title.placeholder = '卡片标题';
+      title.value = (it.analysis && it.analysis.title) || it.name.replace(/\.[^.]+$/, '');
+      const analyze = document.createElement('button');
+      analyze.className = 'btn ghost small';
+      analyze.textContent = '让 AI 判断';
+      analyze.onclick = async () => {
+        analyze.disabled = true; analyze.textContent = '分析中…';
+        const r = await fetch('/api/pending/' + encodeURIComponent(it.id) + '/analyze', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
+        if (r.error) toast(r.error);
+        renderPending();
+      };
+      const apply = document.createElement('button');
+      apply.className = 'btn primary small';
+      apply.textContent = '归档并长卡';
+      apply.onclick = async () => {
+        apply.disabled = true;
+        const r = await fetch('/api/pending/' + encodeURIComponent(it.id) + '/apply', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+          body: JSON.stringify({ project: proj.value, type: type.value, title: title.value }),
+        }).then((x) => x.json());
+        if (r.error) { toast(r.error); apply.disabled = false; return; }
+        toast('已生成卡片：' + (r.attached && r.attached.name ? r.attached.name : ''));
+        await refreshState();
+        renderPending();
+      };
+      acts.appendChild(proj); acts.appendChild(type); acts.appendChild(title);
+      acts.appendChild(analyze); acts.appendChild(apply);
+    } else {
+      const go = document.createElement('button');
+      go.className = 'btn ghost small';
+      go.textContent = '打开卡片';
+      go.onclick = () => gotoNode(it.nodeId);
+      acts.appendChild(go);
+    }
+
+    const del = document.createElement('button');
+    del.className = 'btn ghost small';
+    del.textContent = '移出待处理';
+    del.onclick = async () => {
+      await fetch('/api/pending/' + encodeURIComponent(it.id), { method: 'DELETE', credentials: 'same-origin' });
+      renderPending();
+    };
+    acts.appendChild(del);
+    card.appendChild(acts);
+    body.appendChild(card);
+  });
+}
+
+function initDropZone() {
+  if (document.getElementById('pg-drop')) return;
+  const z = document.createElement('div');
+  z.id = 'pg-drop';
+  z.innerHTML = '<div class="dz-line">拖文件到这里</div><div class="dz-sub">或点击选择 · 进待处理库</div>';
+  document.body.appendChild(z);
+  const input = document.createElement('input');
+  input.type = 'file'; input.multiple = true; input.style.display = 'none';
+  document.body.appendChild(input);
+  z.onclick = () => input.click();
+  input.onchange = () => uploadToPending(Array.prototype.slice.call(input.files || []));
+  ['dragenter', 'dragover'].forEach((ev) => z.addEventListener(ev, (e) => { e.preventDefault(); z.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((ev) => z.addEventListener(ev, (e) => { e.preventDefault(); z.classList.remove('over'); }));
+  z.addEventListener('drop', (e) => {
+    const files = Array.prototype.slice.call((e.dataTransfer && e.dataTransfer.files) || []);
+    uploadToPending(files);
+  });
+}
+
+let pendingBusy = false;
+async function uploadToPending(files) {
+  if (!files.length || pendingBusy) return;
+  if (!curProject) return toast('先选一个项目');
+  pendingBusy = true;
+  let ok = 0, fail = 0, i = 0;
+  for (const f of files) {
+    i++;
+    const z = document.getElementById('pg-drop');
+    if (z) z.querySelector('.dz-line').textContent = '上传中 ' + i + '/' + files.length;
+    try {
+      const r = await fetch('/api/pending/upload', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(f.name) },
+        body: f,
+      }).then((x) => x.json());
+      if (r.error) { fail++; toast(r.error); } else { ok++; }
+    } catch (e) { fail++; }
+  }
+  pendingBusy = false;
+  const z2 = document.getElementById('pg-drop');
+  if (z2) {
+    z2.querySelector('.dz-line').textContent = '拖文件到这里';
+    z2.querySelector('.dz-sub').textContent = '或点击选择 · 进待处理库';
+  }
+  toast('已收进待处理库：' + ok + (fail ? '，失败 ' + fail : ''));
+  switchRight('pending');
+}
