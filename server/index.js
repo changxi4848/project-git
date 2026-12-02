@@ -1368,8 +1368,28 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+const DATA_DIR_OF_SERVER = process.env.PG_DATA_DIR ? path.resolve(process.env.PG_DATA_DIR) : path.join(__dirname, 'data');
+const PID_FILE = path.join(DATA_DIR_OF_SERVER, 'server.pid');
+
+/* 写 PID 文件：停止脚本按 PID 精确停止，避免误杀其它 node 进程 */
+function writePid() {
+  try {
+    fs.mkdirSync(DATA_DIR_OF_SERVER, { recursive: true });
+    fs.writeFileSync(PID_FILE, String(process.pid), 'utf8');
+  } catch (e) {}
+}
+function removePid() {
+  try {
+    if (fs.existsSync(PID_FILE) && String(fs.readFileSync(PID_FILE, 'utf8')).trim() === String(process.pid)) fs.unlinkSync(PID_FILE);
+  } catch (e) {}
+}
+process.on('SIGINT', () => { removePid(); process.exit(0); });
+process.on('SIGTERM', () => { removePid(); process.exit(0); });
+process.on('exit', removePid);
+
 server.listen(PORT, HOST, () => {
-  console.log('[项目Git 团队版] http://' + HOST + ':' + PORT);
+  writePid();
+  console.log('[项目Git 团队版] http://' + HOST + ':' + PORT + '  (PID ' + process.pid + ')');
   console.log('  数据库：' + DB.DB_FILE);
   console.log('  导入：项目 ' + imported.projects + ' · 节点 ' + imported.nodes + ' · 关系 ' + imported.edges + ' · 资源 ' + imported.resources + ' · 引用 ' + imported.refs);
   if (seeded) console.log('  ⚠ 已创建管理员：' + seeded.email + ' / ' + seeded.pass + '（请登录后尽快改密码）');
