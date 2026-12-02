@@ -832,3 +832,23 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .nowrap{white-space:nowrap}
 
 .search-proj{color:#98A5B1; margin-left:6px; font-size:10.5px}
+
+
+/* 窄窗口（1000–1200）：把空间还给项目名，次要信息让位 */
+@media (max-width: 1200px) {
+  #tabs .tab .cnt{font-size:9px}
+  #tabs .tab .cnt .cnt-date{display:none}
+  .rail-foot #ver{display:none}
+  .floating-composer .lab{display:none}
+  .floating-composer select{max-width:120px}
+  #composer-model{max-width:140px}
+  .ask-empty.pg-ask-hero{padding:18px 10px}
+  .pg-ask-chips button{font-size:11.5px}
+}
+/* 更窄（<900）：进一步压缩右栏工具条 */
+@media (max-width: 900px) {
+  .floating-composer{padding:4px 0 0}
+  .floating-composer select{max-width:96px; min-width:64px}
+  #composer-model{max-width:110px}
+  #tabs .tab .cnt{display:none}
+}

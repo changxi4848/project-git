@@ -61,7 +61,9 @@ function renderTabs() {
     const meta = document.createElement('span');
     meta.className = 'cnt';
     const unread = ns.filter((x) => x._unread).length;
-    meta.textContent = ns.length + ' · ' + (last ? last.slice(5, 10) : '—') + (unread ? ' · ' + unread + '新' : '');
+    meta.innerHTML = esc2(String(ns.length))
+      + '<span class="cnt-date"> · ' + esc2(last ? last.slice(5, 10) : '—') + '</span>'
+      + (unread ? ' · ' + unread + '新' : '');
     b.appendChild(nm); b.appendChild(meta);
     b.onclick = () => setProject(p.id);
     box.appendChild(b);
@@ -368,9 +370,10 @@ function drawCard(it, hot) {
     const sw = ctx.measureText(stLabel).width;
     const sx = x0 + w - 14;
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    const abandoned = n.status === 'abandoned' || n.status === 'superseded';
     ctx.beginPath(); ctx.arc(sx - sw - 8, y0 + 20, 3, 0, 7);
-    ctx.fillStyle = '#B9C2CB'; ctx.fill();
-    ctx.fillStyle = '#7C8794';
+    ctx.fillStyle = abandoned ? '#C98D87' : '#B9C2CB'; ctx.fill();
+    ctx.fillStyle = abandoned ? '#A65D57' : '#7C8794';
     ctx.fillText(stLabel, sx, y0 + 20.5);
     ctx.textAlign = 'left';
   }
@@ -379,7 +382,7 @@ function drawCard(it, hot) {
   const titleTop = y0 + 14;
   ctx.font = '700 18px "Microsoft YaHei"';
   const lines = wrapText(n.title || '未命名节点', innerW, '700 18px "Microsoft YaHei"', two ? 2 : 1);
-  ctx.fillStyle = dead ? '#8A939D' : '#172033';
+  ctx.fillStyle = dead ? '#6F7A86' : '#172033';
   ctx.textAlign = 'left'; ctx.textBaseline = 'top';
   lines.forEach((ln, i) => ctx.fillText(ln, padX, titleTop + i * 25));
 
@@ -405,9 +408,10 @@ function drawCard(it, hot) {
   } else {
     ctx.setLineDash([3, 3]);
     roundRect(bx, by, bw, 18, 4);
-    ctx.strokeStyle = '#D5DCE4'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#F8FAFC'; ctx.fill();
+    ctx.strokeStyle = '#C9D3DE'; ctx.lineWidth = 1; ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = '#A8B2BD';
+    ctx.fillStyle = '#7A8794';
     ctx.fillText(badge, bx + bw / 2, by + 9.5);
   }
   ctx.restore();
@@ -428,7 +432,7 @@ function drawCard(it, hot) {
   const tx = x0 + w - 14 - tw;
   roundRect(tx, metaY - th / 2, tw, th, 5);
   ctx.fillStyle = hexA(col, dead ? 0.05 : 0.13); ctx.fill();
-  ctx.fillStyle = dead ? '#9AA5B1' : col;
+  ctx.fillStyle = dead ? '#78838F' : col;
   ctx.textAlign = 'center';
   ctx.fillText(tname, tx + tw / 2, metaY + 0.5);
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -1459,7 +1463,7 @@ function showPanel(on) {
 const RAIL = {
   leftPct: 16,
   rightPct: 26,
-  MIN_LEFT: 160, MAX_LEFT: 560,
+  MIN_LEFT: 188, MAX_LEFT: 560,
   MIN_RIGHT: 240, MAX_RIGHT: 860,
 };
 
