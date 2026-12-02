@@ -848,7 +848,9 @@ function select(id) {
     const kv = div('kv', '');
     Object.entries(ex).forEach(([k, v]) => {
       kv.appendChild(div('k', k));
-      kv.appendChild(div('', String(v)));
+      const vEl = div('', String(v));
+      kv.appendChild(vEl);
+      if (lastSearchTerm) highlightInDom(vEl, lastSearchTerm);
     });
     body.appendChild(kv);
   }

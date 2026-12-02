@@ -168,6 +168,10 @@ test('检索：标题命中排在前并带片段，支持按项目过滤', async
   assert.ok(r.json.hits[0].snippet.toLowerCase().includes('pcb'), '片段应包含关键词');
   assert.ok(r.json.hits[0].projectName, '应带项目名，便于跨项目展示');
 
+  // 命中"理由"字段时 field 应为 reason
+  const r2 = await api('/api/search?q=' + encodeURIComponent('硬碰'), { cookie: a.cookie });
+  assert.ok(r2.json.hits.some((h) => h.field === 'reason'), '应当能命中理由字段，实际：' + JSON.stringify(r2.json.hits.map((h) => h.field)));
+
   const other = await api('/api/search?q=PCB&project=p_不存在', { cookie: a.cookie });
   assert.equal(other.json.hits.length, 0, '按项目过滤后应为空');
 
