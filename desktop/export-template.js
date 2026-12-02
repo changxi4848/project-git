@@ -155,6 +155,15 @@ function render(model, rawTpl) {
     }
     L.push('- 规模：' + model.stats.total + ' 条记录（主线 ' + model.stats.trunk + ' · 材料 ' +
       model.stats.materials + ' · 放弃 ' + model.stats.abandoned + '）');
+    if (model.stats.sourceFile != null) {
+      L.push('- 出处：文件可查证 ' + model.stats.sourceFile + ' · 手工摘录 ' + model.stats.sourceManual +
+        ' · 无出处 ' + model.stats.sourceNone);
+    }
+    if (model.stats.resourceTotal != null) {
+      const orphan = model.stats.resourceTotal - model.stats.resourceUsed;
+      L.push('- 文件：共 ' + model.stats.resourceTotal + ' 个（已挂载 ' + model.stats.resourceUsed +
+        ' · 未挂载 ' + orphan + '）' + (model.stats.brokenRefs ? ' · 失效引用 ' + model.stats.brokenRefs + ' 条' : ''));
+    }
     if (model.span) L.push('- 时间跨度：' + model.span.from + ' → ' + model.span.to);
     L.push('');
   }

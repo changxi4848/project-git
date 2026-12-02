@@ -444,6 +444,18 @@ function buildExportModel(project, nodes, resources) {
       sourceFile: nodes.filter((n) => n.source && n.source.file && !n.source.manual).length,
       sourceManual: nodes.filter((n) => n.source && n.source.manual).length,
       sourceNone: nodes.filter((n) => !n.source || !n.source.file).length,
+      resourceTotal: (resources || []).length,
+      resourceUsed: (function () {
+        const ids = new Set(DB.listRefs(db, project.id).map((r) => r.resourceId));
+        return (resources || []).filter((r) => ids.has(r.id)).length;
+      })(),
+      brokenRefs: (function () {
+        const resById = new Map((resources || []).map((r) => [r.id, r]));
+        return DB.listRefs(db, project.id).filter((r) => {
+          const res = resById.get(r.resourceId);
+          return !res || !res.absPath || !fs.existsSync(res.absPath);
+        }).length;
+      })(),
     },
     span: dates.length ? { from: dates[0], to: dates[dates.length - 1] } : null,
     overview: {

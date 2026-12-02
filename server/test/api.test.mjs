@@ -309,6 +309,22 @@ test('资源对账：管理员可看，只读 403；导入不存在的 id 会被
   assert.equal(r2.status, 403);
 });
 
+test('导出带数据完整性摘要，且数字自洽', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const st = await api('/api/state', { cookie: a.cookie });
+  const pid = st.json.projects[0].id;
+
+  const jr = await fetch(BASE + '/api/export/' + pid + '?format=json', { headers: { Cookie: a.cookie } });
+  const j = await jr.json();
+  assert.equal(j.stats.sourceFile + j.stats.sourceManual + j.stats.sourceNone, j.stats.total);
+  assert.ok(j.stats.resourceTotal >= j.stats.resourceUsed);
+  assert.ok(j.stats.brokenRefs >= 0);
+
+  const md = await (await fetch(BASE + '/api/export/' + pid, { headers: { Cookie: a.cookie } })).text();
+  assert.match(md, /- 出处：文件可查证 \d+ · 手工摘录 \d+ · 无出处 \d+/);
+  assert.match(md, /- 文件：共 \d+ 个（已挂载 \d+ · 未挂载 \d+）/);
+});
+
 test('导出含目录锚点，长文档可跳转', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   const st = await api('/api/state', { cookie: a.cookie });
