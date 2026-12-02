@@ -111,11 +111,13 @@ function importLegacy(db) {
 
 function loadState(db) {
   const projects = db.prepare('SELECT id, name FROM projects ORDER BY rowid').all();
+  // 老数据里 updated_by 存的是用户 id，这里统一换成显示名
+  const nameOf = new Map(db.prepare('SELECT id, name FROM users').all().map((u) => [u.id, u.name]));
   const nodes = db.prepare('SELECT json, version, updated_at, updated_by FROM nodes').all().map((r) => {
     const n = JSON.parse(r.json);
     n._version = r.version;
     n._updatedAt = r.updated_at;
-    n._updatedBy = r.updated_by;
+    n._updatedBy = nameOf.get(r.updated_by) || r.updated_by;
     return n;
   });
   const edges = db.prepare('SELECT json FROM edges').all().map((r) => JSON.parse(r.json));

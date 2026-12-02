@@ -376,7 +376,11 @@ async function handleApi(req, res, url, user) {
   /* 用户管理 */
   if (p === '/api/users' && req.method === 'GET') {
     if (!need(AUTH.can.admin(user), '只有管理员能看成员')) return;
-    return sendJson(res, 200, { users: AUTH.listUsers(db) });
+    const users = AUTH.listUsers(db).map((u) => {
+      const row = db.prepare('SELECT MAX(created_at) AS t FROM sessions WHERE user_id = ?').get(u.id);
+      return Object.assign({}, u, { last_login: row && row.t ? row.t : null });
+    });
+    return sendJson(res, 200, { users });
   }
   if (p === '/api/users' && req.method === 'POST') {
     if (!need(AUTH.can.admin(user), '只有管理员能加人')) return;
