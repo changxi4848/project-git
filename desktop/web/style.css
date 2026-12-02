@@ -915,3 +915,18 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 .pg-menu div.sep:hover{background:#EEF2F6}
 .pg-menu div[data-a]{padding:6px 12px; font-size:12px; color:#374151; cursor:pointer; white-space:nowrap; border-radius:6px}
 .pg-menu div[data-a]:hover{background:#F2F7FD; color:#1F3A5F}
+
+
+/* 等待态：转圈 + 文案 */
+#ask .ask-a.wait{display:flex; align-items:center; gap:8px; color:#6E7A88}
+#ask .ask-a.wait::before{content:""; width:12px; height:12px; border-radius:50%;
+  border:2px solid #D7E1EC; border-top-color:#5B8FC0; animation:pg-spin .8s linear infinite; flex:0 0 auto}
+@keyframes pg-spin{to{transform:rotate(360deg)}}
+
+/* 流式输出光标 */
+.pg-stream-caret{display:inline-block; width:6px; height:14px; margin-left:2px; vertical-align:-2px;
+  background:#5B8FC0; border-radius:1px; animation:pg-blink 1s steps(1) infinite}
+@keyframes pg-blink{50%{opacity:0}}
+
+/* 出处标签不要撑成两行 */
+#ask .ask-cite{max-width:100%}

@@ -1100,14 +1100,24 @@ async function submitAsk() {
             waitEl.appendChild(live);
           }
           live.textContent += ev.text;
+          if (!document.getElementById('pg-stream-caret')) {
+            const car = document.createElement('i');
+            car.id = 'pg-stream-caret';
+            car.className = 'pg-stream-caret';
+            live.appendChild(car);
+          } else if (live.lastChild !== document.getElementById('pg-stream-caret')) {
+            live.appendChild(document.getElementById('pg-stream-caret'));
+          }
           body.scrollTop = body.scrollHeight;
           return;
         }
         if (ev.type === 'tool') {
+          const car1 = document.getElementById('pg-stream-caret'); if (car1) car1.remove();
           if (live) { live.textContent = ''; live = null; waitEl.className = 'ask-a wait'; }
           steps.push(TOOL_CN[ev.tool] || ev.tool);
           waitEl.textContent = '正在查：' + steps.join(' → ') + '（第 ' + steps.length + ' 步）';
         } else if (ev.type === 'final') {
+          const car2 = document.getElementById('pg-stream-caret'); if (car2) car2.remove();
           waitEl.textContent = '正在整理答案…';
         }
         body.scrollTop = body.scrollHeight;
@@ -1135,8 +1145,10 @@ async function submitAsk() {
     html += '<div class="ask-cites"><div class="h">引用</div>';
     r.citations.forEach((c) => {
       const loc = c.kind === 'pdf' ? ('第 ' + c.page + ' 页') : (c.start != null ? ('第 ' + c.start + '–' + c.end + ' 字') : '');
-      html += '<span class="cite" data-file="' + esc2(c.file) + '" data-id="' + esc2(c.id) + '" title="点开原文">'
-        + '<span class="dot"></span>' + esc2(c.file) + (loc ? ' · ' + loc : '') + '</span>'
+      const fn = String(c.file || '');
+      const shortName = fn.length > 18 ? (fn.slice(0, 9) + '…' + fn.slice(-6)) : fn;
+      html += '<span class="cite" data-file="' + esc2(c.file) + '" data-id="' + esc2(c.id) + '" title="' + esc2(fn + (loc ? ' · ' + loc : '')) + '（点开原文）">'
+        + '<span class="dot"></span>' + esc2(shortName) + (loc ? ' · ' + loc : '') + '</span>'
         + '<span class="cite-focus" data-id="' + esc2(c.id) + '" title="在图上定位">在图上看</span>';
     });
     html += '</div>';
@@ -4260,6 +4272,24 @@ window.__PG_DEMO_ASK__ = function () {
     + '<div class="ask-cites"><span class="cite">TourBox-协议抓取.md · 第 273–290 字</span>'
     + '<span class="cite">TourBox-Console逆向.md · 第 245–261 字</span></div>';
   body.appendChild(a1);
+  body.scrollTop = body.scrollHeight;
+  return true;
+};
+
+/* 仅用于界面检查：等待态 + 流式光标 */
+window.__PG_WAIT_DEMO__ = function () {
+  const body = document.getElementById('ask-body');
+  if (!body) return false;
+  const empty = body.querySelector('.ask-empty');
+  if (empty) empty.remove();
+  const w = document.createElement('div');
+  w.className = 'ask-a wait';
+  w.textContent = '正在查：检索正文 → 读条目（第 2 步）';
+  body.appendChild(w);
+  const live = document.createElement('div');
+  live.className = 'ask-a live';
+  live.innerHTML = '这条路线已被放弃，原因是不想硬改 Console 的串口协议，改为让另一台设备读<i id="pg-stream-caret" class="pg-stream-caret"></i>';
+  body.appendChild(live);
   body.scrollTop = body.scrollHeight;
   return true;
 };
