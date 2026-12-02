@@ -598,3 +598,10 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .audit-who{color:#273448; width:64px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .audit-act{color:#2C5C8F; width:110px}
 .audit-id{color:#A8B2BD; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+
+
+/* 左栏页脚不换行 */
+.rail-foot{white-space:nowrap; overflow:hidden; gap:6px}
+.rail-foot .pg-user{overflow:hidden; text-overflow:ellipsis; max-width:96px}
+.rail-foot .btn{flex:0 0 auto; padding:2px 8px}
+.rail-foot #ver{flex:0 0 auto}

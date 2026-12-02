@@ -2011,7 +2011,9 @@ function webUserBar() {
   const me = window.__PG_ME__ ? window.__PG_ME__() : null;
   const span = document.createElement('span');
   span.className = 'pg-user';
-  span.textContent = me ? (me.name + ' · ' + ({ admin: '管理员', editor: '可编辑', viewer: '只读' }[me.role] || me.role)) : '未登录';
+  const roleLabel = me ? ({ admin: '管理员', editor: '可编辑', viewer: '只读' }[me.role] || me.role) : '';
+  span.textContent = me ? me.name : '未登录';
+  span.title = me ? (me.name + ' · ' + roleLabel + ' · ' + me.email) : '';
   const out = document.createElement('button');
   out.className = 'btn ghost small';
   out.textContent = '退出';
@@ -2021,7 +2023,7 @@ function webUserBar() {
 }
 
 function webEditor(n) {
-  if (!window.__PG_WEB__ || !window.__PG_CAN_WRITE__ || !n) return null;
+  if (!window.__PG_WEB__ || !(window.PGPerm ? PGPerm.can('node.edit') : window.__PG_CAN_WRITE__()) || !n) return null;
   const box = document.createElement('div');
   box.className = 'pg-editor';
   box.innerHTML = ''
@@ -2099,7 +2101,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
 /* ================= Web 版：成员 / 操作记录 / 新建项目 ================= */
 async function renderMembers() {
-  if (!window.__PG_IS_ADMIN__ || !window.__PG_IS_ADMIN__()) return toast('只有管理员能看成员');
+  if (!(window.PGPerm ? PGPerm.can('member.view') : window.__PG_IS_ADMIN__())) return toast('只有管理员能看成员');
   switchRight('detail');
   const title = document.getElementById('p-title');
   const meta = document.getElementById('p-meta');
@@ -2213,11 +2215,11 @@ window.addEventListener('DOMContentLoaded', () => {
   if (ra) ra.onclick = renderAudit;
   const rm = document.getElementById('rail-members');
   if (rm) {
-    rm.onclick = () => { if (window.__PG_IS_ADMIN__ && window.__PG_IS_ADMIN__()) renderMembers(); else toast('只有管理员能看成员'); };
+    rm.onclick = () => { if (window.PGPerm ? PGPerm.can('member.view') : window.__PG_IS_ADMIN__()) renderMembers(); else toast('只有管理员能看成员'); };
   }
   const rn = document.getElementById('rail-new');
   if (rn) rn.onclick = async () => {
-    if (!window.__PG_CAN_WRITE__ || !window.__PG_CAN_WRITE__()) return toast('只读账号不能新建项目');
+    if (!(window.PGPerm ? PGPerm.can('project.create') : window.__PG_CAN_WRITE__())) return toast('只读账号不能新建项目');
     const name = (prompt('新项目名称：') || '').trim();
     if (!name) return;
     const r = await window.api.createProject({ name });
@@ -2226,4 +2228,55 @@ window.addEventListener('DOMContentLoaded', () => {
     setProject(r.id);
     toast('已新建：' + name);
   };
+});
+
+
+/* ================= 权限模型（前端） =================
+   与服务端 AUTH.can 对齐：read / write / admin。
+   后端永远是最终裁决，这里只负责"把不能用的东西藏起来"。
+*/
+const PGPerm = {
+  role() {
+    const me = window.__PG_ME__ ? window.__PG_ME__() : null;
+    return me ? me.role : 'guest';
+  },
+  can(action) {
+    const r = this.role();
+    const M = {
+      'view.tree': ['admin', 'editor', 'viewer'],
+      'view.ask': ['admin', 'editor', 'viewer'],
+      'view.resources': ['admin', 'editor', 'viewer'],
+      'view.export': ['admin', 'editor', 'viewer'],
+      'node.edit': ['admin', 'editor'],
+      'node.create': ['admin', 'editor'],
+      'node.delete': ['admin', 'editor'],
+      'resource.upload': ['admin', 'editor'],
+      'project.create': ['admin', 'editor'],
+      'project.delete': ['admin'],
+      'audit.view': ['admin', 'editor'],
+      'member.view': ['admin'],
+      'member.manage': ['admin'],
+      'data.reimport': ['admin'],
+    };
+    return (M[action] || []).includes(r);
+  },
+};
+
+/* 按权限隐藏左栏入口与编辑区 */
+function applyPermissions() {
+  if (!window.__PG_WEB__) return;
+  const hide = (id, ok) => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = ok ? '' : 'none';
+  };
+  hide('rail-members', PGPerm.can('member.view'));
+  hide('rail-audit', PGPerm.can('audit.view'));
+  hide('rail-new', PGPerm.can('project.create'));
+  hide('rail-res', PGPerm.can('view.resources'));
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  if (!window.__PG_WEB__) return;
+  setTimeout(applyPermissions, 900);
+  document.addEventListener('pg:me', applyPermissions);
 });
