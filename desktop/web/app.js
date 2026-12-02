@@ -1018,6 +1018,7 @@ function select(id) {
   const n = S.nodes.find((x) => x.id === id);
   if (!n) return;
   selected = id; draw();
+  if (window.__PG_WEB__ && typeof renderDetailV2 === 'function' && n) { renderDetailV2(n); return; }
 
   $('#p-title').textContent = n.title;
   $('#p-meta').textContent = `${TYPE_NAME[n.type] || n.type} · ${n.content_at}` +
@@ -2259,9 +2260,19 @@ function scheduleExport() {
 window.addEventListener('DOMContentLoaded', () => {
   const rnAdd = document.getElementById('rail-new');
   if (rnAdd) rnAdd.onclick = async () => {
-    const name = (prompt('新项目名称：') || '').trim();
-    if (!name) return;
-    const r = await window.api.createProject({ name });
+    const v = await pgDialog({
+      title: '新建项目',
+      sub: '项目是时间轴的容器，一条时间轴讲一件事的来龙去脉',
+      fields: [
+        { key: 'name', label: '项目名称', placeholder: '例如：TourBox 蓝牙化' },
+        { key: 'desc', label: '一句话说明', placeholder: '可选，写给未来的自己' },
+      ],
+      okText: '创建',
+    });
+    if (!v) return;
+    const name = String(v.name || '').trim();
+    if (!name) return toast('项目名称不能为空');
+    const r = await window.api.createProject({ name, desc: String(v.desc || '').trim() });
     if (r.error) return toast(r.error);
     S = await window.api.state();
     setProject(r.id);
@@ -2270,8 +2281,18 @@ window.addEventListener('DOMContentLoaded', () => {
 
   const rs = document.getElementById('rail-search');
   if (rs) rs.onclick = () => {
-    const q = (prompt('搜索条目标题、简介或原文片段：') || '').trim();
-    if (!q) return;
+    pgDialog({
+      title: '搜索',
+      sub: '搜标题、简介、理由和原文摘录',
+      fields: [
+        { key: 'q', label: '关键词', placeholder: '例如：串口 / 放弃 / 8ms' },
+        { key: 'scope', label: '范围', type: 'select', value: 'cur', options: [{ value: 'cur', label: '当前项目' }, { value: 'all', label: '全部项目' }] },
+      ],
+    }).then(function (r) {
+      if (!r || !String(r.q || '').trim()) return;
+      doRailSearch(String(r.q).trim(), r.scope === 'all');
+    });
+    return;
     const vn = S.nodes.filter((n) => n.project === curProject && n.status !== 'deleted');
     const low = q.toLowerCase();
     const hits = vn.filter((n) => (
@@ -3261,7 +3282,7 @@ function webEditor(n) {
     const extra = downstream.length
       ? ('\n\n注意：它有 ' + downstream.length + ' 条下游记录，删除后这些记录会变成「父节点不存在」。')
       : '';
-    if (!confirm('删除「' + (n.title || n.id) + '」？\n\n删除后可以从「操作记录 → 回滚」恢复。' + extra)) return;
+    if (!(await pgConfirm('删除「' + (n.title || n.id) + '」？　删除后可以从「操作记录 → 回滚」恢复。' + extra, true))) return;
     const r = await window.api.deleteNode(n.id);
     if (r && r.error) return toast(r.error);
     selected = null; showPanel(false); await refreshState(); toast('已删除');
@@ -5368,7 +5389,9 @@ async function renderFiles() {
   nf.className = 'btn ghost small';
   nf.textContent = '新建文件夹';
   nf.onclick = async () => {
-    const name = prompt('文件夹名（可以带 / 建多级）：', '');
+    const fv = await pgDialog({ title: '新建文件夹', sub: '可以带 / 建多级目录', fields: [{ key: 'n', label: '文件夹名', placeholder: '例如：资料/2026' }], okText: '创建' });
+    if (!fv) return;
+    const name = String(fv.n || '').trim();
     if (!name) return;
     const r = await fetch('/api/folders', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
@@ -5846,8 +5869,9 @@ function renderSettingsPage(box) {
   acc.appendChild(go);
 
   if (!isAdminNow()) {
-    const ro = pageSection(box, '模型与 Key', '由管理员统一配置；普通成员看不到具体值，也不能修改');
-    ro.appendChild(div('pg-tip', '当前账号：' + (me.role || '-') + (me.isRoot ? '（0 号账户）' : '')));
+    // 普通成员：模型配置整块不出现
+    const tips = pageSection(box, '说明', '模型由管理员统一配置，这里不展示');
+    tips.appendChild(div('pg-tip', '当前账号：' + (me.role || '-') + '　需要换模型请联系管理员'));
     return;
   }
 
@@ -6274,7 +6298,9 @@ function showFileMenu(x, y, f) {
     document.body.appendChild(a); a.click(); a.remove();
   });
   item('改名 / 移动', async () => {
-    const to = prompt('新路径（可带目录）：', f.path);
+    const v = await pgDialog({ title: '改名 / 移动', sub: f.path, fields: [{ key: 'p', label: '新路径', value: f.path }], okText: '保存' });
+    if (!v) return;
+    const to = String(v.p || '').trim();
     if (!to || to === f.path) return;
     const r = await fetch('/api/files/' + encodeURIComponent(f.id), {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -6295,8 +6321,9 @@ function showFileMenu(x, y, f) {
       + '<div class="pg-tip" style="margin-top:8px">版本：' + (d2.versions || []).length + ' 个</div>');
   });
   item('删除', async () => {
-    const warn = f.refs ? ('\n\n注意：它被 ' + f.refs + ' 条记录引用，删除后这些引用会变成「出处失效」。') : '';
-    if (!confirm('删除「' + f.name + '」？' + warn + '\n\n删除后可在回收站恢复。')) return;
+    const warn = f.refs ? ('　注意：它被 ' + f.refs + ' 条记录引用，删除后这些引用会变成「出处失效」。') : '';
+    const okDel = await pgConfirm('删除「' + f.name + '」？' + warn + '　删除后可在回收站恢复。', true);
+    if (!okDel) return;
     const r = await fetch('/api/files/' + encodeURIComponent(f.id), { method: 'DELETE', credentials: 'same-origin' }).then((x) => x.json());
     if (r.error) return toast(r.error);
     toast('已移到回收站');
@@ -6479,10 +6506,9 @@ function flyToDock(files, x, y) {
     chip.style.opacity = '0.15';
   });
   setTimeout(() => {
-    chip.remove();
-    dock.classList.add('pulse');
-    setTimeout(() => dock.classList.remove('pulse'), 600);
-    uploadToPending(files);
+    try { chip.remove(); } catch (e) {}
+    try { dock.classList.add('pulse'); setTimeout(() => dock.classList.remove('pulse'), 600); } catch (e) {}
+    try { uploadToPending(files); } catch (e) { reportClient('flyerr', { msg: String((e && e.message) || e) }); }
   }, 620);
 }
 
@@ -6504,7 +6530,9 @@ function showDirMenu(x, y, dir) {
   };
   item('打开', () => { filesState.dir = dir.path; renderFiles(); });
   item('改名 / 移动', async () => {
-    const to = prompt('新的目录路径：', dir.path);
+    const v = await pgDialog({ title: '目录改名 / 移动', sub: dir.path, fields: [{ key: 'p', label: '新路径', value: dir.path }], okText: '保存' });
+    if (!v) return;
+    const to = String(v.p || '').trim();
     if (!to || to === dir.path) return;
     const r = await fetch('/api/folders', {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
@@ -6594,7 +6622,7 @@ function showBatchMenu(x, y, ids) {
     }, i * 300));
   });
   item('全部移入回收站', async () => {
-    if (!confirm('把选中的 ' + ids.length + ' 个文件移入回收站？')) return;
+    if (!(await pgConfirm('把选中的 ' + ids.length + ' 个文件移入回收站？', true))) return;
     let ok = 0, fail = 0;
     for (const id of ids) {
       const r = await fetch('/api/files/' + encodeURIComponent(id), { method: 'DELETE', credentials: 'same-origin' }).then((x) => x.json()).catch(() => ({}));
@@ -6606,3 +6634,278 @@ function showBatchMenu(x, y, ids) {
   }, true);
   document.body.appendChild(m);
 }
+
+/* ================= 上传到待处理库 ================= */
+let pendingBusy = false;
+async function uploadToPending(files) {
+  reportClient('upload-start', { count: files ? files.length : -1, busy: pendingBusy });
+  if (!files || !files.length || pendingBusy) return;
+  pendingBusy = true;
+  let ok = 0, fail = 0, i = 0, firstErr = '';
+  for (const f of files) {
+    i++;
+    try {
+      const r = await fetch('/api/pending/upload', {
+        method: 'POST', credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-File-Name': encodeURIComponent(f.name),
+          'X-File-Path': encodeURIComponent(f.__relPath || f.name),
+        },
+        body: f,
+      }).then((x) => x.json());
+      if (r && r.error) { fail++; if (!firstErr) firstErr = r.error; }
+      else ok++;
+    } catch (e) {
+      fail++;
+      if (!firstErr) firstErr = String((e && e.message) || e);
+    }
+  }
+  pendingBusy = false;
+  reportClient('upload', { ok, fail, firstErr });
+  if (fail && !ok) toast('上传失败：' + (firstErr || '原因不明'));
+  else toast('已收进待处理库：' + ok + (fail ? '，失败 ' + fail : ''));
+  refreshDock();
+  openPageTab('pending');
+  try { if (typeof renderPendingPage === 'function') renderPendingPage(document.getElementById('pv-body')); } catch (e) {}
+}
+
+/* ================= 自绘弹窗（替代浏览器 prompt/confirm/alert） ================= */
+function pgDialog(opts) {
+  return new Promise((resolve) => {
+    const mask = document.createElement('div');
+    mask.className = 'pg-mask';
+    const box = document.createElement('div');
+    box.className = 'pg-dlg pg-dlg2';
+    const fields = opts.fields || [];
+    box.innerHTML = '<h3>' + esc2(opts.title || '') + '</h3>'
+      + (opts.sub ? '<div class="pg-dlg-sub">' + esc2(opts.sub) + '</div>' : '')
+      + '<div class="pg-dlg-body">' + fields.map((f) => {
+        const id = 'dlg-' + f.key;
+        if (f.type === 'select') {
+          return '<label class="pd-f"><span>' + esc2(f.label) + '</span><select id="' + id + '" class="pg-mini">'
+            + (f.options || []).map((o) => '<option value="' + esc2(o.value) + '"' + (String(o.value) === String(f.value) ? ' selected' : '') + '>' + esc2(o.label) + '</option>').join('')
+            + '</select></label>';
+        }
+        if (f.type === 'textarea') {
+          return '<label class="pd-f pd-f-tall"><span>' + esc2(f.label) + '</span><textarea id="' + id + '" rows="3" class="pg-mini">' + esc2(f.value || '') + '</textarea></label>';
+        }
+        if (f.type === 'checkbox') {
+          return '<label class="pd-f pd-f-chk"><input type="checkbox" id="' + id + '"' + (f.value ? ' checked' : '') + '><span>' + esc2(f.label) + '</span></label>';
+        }
+        return '<label class="pd-f"><span>' + esc2(f.label) + '</span><input id="' + id + '" class="pg-mini" type="' + (f.type || 'text') + '" value="' + esc2(f.value || '') + '" placeholder="' + esc2(f.placeholder || '') + '"></label>';
+      }).join('') + '</div>'
+      + '<div class="pg-dlg-actions">'
+      + '<button class="btn ' + (opts.danger ? 'ghost' : 'primary') + ' small" data-a="ok">' + esc2(opts.okText || '确定') + '</button>'
+      + '<button class="btn ghost small" data-a="cancel">' + esc2(opts.cancelText || '取消') + '</button>'
+      + '</div>';
+    mask.appendChild(box);
+    document.body.appendChild(mask);
+
+    const values = () => {
+      const out = {};
+      fields.forEach((f) => {
+        const el = box.querySelector('#dlg-' + f.key);
+        if (!el) return;
+        out[f.key] = f.type === 'checkbox' ? el.checked : el.value;
+      });
+      return out;
+    };
+    const done = (v) => { mask.remove(); resolve(v); };
+    box.querySelector('[data-a="ok"]').onclick = () => done(values());
+    box.querySelector('[data-a="cancel"]').onclick = () => done(null);
+    mask.onclick = (e) => { if (e.target === mask) done(null); };
+    const first = box.querySelector('.pg-mini');
+    if (first) setTimeout(() => first.focus(), 40);
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') { e.preventDefault(); done(values()); }
+      if (e.key === 'Escape') done(null);
+    });
+  });
+}
+
+function pgPrompt(message, def) {
+  return pgDialog({ title: message, fields: [{ key: 'v', label: '输入', value: def || '' }] }).then((r) => (r ? r.v : null));
+}
+
+function pgConfirm(message, danger) {
+  return pgDialog({ title: '请确认', sub: message, danger: !!danger, okText: danger ? '删除' : '确定' }).then((r) => !!r);
+}
+
+function pgAlert(message) {
+  return pgDialog({ title: message, okText: '知道了', cancelText: '关闭' }).then(() => null);
+}
+
+/* 左栏搜索：可跨项目 */
+function doRailSearch(q, allProjects) {
+  const low = q.toLowerCase();
+  const vn = (S.nodes || []).filter((n) => n.status !== 'deleted' && (allProjects || n.project === curProject));
+  const hits = vn.filter((n) => (
+    String(n.title || '').toLowerCase().indexOf(low) >= 0 ||
+    String(n.summary || '').toLowerCase().indexOf(low) >= 0 ||
+    String((n.extra && n.extra['理由']) || '').toLowerCase().indexOf(low) >= 0 ||
+    String((n.source && n.source.excerpt) || '').toLowerCase().indexOf(low) >= 0
+  ));
+  window.__PG_NO_TAB__ = true;
+  try { clearRightTabs(); } catch (e) {}
+  switchRight('detail');
+  const title = document.getElementById('p-title');
+  const meta = document.getElementById('p-meta');
+  const body = document.getElementById('p-body');
+  if (title) title.textContent = '搜索：' + q;
+  if (meta) meta.textContent = (allProjects ? '全部项目' : '当前项目') + ' · 命中 ' + hits.length + ' 条';
+  if (!body) return;
+  body.innerHTML = '';
+  if (!hits.length) { body.appendChild(emptyState('没有命中', '换个关键词试试')); return; }
+  hits.slice(0, 200).forEach((n) => {
+    const row = document.createElement('div');
+    row.className = 'res-row';
+    row.style.cursor = 'pointer';
+    const proj = (S.projects || []).find((p) => p.id === n.project);
+    row.innerHTML = '<span class="res-name">' + esc2(n.title) + '</span>'
+      + '<span class="res-size">' + esc2((allProjects && proj ? proj.name + ' · ' : '') + (n.content_at || '')) + '</span>';
+    row.onclick = () => { if (n.project !== curProject) setProject(n.project); setTimeout(() => select(n.id), 80); };
+    body.appendChild(row);
+  });
+}
+
+/* ================= 节点详情（Web 版精简布局） ================= */
+function renderDetailV2(n) {
+  if (!n) return;
+  try { showPanel(true); } catch (e) {}
+  const title = document.getElementById('p-title');
+  const meta = document.getElementById('p-meta');
+  const body = document.getElementById('p-body');
+  if (!body) return;
+  if (title) title.textContent = n.title || '未命名';
+  const proj = (S.projects || []).find((p) => p.id === n.project);
+  if (meta) meta.textContent = [proj ? proj.name : '', TYPE_NAME[n.type] || n.type, n.content_at || '', n._step ? ('主线第 ' + n._step + '/' + n._steps + ' 步') : '']
+    .filter(Boolean).join('　·　');
+
+  body.innerHTML = '';
+
+  /* 人 */
+  const owner = String((n.extra && n.extra['负责人']) || n._createdByName || '-');
+  const creator = String(n._createdByName || '-');
+  const people = document.createElement('div');
+  people.className = 'dt-people';
+  people.innerHTML = '<span class="dt-p"><i>负责人</i>' + esc2(owner) + '</span>'
+    + '<span class="dt-p"><i>创建人</i>' + esc2(creator) + '</span>'
+    + '<span class="grow"></span>';
+  const edit = document.createElement('button');
+  edit.className = 'btn ghost small';
+  edit.textContent = '修改';
+  edit.onclick = () => editNodeDialog(n);
+  people.appendChild(edit);
+  body.appendChild(people);
+
+  /* 简介 */
+  body.appendChild(h4('简介'));
+  const sum = String(n.summary || '').trim();
+  const sumEl = div('dt-sum' + (sum ? '' : ' empty'), sum || '（还没有简介）');
+  body.appendChild(sumEl);
+
+  /* 关联文件：点一下就是双击文件的效果 */
+  if (window.__PG_NODE_FILES__ && !window.__PG_NODE_FILES__.has(n.id)) {
+    filesOfNode(n.id).then((fs0) => {
+      window.__PG_NODE_FILES__.set(n.id, fs0 || []);
+      if (selected === n.id && typeof renderDetailV2 === 'function') renderDetailV2(n);
+    }).catch(() => { window.__PG_NODE_FILES__.set(n.id, []); });
+  }
+  const files = (window.__PG_NODE_FILES__ && window.__PG_NODE_FILES__.get(n.id)) || [];
+  body.appendChild(h4('关联文件' + (files.length ? '（' + files.length + '）' : '')));
+  if (!files.length) {
+    body.appendChild(div('dt-file-none', '这条还没有挂文件'));
+  } else {
+    const list = document.createElement('div');
+    list.className = 'dt-files';
+    files.forEach((f) => {
+      const row = document.createElement('div');
+      row.className = 'dt-file';
+      row.innerHTML = '<span class="dt-file-ic">📄</span><span class="dt-file-nm">' + esc2(f.name) + '</span>'
+        + '<span class="dt-file-sz">' + fsize(f.size) + '</span>';
+      row.title = '点击打开（和文件页双击一样）';
+      row.onclick = () => openFileById(f);
+      list.appendChild(row);
+    });
+    body.appendChild(list);
+    // 异步补一次真实数据
+    filesOfNode(n.id).then((fs2) => {
+      if (!fs2 || !fs2.length) return;
+      if (JSON.stringify(fs2.map((x) => x.id)) === JSON.stringify(files.map((x) => x.id))) return;
+      window.__PG_NODE_FILES__.set(n.id, fs2);
+      if (selected === n.id) renderDetailV2(n);
+    }).catch(() => {});
+  }
+
+  /* 前后节点 */
+  const childOf = (x) => x.parent || (x.parents && x.parents[0]) || null;
+  const parent = (S.nodes || []).find((x) => x.id === (n.parent || (n.parents && n.parents[0])));
+  const next = (S.nodes || [])
+    .filter((x) => x.project === n.project && x.status !== 'deleted' && childOf(x) === n.id)
+    .sort((p, q) => String(p.content_at || '').localeCompare(String(q.content_at || '')))[0];
+  const chain = document.createElement('div');
+  chain.className = 'dt-chain';
+  chain.innerHTML = '<div class="dt-chain-row"><i>上一步</i>'
+    + (parent ? '<a href="javascript:void 0">' + esc2(parent.title) + '</a>' : '<span class="none">（这是起点）</span>') + '</div>'
+    + '<div class="dt-chain-row"><i>下一步</i>'
+    + (next ? '<a href="javascript:void 0">' + esc2(next.title) + '</a>' : '<span class="none">（还没接上）</span>') + '</div>';
+  const links = chain.querySelectorAll('a');
+  if (links[0] && parent) links[0].onclick = () => gotoNode(parent.id);
+  if (links[1] && next) links[1].onclick = () => gotoNode(next.id);
+  body.appendChild(chain);
+
+  /* 设置信息 */
+  body.appendChild(h4('设置信息'));
+  const rows = [
+    ['类型', TYPE_NAME[n.type] || n.type || '-'],
+    ['状态', ({ active: '进行中', abandoned: '已放弃', superseded: '已取代', draft: '草稿' })[n.status] || n.status || '-'],
+    ['日期', n.content_at || '-'],
+    ['分支', n.branch || 'main'],
+    ['ID', n.id],
+  ];
+  const kv = document.createElement('div');
+  kv.className = 'dt-kv';
+  rows.forEach(([k, v]) => {
+    kv.innerHTML += '<div class="dt-k"><span>' + esc2(k) + '</span><b>' + esc2(String(v)) + '</b></div>';
+  });
+  body.appendChild(kv);
+}
+
+/* 修改卡片：所有字段在一个框里 */
+async function editNodeDialog(n) {
+  const v = await pgDialog({
+    title: '修改卡片',
+    sub: n.id,
+    fields: [
+      { key: 'title', label: '标题', value: n.title || '' },
+      { key: 'type', label: '类型', type: 'select', value: n.type, options: [['decision', '决策'], ['plan', '方案'], ['retro', '复盘'], ['doc', '资料'], ['data', '数据'], ['code', '代码'], ['output', '产出']].map(([value, label]) => ({ value, label })) },
+      { key: 'status', label: '状态', type: 'select', value: n.status || 'active', options: [{ value: 'active', label: '进行中' }, { value: 'abandoned', label: '已放弃' }, { value: 'superseded', label: '已取代' }, { value: 'draft', label: '草稿' }] },
+      { key: 'content_at', label: '日期', type: 'date', value: (n.content_at || '').slice(0, 10) },
+      { key: 'owner', label: '负责人', value: String((n.extra && n.extra['负责人']) || n._createdByName || '') },
+      { key: 'summary', label: '简介', type: 'textarea', value: n.summary || '' },
+      { key: 'reason', label: '理由', type: 'textarea', value: String((n.extra && n.extra['理由']) || '') },
+    ],
+    okText: '保存',
+  });
+  if (!v) return;
+  if (!String(v.title || '').trim()) return toast('标题不能为空');
+  const extra = Object.assign({}, n.extra || {});
+  if (String(v.reason || '').trim()) extra['理由'] = String(v.reason).trim(); else delete extra['理由'];
+  if (String(v.owner || '').trim()) extra['负责人'] = String(v.owner).trim(); else delete extra['负责人'];
+  const patch = Object.assign({}, n, {
+    title: String(v.title).trim(), type: v.type, status: v.status,
+    content_at: v.content_at || n.content_at, summary: String(v.summary || ''), extra,
+  });
+  const r = await fetch('/api/nodes/' + encodeURIComponent(n.id), {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin', body: JSON.stringify({ node: patch, version: n._version }),
+  }).then((x) => x.json());
+  if (r.error) return toast(r.error);
+  await refreshState();
+  rebuild(true);
+  select(n.id);
+  toast('已保存');
+}
+window.__PG_DETAIL_V2__ = renderDetailV2;
+window.__PG_NODE_FILES__ = new Map();
