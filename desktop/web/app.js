@@ -556,6 +556,11 @@ function fitText(s, maxW) {
 
 /* 绘制包装：记录单帧耗时（真实浏览器里可用 __DRAW_MS__ 观察） */
 function draw() {
+  // 相机自愈：异常值（NaN/超大/负数）会让整棵树画到看不见的地方
+  if (!isFinite(cam.k) || !isFinite(cam.x) || !isFinite(cam.y) || cam.k < 0.15 || cam.k > 1.4) {
+    cam.k = 1; cam.x = 0; cam.y = 0;
+    if (model && model.items && model.items.length) { try { fit(false); } catch (e) {} }
+  }
   const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
   drawBody();
   window.__DRAW_MS__ = +((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0).toFixed(2);
@@ -879,10 +884,7 @@ window.addEventListener('DOMContentLoaded', function () {
     const it = pick(e.offsetX, e.offsetY);
     if (it) { lastSearchTerm = ''; select(it.id); switchRight('detail'); }
   });
-  canvas.addEventListener('dblclick', function (e) {
-    const it = pick(e.offsetX, e.offsetY);
-    if (it && it.id) window.open('/api/view?node=' + encodeURIComponent(it.id), '_blank');
-  });
+  // 双击行为统一由主处理器负责（打开应用内预览 / 空白处复位），这里不再重复绑定
 });
 
 function select(id) {
@@ -1831,11 +1833,6 @@ window.addEventListener('DOMContentLoaded', () => {
   });
   const askBtn = document.getElementById('btn-ask');
   if (askBtn) askBtn.onclick = () => switchRight('chat');
-  // 双击卡片：打开原文标签页
-  canvas.addEventListener('dblclick', (e) => {
-    const it = pick(e.offsetX, e.offsetY);
-    if (it && it.n) openTab(it.n);
-  });
   renderTabbar();
   switchRight('chat');
 });
