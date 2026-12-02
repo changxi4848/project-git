@@ -171,7 +171,7 @@ const SHIM = `
     qaInfo: () => J('/api/qa-info'),
     qaConfig: () => J('/api/qa-config'),
     setQaConfig: () => ({ error: '请在服务端配置模型' }),
-    search: (p) => J('/api/search?q=' + encodeURIComponent((p && p.q) || '') + '&project=' + encodeURIComponent((p && p.project) || '')),
+    search: (p) => J('/api/search?q=' + encodeURIComponent((p && p.q) || '') + '&project=' + encodeURIComponent((p && p.project) || '') + ((p && p.onlyActive) ? '&onlyActive=1' : '')),
     edit: (p) => {
       const patch = p.patch || {};
       if (p.op === 'summary') patch.summary = p.summary;
@@ -341,7 +341,7 @@ const SHIM = `
       try {
         var inp = document.getElementById('rail-q');
         if (inp) inp.value = qParam;
-        window.__PG_SEARCH__ && window.__PG_SEARCH__(qParam, true);
+        window.__PG_SEARCH__ && window.__PG_SEARCH__(qParam, true, location.search.indexOf('active=1') >= 0);
       } catch (e) {}
     }, 1600);
   }
@@ -387,7 +387,7 @@ function snippetAround(text, q, width) {
   return (start > 0 ? '…' : '') + t.slice(start, end).replace(/\s+/g, ' ') + (end < t.length ? '…' : '');
 }
 
-function searchNodes(q, projectId, userId) {
+function searchNodes(q, projectId, userId, opts) {
   const needle = String(q || '').trim();
   if (!needle) return [];
   const low = needle.toLowerCase();
@@ -425,9 +425,12 @@ function searchNodes(q, projectId, userId) {
       unread: userId ? Number(n._version || 1) > Number(seen.get(n.id) || 0) : false,
     });
   });
-  out.sort((a, b) => (b.score - a.score) || String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
-  return out.slice(0, 50);
+  const onlyActive = !!(opts && opts.onlyActive);
+  const list0 = onlyActive ? out.filter((x) => x.status !== 'abandoned' && x.status !== 'superseded') : out;
+  list0.sort((a, b) => (b.score - a.score) || String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+  return list0.slice(0, 50);
 }
+
 
 /* ---------- 导出模型（与桌面版同构） ---------- */
 function buildExportModel(project, nodes, resources) {
@@ -836,7 +839,8 @@ async function handleApi(req, res, url, user) {
   if (p === '/api/search') {
     const q = String(url.searchParams.get('q') || '');
     const pid = url.searchParams.get('project') || null;
-    return sendJson(res, 200, { q, hits: searchNodes(q, pid, user.id) });
+    const onlyActive = url.searchParams.get('onlyActive') === '1';
+    return sendJson(res, 200, { q, onlyActive, hits: searchNodes(q, pid, user.id, { onlyActive }) });
   }
 
   /* 资源 */

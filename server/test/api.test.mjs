@@ -277,6 +277,12 @@ test('检索：标题命中排在前并带片段，支持按项目过滤', async
   const r2 = await api('/api/search?q=' + encodeURIComponent('硬碰'), { cookie: a.cookie });
   assert.ok(r2.json.hits.some((h) => h.field === 'reason'), '应当能命中理由字段，实际：' + JSON.stringify(r2.json.hits.map((h) => h.field)));
 
+  // 只看有效：PCB 那条已放弃，应被过滤掉
+  const active = await api('/api/search?q=PCB&onlyActive=1', { cookie: a.cookie });
+  assert.equal(active.status, 200);
+  assert.equal(active.json.onlyActive, true);
+  assert.equal(active.json.hits.length, 0, '已放弃的条目应被过滤');
+
   const other = await api('/api/search?q=PCB&project=p_不存在', { cookie: a.cookie });
   assert.equal(other.json.hits.length, 0, '按项目过滤后应为空');
 

@@ -3047,7 +3047,7 @@ window.addEventListener('DOMContentLoaded', function () {
 
 
 /* ================= 全局搜索（输入框） ================= */
-async function runSearch(q, scopeAll) {
+async function runSearch(q, scopeAll, onlyActive) {
   if (!q) return;
   lastSearchTerm = q;
   switchRight('detail');
@@ -3060,7 +3060,7 @@ async function runSearch(q, scopeAll) {
 
   let hits = [];
   try {
-    const r = await window.api.search({ q: q, project: scopeAll ? '' : curProject });
+    const r = await window.api.search({ q: q, project: scopeAll ? '' : curProject, onlyActive: !!onlyActive });
     hits = (r && r.hits) || [];
   } catch (e) {
     hits = [];
@@ -3074,13 +3074,17 @@ async function runSearch(q, scopeAll) {
   bar.className = 'pg-row';
   bar.style.marginBottom = '6px';
   bar.innerHTML = '<label style="font-size:11.5px;color:#5B6673;display:flex;align-items:center;gap:6px">'
-    + '<input type="checkbox" id="pg-s-all"' + (scopeAll ? ' checked' : '') + '> 搜索全部项目</label>';
+    + '<input type="checkbox" id="pg-s-all"' + (scopeAll ? ' checked' : '') + '> 搜索全部项目</label>'
+    + '<label style="font-size:11.5px;color:#5B6673;display:flex;align-items:center;gap:6px;margin-left:10px">'
+    + '<input type="checkbox" id="pg-s-active"' + (onlyActive ? ' checked' : '') + '> 只看有效</label>';
   if (body) body.appendChild(bar);
   const all = bar.querySelector('#pg-s-all');
-  all.onchange = () => runSearch(q, all.checked);
+  all.onchange = () => runSearch(q, all.checked, onlyActive);
+  const act = bar.querySelector('#pg-s-active');
+  act.onchange = () => runSearch(q, scopeAll, act.checked);
 
   if (!hits.length) {
-    if (body) body.appendChild(div('summary', '没有匹配。换个词，或勾选"搜索全部项目"。'));
+    if (body) body.appendChild(div('summary', onlyActive ? '没有匹配。可以取消「只看有效」再试——命中的可能都是已放弃的结论。' : '没有匹配。换个词，或勾选"搜索全部项目"。'));
   } else if (body) {
     body.appendChild(h4(hits.length + ' 条结果'));
   }
