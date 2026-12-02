@@ -2170,7 +2170,27 @@ function webEditor(n) {
     items.forEach((it) => {
       const row = document.createElement('div');
       row.className = 'pg-hist-row';
-      row.textContent = String(it.at || '').replace('T', ' ').slice(5, 16) + ' · ' + (it.user_name || '-') + ' · ' + it.action;
+      const txt = document.createElement('span');
+      txt.textContent = String(it.at || '').replace('T', ' ').slice(5, 16) + ' · ' + (it.user_name || '-') + ' · ' + it.action;
+      row.appendChild(txt);
+      if (window.PGPerm && PGPerm.can('node.edit') && it.before_json && it.action !== 'node.create') {
+        const back = document.createElement('button');
+        back.className = 'btn ghost small pg-hist-back';
+        back.textContent = '回到这一步';
+        back.onclick = async (ev) => {
+          ev.stopPropagation();
+          if (!confirm('把这条记录恢复到这次修改之前的状态？')) return;
+          const r = await fetch('/api/rollback', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin', body: JSON.stringify({ auditId: it.id }),
+          }).then((x) => x.json());
+          if (r.error) return toast(r.error);
+          await refreshState();
+          select(n.id);
+          toast('已回滚（版本 ' + r.version + '）');
+        };
+        row.appendChild(back);
+      }
       body.appendChild(row);
     });
   };

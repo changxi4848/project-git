@@ -644,3 +644,7 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .pg-menu div{padding:6px 10px; border-radius:6px; cursor:pointer}
 .pg-menu div:hover{background:#F2F6FB}
 .pg-menu div.danger{color:#B42318}
+
+.pg-hist-row{display:flex; align-items:center; gap:6px}
+.pg-hist-row > span{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.pg-hist-back{padding:1px 6px; font-size:10.5px}

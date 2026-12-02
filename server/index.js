@@ -393,6 +393,23 @@ async function handleApi(req, res, url, user) {
   }
 
   /* 审计 */
+  if (p === '/api/rollback' && req.method === 'POST') {
+    if (!need(AUTH.can.write(user), '只读账号不能回滚')) return;
+    const b = await readJson(req);
+    const row = DB.getAudit(db, Number(b.auditId));
+    if (!row) return sendJson(res, 404, { error: '找不到这条历史记录' });
+    if (!row.before_json) return sendJson(res, 400, { error: '这条历史没有可回滚的内容（例如新建或删除）' });
+    let before;
+    try { before = JSON.parse(row.before_json); } catch (e) { return sendJson(res, 400, { error: '历史内容已损坏' }); }
+    const cur = DB.getNode(db, row.node_id);
+    if (!cur) return sendJson(res, 404, { error: '条目已不存在，无法回滚' });
+    const restored = Object.assign({}, before);
+    delete restored._version; delete restored._project;
+    const version = DB.upsertNode(db, restored, user);
+    DB.writeAudit(db, { user, action: 'node.rollback', projectId: restored.project, nodeId: restored.id, before: cur, after: restored });
+    return sendJson(res, 200, { ok: true, version, node: restored });
+  }
+
   if (p === '/api/audit') {
     const pid = url.searchParams.get('project');
     const nid = url.searchParams.get('node');

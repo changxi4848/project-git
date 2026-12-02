@@ -153,6 +153,10 @@ function listAudit(db, projectId, limit) {
     : db.prepare('SELECT * FROM audit ORDER BY id DESC LIMIT ?').all(limit || 100);
   return rows;
 }
+function getAudit(db, id) {
+  return db.prepare('SELECT * FROM audit WHERE id = ?').get(id) || null;
+}
+
 function writeAudit(db, { user, action, projectId, nodeId, before, after }) {
   db.prepare('INSERT INTO audit (at, user_id, user_name, action, project_id, node_id, before_json, after_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
     .run(new Date().toISOString(), user ? user.id : null, user ? user.name : null,
@@ -176,6 +180,6 @@ function listRefs(db, projectId) {
 
 module.exports = {
   open, importLegacy, loadState, getNode, upsertNode, deleteNode,
-  listAudit, writeAudit, listResources, listRefs,
+  listAudit, getAudit, writeAudit, listResources, listRefs,
   DB_FILE, DATA_DIR, REPO_ROOT,
 };
