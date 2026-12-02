@@ -113,6 +113,115 @@ test('版本冲突返回 409 并带当前内容', async () => {
   assert.equal(r.json.yourVersion, 1);
 });
 
+test('注册需审核：pending 不能登录，批准后可以，驳回带理由', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const email = 'pending-' + Date.now() + '@test';
+  const reg = await api('/api/register', { method: 'POST', body: { email, name: '待审', password: 'pass123456' } });
+  assert.equal(reg.status, 200);
+  assert.equal(reg.json.status, 'pending');
+
+  const blocked = await login(email, 'pass123456');
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.json.status, 'pending');
+
+  const pend = await api('/api/users/pending', { cookie: a.cookie });
+  assert.ok(pend.json.users.some((u) => u.email === email), '待审核列表应包含新注册');
+
+  const id = pend.json.users.find((u) => u.email === email).id;
+  const bad = await api('/api/users/' + id + '/approve', { method: 'POST', cookie: a.cookie, body: { role: 'superman' } });
+  assert.equal(bad.status, 400);
+
+  const ok = await api('/api/users/' + id + '/approve', { method: 'POST', cookie: a.cookie, body: { role: 'editor' } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.user.role, 'editor');
+  assert.equal(ok.json.user.status, 'active');
+
+  const now = await login(email, 'pass123456');
+  assert.equal(now.status, 200);
+
+  // 驳回
+  const e2 = 'reject-' + Date.now() + '@test';
+  await api('/api/register', { method: 'POST', body: { email: e2, name: '甲', password: 'pass123456' } });
+  const p2 = await api('/api/users/pending', { cookie: a.cookie });
+  const id2 = p2.json.users.find((u) => u.email === e2).id;
+  const rej = await api('/api/users/' + id2 + '/reject', { method: 'POST', cookie: a.cookie, body: { reason: '不是本团队' } });
+  assert.equal(rej.status, 200);
+  const blocked2 = await login(e2, 'pass123456');
+  assert.equal(blocked2.status, 403);
+  assert.match(blocked2.json.error, /驳回/);
+});
+
+test('能力表：editor 看不到模型配置与审核，viewer 更不能', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const email = 'cap-' + Date.now() + '@test';
+  await api('/api/register', { method: 'POST', body: { email, name: '权限', password: 'pass123456' } });
+  const pend = await api('/api/users/pending', { cookie: a.cookie });
+  const id = pend.json.users.find((u) => u.email === email).id;
+  await api('/api/users/' + id + '/approve', { method: 'POST', cookie: a.cookie, body: { role: 'editor' } });
+  const ed = await login(email, 'pass123456');
+
+  const me = await api('/api/me', { cookie: ed.cookie });
+  assert.equal(me.json.user.role, 'editor');
+  assert.ok(me.json.caps.includes('node.edit'));
+  assert.ok(!me.json.caps.includes('config.model.edit'), 'editor 不该有模型配置能力');
+
+  assert.equal((await api('/api/qa-config', { cookie: ed.cookie })).status, 403);
+  assert.equal((await api('/api/users/pending', { cookie: ed.cookie })).status, 403);
+  assert.equal((await api('/api/users/' + id + '/approve', { method: 'POST', cookie: ed.cookie, body: { role: 'admin' } })).status, 403);
+
+  // viewer 也不能看模型配置（现场建一个，避免依赖其它用例的账号）
+  const e3 = 'viewer-' + Date.now() + '@test';
+  await api('/api/register', { method: 'POST', body: { email: e3, name: '只读', password: 'pass123456' } });
+  const p3 = await api('/api/users/pending', { cookie: a.cookie });
+  const id3 = p3.json.users.find((u) => u.email === e3).id;
+  await api('/api/users/' + id3 + '/approve', { method: 'POST', cookie: a.cookie, body: { role: 'viewer' } });
+  const v = await login(e3, 'pass123456');
+  assert.equal(v.status, 200);
+  const vme = await api('/api/me', { cookie: v.cookie });
+  assert.ok(!vme.json.caps.includes('node.edit'));
+  assert.equal((await api('/api/qa-config', { cookie: v.cookie })).status, 403);
+  assert.equal((await api('/api/users/pending', { cookie: v.cookie })).status, 403);
+});
+
+test('非管理员只能删自己建的条目', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const st = await api('/api/state', { cookie: a.cookie });
+  const pid = st.json.projects[0].id;
+
+  const email = 'owner-' + Date.now() + '@test';
+  await api('/api/register', { method: 'POST', body: { email, name: '归属', password: 'pass123456' } });
+  const pend = await api('/api/users/pending', { cookie: a.cookie });
+  const id = pend.json.users.find((u) => u.email === email).id;
+  await api('/api/users/' + id + '/approve', { method: 'POST', cookie: a.cookie, body: { role: 'editor' } });
+  const ed = await login(email, 'pass123456');
+
+  // 管理员建的
+  const adminNode = { id: 'n_admin_' + Date.now(), project: pid, type: 'plan', title: '管理员建的', summary: '', content_at: '2026-01-01', status: 'active', branch: 'main', parents: [], parent: null, extra: {} };
+  assert.equal((await api('/api/nodes', { method: 'POST', cookie: a.cookie, body: { node: adminNode } })).status, 200);
+  const delOther = await api('/api/nodes/' + adminNode.id, { method: 'DELETE', cookie: ed.cookie });
+  assert.equal(delOther.status, 403, '不能删别人建的');
+
+  // editor 自己建的
+  const own = { id: 'n_ed_' + Date.now(), project: pid, type: 'plan', title: '小编建的', summary: '', content_at: '2026-01-02', status: 'active', branch: 'main', parents: [], parent: null, extra: {} };
+  assert.equal((await api('/api/nodes', { method: 'POST', cookie: ed.cookie, body: { node: own } })).status, 200);
+  const delOwn = await api('/api/nodes/' + own.id, { method: 'DELETE', cookie: ed.cookie });
+  assert.equal(delOwn.status, 200, '可以删自己建的');
+
+  await api('/api/nodes/' + adminNode.id, { method: 'DELETE', cookie: a.cookie });
+});
+
+test('0 号账户存在且不可删除', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const me = await api('/api/me', { cookie: a.cookie });
+  assert.equal(me.json.isRoot, true, '测试环境唯一的 admin 应被升为 0 号');
+  const list = await api('/api/users', { cookie: a.cookie });
+  const root = list.json.users.find((u) => u.isRoot);
+  assert.ok(root, '列表里应有 0 号');
+  const del = await api('/api/users/' + root.id, { method: 'DELETE', cookie: a.cookie });
+  assert.equal(del.status, 400);
+  assert.match(del.json.error, /0 号/);
+});
+
 test('只读账号不能改，返回 403', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   await api('/api/users', { method: 'POST', cookie: a.cookie, body: { email: 'v@test', name: '只读', role: 'viewer', password: 'viewer-pass' } });

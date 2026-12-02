@@ -1136,3 +1136,13 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 .res-head .res-name{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .res-head .pg-caret{flex:0 0 auto; margin:0}
 .res-head .res-size{flex:0 0 auto}
+
+
+/* 待审核列表 */
+.pending-row{padding:7px 2px; border-bottom:1px dashed #F0F4F8}
+.pr-line1{display:flex; align-items:baseline; gap:8px; min-width:0}
+.pr-line2{display:flex; align-items:center; gap:6px; margin-top:5px}
+.pending-row .pr-mail{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px; color:#273448}
+.pending-row .pr-name{flex:0 0 auto; font-size:11px; color:#8A97A5}
+.pending-row .pr-role{flex:1 1 auto; min-width:0; max-width:none}
+.pending-row .btn{flex:0 0 auto}

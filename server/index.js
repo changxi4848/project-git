@@ -11,6 +11,7 @@ const { URL } = require('url');
 
 const DB = require('./db');
 const AUTH = require('./auth');
+const PERMS = require('./perms');
 const BACKUP = require('./backup');
 const ZIP = require('./zip');
 const qa = require('../desktop/qa');
@@ -150,6 +151,7 @@ h1{font-size:17px;margin:0 0 4px}p.s{color:#8A97A5;font-size:12px;margin:0 0 18p
 label{display:block;font-size:12px;color:#5B6673;margin:12px 0 6px}
 input{width:100%;height:38px;border:1px solid #DCE4EE;border-radius:9px;padding:0 12px;font-size:14px}
 input:focus{outline:none;border-color:#9BB0C9}
+a{color:#2C5C8F;text-decoration:none}a:hover{text-decoration:underline}
 button{width:100%;height:40px;margin-top:18px;border:0;border-radius:9px;background:#1F3A5F;color:#fff;
 font-size:14px;cursor:pointer}
 button:disabled{opacity:.6;cursor:default}
@@ -160,7 +162,7 @@ button:disabled{opacity:.6;cursor:default}
 </style></head><body>
 <form class="card" id="f">
   <h1>项目Git · 团队版</h1>
-  <p class="s">用你的邮箱登录；没有账号找管理员开</p>
+  <p class="s">用你的邮箱登录；没有账号可以<a href="/register">申请一个</a></p>
   <div class="notice" id="hint"></div>
   <label>邮箱</label><input id="email" type="email" autocomplete="username" required>
   <label>密码</label><input id="pwd" type="password" autocomplete="current-password" required>
@@ -186,6 +188,57 @@ document.getElementById('f').onsubmit = async (e) => {
   } catch (x) { err.textContent = x.message; go.disabled = false; }
 };
 </script></body></html>`;
+
+/* ---------- 注册页 ---------- */
+const REGISTER_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>申请账号 · 项目Git</title><style>
+*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
+background:#EDF1F7;font:14px/1.6 "Microsoft YaHei",sans-serif;color:#172033}
+.card{width:380px;background:#fff;border:1px solid #E3E9F0;border-radius:14px;padding:26px 24px;
+box-shadow:0 18px 50px rgba(16,24,40,.08)}
+h1{font-size:17px;margin:0 0 4px}p.s{color:#8A97A5;font-size:12px;margin:0 0 16px;line-height:1.7}
+label{display:block;font-size:12px;color:#5B6673;margin:12px 0 6px}
+input{width:100%;height:38px;border:1px solid #DCE4EE;border-radius:9px;padding:0 12px;font-size:14px}
+input:focus{outline:none;border-color:#9BB0C9}
+button{width:100%;height:40px;margin-top:18px;border:0;border-radius:9px;background:#1F3A5F;color:#fff;
+font-size:14px;cursor:pointer}button:disabled{opacity:.6}
+.err{color:#B42318;font-size:12px;margin-top:10px;min-height:16px}
+.ok{color:#1F6B45;font-size:12.5px;margin-top:10px;line-height:1.7}
+a{color:#2C5C8F;font-size:12px;text-decoration:none}a:hover{text-decoration:underline}
+.foot{margin-top:14px;text-align:center}
+</style></head><body>
+<form class="card" id="f">
+  <h1>申请账号</h1>
+  <p class="s">提交后需要管理员审核，通过后即可用这个邮箱登录。内网邮箱（如 name@local）也可以。</p>
+  <label>邮箱</label><input id="email" type="email" autocomplete="username" required>
+  <label>姓名</label><input id="name" autocomplete="name" placeholder="显示在操作记录里">
+  <label>密码（至少 8 位）</label><input id="pwd" type="password" autocomplete="new-password" minlength="8" required>
+  <label>确认密码</label><input id="pwd2" type="password" autocomplete="new-password" minlength="8" required>
+  <button id="go">提交申请</button>
+  <div class="err" id="err"></div>
+  <div class="ok" id="ok"></div>
+  <div class="foot"><a href="/">返回登录</a></div>
+</form>
+<script>
+document.getElementById('f').onsubmit = async (e) => {
+  e.preventDefault();
+  const err = document.getElementById('err'); err.textContent = '';
+  const ok = document.getElementById('ok'); ok.textContent = '';
+  const p1 = document.getElementById('pwd').value, p2 = document.getElementById('pwd2').value;
+  if (p1 !== p2) { err.textContent = '两次输入的密码不一样'; return; }
+  const go = document.getElementById('go'); go.disabled = true;
+  try {
+    const r = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: document.getElementById('email').value, name: document.getElementById('name').value, password: p1 }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
+    ok.textContent = '已提交：' + (j.message || '等管理员审核') + '。审核通过后回到登录页即可。';
+    document.getElementById('f').reset();
+  } catch (x) { err.textContent = x.message; }
+  go.disabled = false;
+};
+</script></body></html>`;
+
 
 /* ---------- 前端垫片 ---------- */
 const SHIM = `
@@ -743,8 +796,11 @@ async function handleApi(req, res, url, user) {
   /* 认证 */
   if (p === '/api/login' && req.method === 'POST') {
     const b = await readJson(req);
-    const r = AUTH.login(db, b.email, b.password);
-    if (r.error) return sendJson(res, 401, { error: r.error });
+    const r = AUTH.login(db, b.email, b.password, {
+      ip: (req.socket && req.socket.remoteAddress) || null,
+      ua: String(req.headers['user-agent'] || '').slice(0, 200),
+    });
+    if (r.error) return sendJson(res, r.status ? 403 : 401, { error: r.error, status: r.status || null });
     // 首次登录：把当前所有条目标记为已读，之后才显示"新增/变更"
     const has = db.prepare('SELECT COUNT(*) AS c FROM read_state WHERE user_id = ?').get(r.user.id).c;
     if (!has) {
@@ -779,7 +835,30 @@ async function handleApi(req, res, url, user) {
   }
 
   if (p === '/api/me') {
-    return sendJson(res, 200, { user: user || null });
+    if (!user) return sendJson(res, 200, { user: null, caps: [] });
+    return sendJson(res, 200, {
+      user: AUTH.publicUser(user),
+      isRoot: PERMS.isRoot(user),
+      caps: PERMS.capsOf(user),
+    });
+  }
+
+  /* 注册：公开，落库为 pending，等管理员审核 */
+  if (p === '/api/register' && req.method === 'POST') {
+    const b = await readJson(req);
+    const r = AUTH.register(db, {
+      email: b.email, name: b.name, password: b.password,
+      ip: (req.socket && req.socket.remoteAddress) || null,
+    });
+    return sendJson(res, r.error ? 400 : 200, r);
+  }
+
+  /* 自助改密 */
+  if (p === '/api/me/password' && req.method === 'POST') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    const b = await readJson(req);
+    const r = AUTH.changePassword(db, user.id, b.oldPassword, b.newPassword);
+    return sendJson(res, r.error ? 400 : 200, r, r.ok ? { 'Set-Cookie': AUTH.clearCookie() } : undefined);
   }
 
   /* 以下都需要登录 */
@@ -883,6 +962,9 @@ async function handleApi(req, res, url, user) {
     const id = decodeURIComponent(p.slice('/api/nodes/'.length));
     const before = DB.getNode(db, id);
     if (!before) return sendJson(res, 404, { error: '记录不存在' });
+    if (!PERMS.canDeleteOwn(user, before._createdBy)) {
+      return sendJson(res, 403, { error: '这条是「' + (before._createdByName || '别人') + '」建的，只有管理员能删' });
+    }
     DB.deleteNode(db, id);
     DB.writeAudit(db, { user, action: 'node.delete', projectId: before.project, nodeId: id, before });
     return sendJson(res, 200, { ok: true });
@@ -1007,6 +1089,49 @@ async function handleApi(req, res, url, user) {
   }
 
   /* 用户管理 */
+  if (p === '/api/users/pending' && req.method === 'GET') {
+    if (!PERMS.can(user, 'member.approve')) return sendJson(res, 403, { error: '只有管理员能看待审核' });
+    return sendJson(res, 200, { users: AUTH.listPending(db) });
+  }
+  if (p.startsWith('/api/users/') && req.method === 'POST') {
+    const m = p.match(/^\/api\/users\/([^/]+)\/(approve|reject|password|status|root)$/);
+    if (!m) return sendJson(res, 404, { error: '没有这个操作' });
+    const id = decodeURIComponent(m[1]);
+    const act = m[2];
+    const b = await readJson(req);
+
+    if (act === 'approve' || act === 'reject') {
+      if (!PERMS.can(user, 'member.approve')) return sendJson(res, 403, { error: '只有管理员能审核注册' });
+      const r = act === 'approve'
+        ? AUTH.approve(db, id, b.role || 'viewer', user)
+        : AUTH.reject(db, id, b.reason, user);
+      if (r.error) return sendJson(res, 400, r);
+      DB.writeAudit(db, { user, action: act === 'approve' ? 'user.approve' : 'user.reject', nodeId: id, after: { role: b.role, reason: b.reason } });
+      return sendJson(res, 200, r);
+    }
+    if (act === 'password') {
+      if (!PERMS.can(user, 'member.manage')) return sendJson(res, 403, { error: '只有管理员能重置密码' });
+      const r = AUTH.resetPassword(db, id, user);
+      if (r.error) return sendJson(res, 400, r);
+      DB.writeAudit(db, { user, action: 'user.resetpw', nodeId: id });
+      return sendJson(res, 200, r);
+    }
+    if (act === 'status') {
+      if (!PERMS.can(user, 'member.manage')) return sendJson(res, 403, { error: '只有管理员能停用账号' });
+      const r = AUTH.setStatus(db, id, b.status, user);
+      if (r.error) return sendJson(res, 400, r);
+      DB.writeAudit(db, { user, action: 'user.status', nodeId: id, after: { status: b.status } });
+      return sendJson(res, 200, r);
+    }
+    if (act === 'root') {
+      if (!PERMS.isRoot(user)) return sendJson(res, 403, { error: '只有 0 号账户能转交' });
+      const r = AUTH.transferRoot(db, id, user);
+      if (r.error) return sendJson(res, 400, r);
+      DB.writeAudit(db, { user, action: 'root.transfer', nodeId: id });
+      return sendJson(res, 200, r);
+    }
+  }
+
   if (p === '/api/users' && req.method === 'GET') {
     if (!need(AUTH.can.admin(user), '只有管理员能看成员')) return;
     const users = AUTH.listUsers(db).map((u) => {
@@ -1027,7 +1152,7 @@ async function handleApi(req, res, url, user) {
     if (!need(AUTH.can.admin(user), '只有管理员能改角色')) return;
     const id = decodeURIComponent(p.slice('/api/users/'.length));
     const b = await readJson(req);
-    const r = AUTH.setRole(db, id, b.role);
+    const r = AUTH.setRole(db, id, b.role, user);
     if (r.error) return sendJson(res, 400, r);
     DB.writeAudit(db, { user, action: 'user.role', nodeId: id, after: { role: b.role } });
     return sendJson(res, 200, r);
@@ -1035,7 +1160,7 @@ async function handleApi(req, res, url, user) {
   if (p.startsWith('/api/users/') && req.method === 'DELETE') {
     if (!need(AUTH.can.admin(user), '只有管理员能删人')) return;
     const id = decodeURIComponent(p.slice('/api/users/'.length));
-    const r = AUTH.removeUser(db, id);
+    const r = AUTH.removeUser(db, id, user);
     if (r.error) return sendJson(res, 400, r);
     DB.writeAudit(db, { user, action: 'user.delete', nodeId: id });
     return sendJson(res, 200, r);
@@ -1046,7 +1171,10 @@ async function handleApi(req, res, url, user) {
     const d = qa.describe();
     return sendJson(res, 200, { mode: d.mode, model: d.model, tools: d.tools.map((t) => t.name) });
   }
-  if (p === '/api/qa-config') return sendJson(res, 200, qa.configForUi());
+  if (p === '/api/qa-config') {
+    if (!PERMS.can(user, 'config.model.view')) return sendJson(res, 403, { error: '只有管理员能看模型配置' });
+    return sendJson(res, 200, qa.configForUi());
+  }
   if (p === '/api/ask-stream' && req.method === 'POST') {
     const b = await readJson(req);
     const q = String(b.q || '').trim();
@@ -1790,6 +1918,7 @@ function servePublic(res, rel) {
 
 function serveStatic(req, res, url, user) {
   let rel = decodeURIComponent(url.pathname);
+  if (rel === '/register') return send(res, 200, REGISTER_HTML, MIME['.html']);
   if (rel === '/viewer.html') return servePublic(res, 'viewer.html');
   // 公开目录里的其它静态页（目前用于样式预览页）
   if (/\.html$/i.test(rel) && fs.existsSync(path.join(PUBLIC_DIR, rel))) return servePublic(res, rel.slice(1));
@@ -1861,7 +1990,8 @@ server.listen(PORT, HOST, () => {
   console.log('[项目Git 团队版] http://' + HOST + ':' + PORT + '  (PID ' + process.pid + ')');
   console.log('  数据库：' + DB.DB_FILE);
   console.log('  导入：项目 ' + imported.projects + ' · 节点 ' + imported.nodes + ' · 关系 ' + imported.edges + ' · 资源 ' + imported.resources + ' · 引用 ' + imported.refs);
-  if (seeded) console.log('  ⚠ 已创建管理员：' + seeded.email + ' / ' + seeded.pass + '（请登录后尽快改密码）');
+  if (seeded && seeded.promoted) console.log('  ⚠ 已把现有管理员升为 0 号账户：' + seeded.promoted);
+  if (seeded && seeded.email) console.log('  ⚠ 已创建 0 号账户：' + seeded.email + (seeded.pass ? (' / ' + seeded.pass) : '（密码由环境变量提供）') + (seeded.mustChange ? '（首次登录请改密码）' : ''));
   const st = DB.loadState(db);
   console.log('  当前：' + st.projects.length + ' 个项目 / ' + st.nodes.length + ' 条记录');
   if (restoreInfo) {

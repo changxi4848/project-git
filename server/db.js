@@ -13,6 +13,12 @@ const DB_FILE = path.join(DATA_DIR, 'app.db');
 const LEGACY_STATE = path.join(REPO_ROOT, 'data', 'state.json');
 const LEGACY_RES = path.join(REPO_ROOT, 'data', 'resources.json');
 
+function migrateNodeOwners(db) {
+  const cols = db.prepare('PRAGMA table_info(nodes)').all().map((c) => c.name);
+  if (cols.indexOf('created_by') < 0) db.exec('ALTER TABLE nodes ADD COLUMN created_by TEXT');
+  if (cols.indexOf('created_by_name') < 0) db.exec('ALTER TABLE nodes ADD COLUMN created_by_name TEXT');
+}
+
 function open() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const db = new DatabaseSync(DB_FILE);
@@ -32,7 +38,9 @@ function open() {
       json TEXT NOT NULL,
       version INTEGER NOT NULL DEFAULT 1,
       updated_at TEXT,
-      updated_by TEXT
+      updated_by TEXT,
+      created_by TEXT,
+      created_by_name TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_nodes_project ON nodes(project_id);
     CREATE TABLE IF NOT EXISTS edges (
@@ -69,6 +77,7 @@ function open() {
       before_json TEXT, after_json TEXT
     );
   `);
+  if (typeof migrateNodeOwners === 'function') migrateNodeOwners(db);
   return db;
 }
 
@@ -117,11 +126,13 @@ function loadState(db, userId) {
   const projects = db.prepare('SELECT id, name FROM projects ORDER BY rowid').all();
   // 老数据里 updated_by 存的是用户 id，这里统一换成显示名
   const nameOf = new Map(db.prepare('SELECT id, name FROM users').all().map((u) => [u.id, u.name]));
-  const nodes = db.prepare('SELECT json, version, updated_at, updated_by FROM nodes').all().map((r) => {
+  const nodes = db.prepare('SELECT json, version, updated_at, updated_by, created_by, created_by_name FROM nodes').all().map((r) => {
     const n = JSON.parse(r.json);
     n._version = r.version;
     n._updatedAt = r.updated_at;
     n._updatedBy = nameOf.get(r.updated_by) || r.updated_by;
+    n._createdBy = r.created_by || null;
+    n._createdByName = r.created_by_name || null;
     return n;
   });
   if (userId) {
@@ -139,9 +150,14 @@ function loadState(db, userId) {
 
 /* ---------- 节点写操作（带版本号） ---------- */
 function getNode(db, id) {
-  const row = db.prepare('SELECT id, project_id, json, version FROM nodes WHERE id = ?').get(id);
+  const row = db.prepare('SELECT id, project_id, json, version, updated_by, created_by, created_by_name FROM nodes WHERE id = ?').get(id);
   if (!row) return null;
-  return Object.assign(JSON.parse(row.json), { _version: row.version, _project: row.project_id });
+  return Object.assign(JSON.parse(row.json), {
+    _version: row.version, _project: row.project_id,
+    _updatedBy: row.updated_by || null,
+    _createdBy: row.created_by || null,
+    _createdByName: row.created_by_name || null,
+  });
 }
 
 function upsertNode(db, node, user) {
@@ -150,8 +166,14 @@ function upsertNode(db, node, user) {
   const version = exists ? exists._version + 1 : 1;
   const payload = Object.assign({}, node);
   delete payload._version; delete payload._project;
-  db.prepare('INSERT OR REPLACE INTO nodes (id, project_id, json, version, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(node.id, node.project, JSON.stringify(payload), version, now, user ? (user.name || user.email) : null);
+  const cols = db.prepare('PRAGMA table_info(nodes)').all().map((c) => c.name);
+  if (cols.indexOf('created_by') < 0) {
+    db.exec('ALTER TABLE nodes ADD COLUMN created_by TEXT');
+    db.exec('ALTER TABLE nodes ADD COLUMN created_by_name TEXT');
+  }
+  db.prepare('INSERT OR REPLACE INTO nodes (id, project_id, json, version, updated_at, updated_by, created_by, created_by_name) VALUES (?, ?, ?, ?, ?, ?, COALESCE((SELECT created_by FROM nodes WHERE id = ?), ?), COALESCE((SELECT created_by_name FROM nodes WHERE id = ?), ?))')
+    .run(node.id, node.project, JSON.stringify(payload), version, now, user ? (user.name || user.email) : null,
+      node.id, user ? user.id : null, node.id, user ? (user.name || user.email) : null);
   if (user && user.id) markRead(db, user.id, node.id, version);
   return version;
 }

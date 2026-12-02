@@ -2954,6 +2954,54 @@ window.addEventListener('DOMContentLoaded', () => {
 
 
 /* ================= Web 版：成员 / 操作记录 / 新建项目 ================= */
+/* 待审核注册：批准（可定角色）/ 驳回（填理由） */
+async function renderPending(box) {
+  const d = await fetch('/api/users/pending', { credentials: 'same-origin' }).then((x) => x.json()).catch(() => ({}));
+  const list = d.users || [];
+  const sec = document.createElement('div');
+  sec.className = 'pg-editor';
+  sec.innerHTML = '<h4>待审核（' + list.length + '）</h4>'
+    + (list.length ? '' : '<div class="pg-tip">没有待审核的申请</div>');
+  box.appendChild(sec);
+  list.forEach((u) => {
+    const row = document.createElement('div');
+    row.className = 'pending-row';
+    row.innerHTML = '<div class="pr-line1"><span class="pr-mail" title="' + esc2(u.email) + '">' + esc2(u.email) + '</span>'
+      + '<span class="pr-name">' + esc2(u.name || '') + '</span></div>'
+      + '<div class="pr-line2"><select class="pg-mini pr-role"><option value="viewer">只读</option><option value="editor">可编辑</option><option value="admin">管理员</option></select></div>';
+    const line2 = row.querySelector('.pr-line2');
+    const ok = document.createElement('button');
+    ok.className = 'btn primary small';
+    ok.textContent = '批准';
+    ok.onclick = async () => {
+      const role = row.querySelector('.pr-role').value;
+      const r = await fetch('/api/users/' + encodeURIComponent(u.id) + '/approve', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ role }),
+      }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+      toast('已批准：' + u.email + '（' + (TYPE_NAME[role] || role) + '）');
+      renderMembers();
+    };
+    const no = document.createElement('button');
+    no.className = 'btn ghost small';
+    no.textContent = '驳回';
+    no.onclick = async () => {
+      const reason = prompt('驳回理由（会显示给对方）：', '');
+      if (reason == null) return;
+      const r = await fetch('/api/users/' + encodeURIComponent(u.id) + '/reject', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ reason }),
+      }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+      toast('已驳回');
+      renderMembers();
+    };
+    line2.appendChild(ok); line2.appendChild(no);
+    sec.appendChild(row);
+  });
+}
+
 async function renderMembers() {
   if (!(window.PGPerm ? PGPerm.can('member.view') : window.__PG_IS_ADMIN__())) return toast('只有管理员能看成员');
   switchRight('detail');
@@ -2965,6 +3013,8 @@ async function renderMembers() {
   if (meta) meta.textContent = '管理员可以加人、改角色、删人';
   if (!body) return;
   body.innerHTML = '';
+
+  await renderPending(body);
 
   const addBox = document.createElement('div');
   addBox.className = 'pg-editor';
@@ -3436,6 +3486,11 @@ const PGPerm = {
     return me ? me.role : 'guest';
   },
   can(action) {
+    const caps = window.__PG_CAPS__;
+    if (Array.isArray(caps) && caps.length) {
+      if (caps.indexOf('*') >= 0) return true;
+      return caps.indexOf(action) >= 0;
+    }
     const r = this.role();
     const M = {
       'view.tree': ['admin', 'editor', 'viewer'],

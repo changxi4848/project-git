@@ -1,12 +1,14 @@
 'use strict';
-/* 团队版 · 账号与会话
+/* 团队版 · 账户与会话（P0：0 号账户 / 注册审核 / 锁定 / 改密）
    零依赖：node:crypto 的 scrypt + 随机 token + HttpOnly Cookie。
-   角色：admin（可管人）/ editor（可改内容）/ viewer（只读）
+   角色：admin / editor / viewer；is_root=1 为 0 号账户（不可删、不可降权）
 */
 const crypto = require('crypto');
 
 const SESSION_DAYS = 7;
 const COOKIE = 'pg_session';
+const MAX_FAIL = 5;
+const LOCK_MIN = 15;
 
 function hash(password, salt) {
   const s = salt || crypto.randomBytes(16).toString('hex');
@@ -14,42 +16,177 @@ function hash(password, salt) {
   return { salt: s, hash: h };
 }
 function verify(password, salt, expect) {
-  const h = crypto.scryptSync(String(password), salt, 32).toString('hex');
-  return crypto.timingSafeEqual(Buffer.from(h, 'hex'), Buffer.from(expect, 'hex'));
+  try {
+    const h = crypto.scryptSync(String(password), salt, 32).toString('hex');
+    return crypto.timingSafeEqual(Buffer.from(h, 'hex'), Buffer.from(expect, 'hex'));
+  } catch (e) { return false; }
 }
 
+function nowIso() { return new Date().toISOString(); }
+function newId(prefix) { return prefix + crypto.randomBytes(6).toString('hex'); }
+
+/* ---------- 结构迁移：补齐 P0 需要的列 ---------- */
+function migrate(db) {
+  const cols = (t) => db.prepare('PRAGMA table_info(' + t + ')').all().map((c) => c.name);
+  const add = (t, name, ddl) => {
+    if (cols(t).indexOf(name) < 0) db.exec('ALTER TABLE ' + t + ' ADD COLUMN ' + ddl);
+  };
+  add('users', 'is_root', 'is_root INTEGER DEFAULT 0');
+  add('users', 'status', "status TEXT DEFAULT 'active'");
+  add('users', 'must_change_pw', 'must_change_pw INTEGER DEFAULT 0');
+  add('users', 'approved_by', 'approved_by TEXT');
+  add('users', 'approved_at', 'approved_at TEXT');
+  add('users', 'reject_reason', 'reject_reason TEXT');
+  add('users', 'last_login_at', 'last_login_at TEXT');
+  add('users', 'fail_count', 'fail_count INTEGER DEFAULT 0');
+  add('users', 'locked_until', 'locked_until TEXT');
+  add('users', 'created_ip', 'created_ip TEXT');
+  add('sessions', 'ip', 'ip TEXT');
+  add('sessions', 'ua', 'ua TEXT');
+  db.exec(`CREATE TABLE IF NOT EXISTS auth_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, action TEXT NOT NULL,
+    email TEXT, user_id TEXT, ip TEXT, ua TEXT, meta TEXT
+  )`);
+  db.exec("CREATE INDEX IF NOT EXISTS idx_auth_events_at ON auth_events(at DESC)");
+}
+
+function logAuth(db, action, { email, userId, ip, ua, meta } = {}) {
+  try {
+    db.prepare('INSERT INTO auth_events (at, action, email, user_id, ip, ua, meta) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(nowIso(), action, email || null, userId || null, ip || null, ua || null, meta ? JSON.stringify(meta) : null);
+  } catch (e) {}
+}
+
+/* ---------- 0 号账户 ---------- */
 function seedAdmin(db) {
-  const has = db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'admin'").get().c;
-  if (has) return null;
-  const email = process.env.PG_ADMIN_EMAIL || 'admin@local';
-  const pass = process.env.PG_ADMIN_PASSWORD || crypto.randomBytes(6).toString('base64url');
+  migrate(db);
+  const roots = db.prepare('SELECT COUNT(*) AS c FROM users WHERE is_root = 1').get().c;
+  if (roots) return null;
+
+  // 已有安装：把最早的管理员升为 0 号，避免换账号
+  const firstAdmin = db.prepare("SELECT id, email FROM users WHERE role = 'admin' ORDER BY rowid LIMIT 1").get();
+  if (firstAdmin) {
+    db.prepare("UPDATE users SET is_root = 1, status = 'active' WHERE id = ?").run(firstAdmin.id);
+    logAuth(db, 'root.promote', { email: firstAdmin.email, userId: firstAdmin.id, meta: { from: 'existing-admin' } });
+    return { promoted: firstAdmin.email };
+  }
+
+  const email = process.env.PG_ROOT_EMAIL || process.env.PG_ADMIN_EMAIL || 'root@local';
+  const pass = process.env.PG_ROOT_PASSWORD || process.env.PG_ADMIN_PASSWORD || crypto.randomBytes(9).toString('base64url');
   const { salt, hash: h } = hash(pass);
-  db.prepare('INSERT INTO users (id, email, name, role, pass_hash, salt, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run('u_' + crypto.randomBytes(6).toString('hex'), email, '管理员', 'admin', h, salt, new Date().toISOString());
-  return { email, pass };
+  const id = newId('u_');
+  db.prepare(`INSERT INTO users (id, email, name, role, pass_hash, salt, created_at, is_root, status, must_change_pw)
+              VALUES (?, ?, ?, 'admin', ?, ?, ?, 1, 'active', ?)`)
+    .run(id, email, '0 号账户', h, salt, nowIso(), (process.env.PG_ROOT_PASSWORD || process.env.PG_ADMIN_PASSWORD) ? 0 : 1);
+  logAuth(db, 'root.create', { email, userId: id, meta: { generated: !process.env.PG_ROOT_PASSWORD } });
+  const fromEnv = !!(process.env.PG_ROOT_PASSWORD || process.env.PG_ADMIN_PASSWORD);
+  return { email, pass, generated: !fromEnv, mustChange: !fromEnv };
 }
 
-function createUser(db, { email, name, role, password }) {
+/* ---------- 建号 / 注册 ---------- */
+function publicUser(u) {
+  return {
+    id: u.id, email: u.email, name: u.name, role: u.role,
+    isRoot: Number(u.is_root) === 1, status: u.status || 'active',
+    mustChangePw: Number(u.must_change_pw) === 1,
+    createdAt: u.created_at, lastLoginAt: u.last_login_at || null,
+  };
+}
+
+function createUser(db, { email, name, role, password, status }) {
+  email = String(email || '').trim().toLowerCase();
   if (!email || !password) return { error: '邮箱与密码必填' };
+  if (String(password).length < 8) return { error: '密码至少 8 位' };
   if (!['admin', 'editor', 'viewer'].includes(role)) return { error: '角色不合法' };
-  if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) return { error: '邮箱已存在' };
+  if (db.prepare('SELECT 1 FROM users WHERE lower(email) = ?').get(email)) return { error: '邮箱已存在' };
   const { salt, hash: h } = hash(password);
-  const id = 'u_' + crypto.randomBytes(6).toString('hex');
-  db.prepare('INSERT INTO users (id, email, name, role, pass_hash, salt, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(id, email, name || email.split('@')[0], role, h, salt, new Date().toISOString());
-  return { ok: true, user: { id, email, name: name || email, role } };
+  const id = newId('u_');
+  db.prepare(`INSERT INTO users (id, email, name, role, pass_hash, salt, created_at, status)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(id, email, name || email.split('@')[0], role, h, salt, nowIso(), status || 'active');
+  return { ok: true, user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(id)) };
 }
 
-function login(db, email, password) {
-  const u = db.prepare('SELECT * FROM users WHERE email = ?').get(String(email || ''));
-  if (!u) return { error: '邮箱或密码不对' };
-  if (!verify(password, u.salt, u.pass_hash)) return { error: '邮箱或密码不对' };
+/* 自助注册：一律 pending，等管理员审核 */
+function register(db, { email, name, password, ip }) {
+  email = String(email || '').trim().toLowerCase();
+  if (!email || !password) return { error: '邮箱与密码必填' };
+  // 允许内网邮箱（如 name@local），只要求 有@、有域名部分、无空格
+  if (!/^[^\s@]+@[^\s@]{2,}$/.test(email)) return { error: '邮箱格式不对（例：name@company.com 或 name@local）' };
+  if (String(password).length < 8) return { error: '密码至少 8 位' };
+  const dup = db.prepare('SELECT status FROM users WHERE lower(email) = ?').get(email);
+  if (dup) {
+    if (dup.status === 'pending') return { error: '这个邮箱已经提交过，正在等审核' };
+    if (dup.status === 'rejected') return { error: '这个邮箱的申请被驳回了，请联系管理员' };
+    return { error: '这个邮箱已注册，请直接登录' };
+  }
+  const { salt, hash: h } = hash(password);
+  const id = newId('u_');
+  db.prepare(`INSERT INTO users (id, email, name, role, pass_hash, salt, created_at, status, created_ip)
+              VALUES (?, ?, ?, 'viewer', ?, ?, ?, 'pending', ?)`)
+    .run(id, email, String(name || '').trim() || email.split('@')[0], h, salt, nowIso(), ip || null);
+  logAuth(db, 'register.submit', { email, userId: id, ip });
+  return { ok: true, id, status: 'pending', message: '已提交，等管理员审核后即可登录' };
+}
+
+function listPending(db) {
+  return db.prepare("SELECT * FROM users WHERE status = 'pending' ORDER BY rowid").all().map((u) => ({
+    ...publicUser(u), createdIp: u.created_ip || null,
+  }));
+}
+
+function approve(db, id, role, byUser) {
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+  if (!u) return { error: '用户不存在' };
+  if (!['admin', 'editor', 'viewer'].includes(role)) return { error: '角色不合法' };
+  if (u.status !== 'pending') return { error: '这个账号不在待审核状态' };
+  db.prepare("UPDATE users SET status = 'active', role = ?, approved_by = ?, approved_at = ? WHERE id = ?")
+    .run(role, byUser ? byUser.id : null, nowIso(), id);
+  logAuth(db, 'register.approve', { email: u.email, userId: id, meta: { role, by: byUser && byUser.email } });
+  return { ok: true, user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(id)) };
+}
+
+function reject(db, id, reason, byUser) {
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+  if (!u) return { error: '用户不存在' };
+  if (u.status !== 'pending') return { error: '这个账号不在待审核状态' };
+  db.prepare("UPDATE users SET status = 'rejected', reject_reason = ?, approved_by = ?, approved_at = ? WHERE id = ?")
+    .run(String(reason || '').slice(0, 200), byUser ? byUser.id : null, nowIso(), id);
+  logAuth(db, 'register.reject', { email: u.email, userId: id, meta: { reason, by: byUser && byUser.email } });
+  return { ok: true };
+}
+
+/* ---------- 登录 ---------- */
+function login(db, email, password, meta) {
+  email = String(email || '').trim().toLowerCase();
+  const u = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
+  const ip = meta && meta.ip, ua = meta && meta.ua;
+  if (!u) { logAuth(db, 'login.fail', { email, ip, ua, meta: { why: 'no-user' } }); return { error: '邮箱或密码不对' }; }
+
+  if (u.locked_until && new Date(u.locked_until) > new Date()) {
+    logAuth(db, 'login.locked', { email, userId: u.id, ip, ua });
+    return { error: '尝试次数过多，账号暂时锁定，请稍后再试' };
+  }
+  if (u.status === 'pending') return { error: '账号待审核，管理员通过后即可登录', status: 'pending' };
+  if (u.status === 'rejected') return { error: '注册申请被驳回' + (u.reject_reason ? '：' + u.reject_reason : ''), status: 'rejected' };
+  if (u.status === 'disabled') return { error: '账号已被停用，请联系管理员', status: 'disabled' };
+
+  if (!verify(password, u.salt, u.pass_hash)) {
+    const fails = Number(u.fail_count || 0) + 1;
+    const lock = fails >= MAX_FAIL ? new Date(Date.now() + LOCK_MIN * 60000).toISOString() : null;
+    db.prepare('UPDATE users SET fail_count = ?, locked_until = ? WHERE id = ?').run(fails, lock, u.id);
+    logAuth(db, 'login.fail', { email, userId: u.id, ip, ua, meta: { fails, locked: !!lock } });
+    return { error: lock ? '密码错误次数过多，已锁定 ' + LOCK_MIN + ' 分钟' : '邮箱或密码不对' };
+  }
+
+  db.prepare('UPDATE users SET fail_count = 0, locked_until = NULL, last_login_at = ? WHERE id = ?').run(nowIso(), u.id);
   const token = crypto.randomBytes(24).toString('base64url');
   const now = new Date();
   const exp = new Date(now.getTime() + SESSION_DAYS * 864e5);
-  db.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)')
-    .run(token, u.id, now.toISOString(), exp.toISOString());
-  return { ok: true, token, user: { id: u.id, email: u.email, name: u.name, role: u.role } };
+  db.prepare('INSERT INTO sessions (token, user_id, created_at, expires_at, ip, ua) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(token, u.id, now.toISOString(), exp.toISOString(), ip || null, ua || null);
+  logAuth(db, 'login.ok', { email, userId: u.id, ip, ua });
+  return { ok: true, token, user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(u.id)) };
 }
 
 function userFromToken(db, token) {
@@ -60,15 +197,47 @@ function userFromToken(db, token) {
     db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
     return null;
   }
-  const u = db.prepare('SELECT id, email, name, role FROM users WHERE id = ?').get(s.user_id);
-  return u || null;
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(s.user_id);
+  if (!u || (u.status && u.status !== 'active')) return null;
+  return u;
 }
 
 function logout(db, token) {
   if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
   return { ok: true };
 }
+function logoutAll(db, userId) {
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+  return { ok: true };
+}
 
+/* ---------- 改密 / 重置 ---------- */
+function changePassword(db, userId, oldPw, newPw) {
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
+  if (!u) return { error: '用户不存在' };
+  if (!verify(oldPw, u.salt, u.pass_hash)) return { error: '原密码不对' };
+  if (String(newPw || '').length < 8) return { error: '新密码至少 8 位' };
+  const { salt, hash: h } = hash(newPw);
+  db.prepare('UPDATE users SET pass_hash = ?, salt = ?, must_change_pw = 0 WHERE id = ?').run(h, salt, userId);
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+  logAuth(db, 'password.change', { email: u.email, userId });
+  return { ok: true, relogin: true };
+}
+
+function resetPassword(db, id, byUser) {
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+  if (!u) return { error: '用户不存在' };
+  if (Number(u.is_root) === 1) return { error: '0 号账户的密码只能自己改' };
+  const pass = crypto.randomBytes(6).toString('base64url');
+  const { salt, hash: h } = hash(pass);
+  db.prepare('UPDATE users SET pass_hash = ?, salt = ?, must_change_pw = 1, fail_count = 0, locked_until = NULL WHERE id = ?')
+    .run(h, salt, id);
+  db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+  logAuth(db, 'password.reset', { email: u.email, userId: id, meta: { by: byUser && byUser.email } });
+  return { ok: true, password: pass, message: '已生成临时密码，请让本人登录后立即修改' };
+}
+
+/* ---------- cookie ---------- */
 function parseCookies(req) {
   const raw = req.headers.cookie || '';
   const out = {};
@@ -84,31 +253,71 @@ function cookieHeader(token) {
 }
 function clearCookie() { return COOKIE + '=; Path=/; HttpOnly; Max-Age=0'; }
 
+/* ---------- 用户管理 ---------- */
 function listUsers(db) {
-  return db.prepare('SELECT id, email, name, role, created_at FROM users ORDER BY rowid').all();
+  return db.prepare("SELECT * FROM users WHERE status != 'rejected' ORDER BY (is_root IS NULL), is_root DESC, rowid")
+    .all().map(publicUser);
 }
-function setRole(db, id, role) {
+
+function setRole(db, id, role, byUser) {
   if (!['admin', 'editor', 'viewer'].includes(role)) return { error: '角色不合法' };
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+  if (!u) return { error: '用户不存在' };
+  if (Number(u.is_root) === 1) return { error: '0 号账户不能改角色' };
+  // 只有 0 号能授予 / 撤销管理员
+  if ((role === 'admin' || u.role === 'admin') && !(byUser && Number(byUser.is_root) === 1)) {
+    return { error: '只有 0 号账户能授予或撤销管理员' };
+  }
   db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, id);
+  logAuth(db, 'role.set', { email: u.email, userId: id, meta: { from: u.role, to: role, by: byUser && byUser.email } });
   return { ok: true };
 }
-function removeUser(db, id) {
-  const admins = db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'admin'").get().c;
-  const u = db.prepare('SELECT role FROM users WHERE id = ?').get(id);
+
+function setStatus(db, id, status, byUser) {
+  if (!['active', 'disabled'].includes(status)) return { error: '状态不合法' };
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
   if (!u) return { error: '用户不存在' };
+  if (Number(u.is_root) === 1) return { error: '0 号账户不能被停用' };
+  db.prepare('UPDATE users SET status = ? WHERE id = ?').run(status, id);
+  if (status === 'disabled') db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+  logAuth(db, 'user.status', { email: u.email, userId: id, meta: { status, by: byUser && byUser.email } });
+  return { ok: true };
+}
+
+function removeUser(db, id, byUser) {
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+  if (!u) return { error: '用户不存在' };
+  if (Number(u.is_root) === 1) return { error: '0 号账户不能删除' };
+  const admins = db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'admin'").get().c;
   if (u.role === 'admin' && admins <= 1) return { error: '至少保留一个管理员' };
   db.prepare('DELETE FROM users WHERE id = ?').run(id);
   db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+  logAuth(db, 'user.delete', { email: u.email, userId: id, meta: { by: byUser && byUser.email } });
   return { ok: true };
 }
 
+/* 0 号转交：把 root 交给别人，自己变回 admin */
+function transferRoot(db, toId, byUser) {
+  if (!(byUser && Number(byUser.is_root) === 1)) return { error: '只有 0 号账户能转交' };
+  const t = db.prepare('SELECT * FROM users WHERE id = ?').get(toId);
+  if (!t) return { error: '目标用户不存在' };
+  if (t.status !== 'active') return { error: '目标账号不在正常状态' };
+  db.prepare("UPDATE users SET is_root = 0, role = 'admin' WHERE id = ?").run(byUser.id);
+  db.prepare("UPDATE users SET is_root = 1, role = 'admin' WHERE id = ?").run(toId);
+  logAuth(db, 'root.transfer', { userId: toId, meta: { from: byUser.email, to: t.email } });
+  return { ok: true };
+}
+
+/* 兼容旧调用点 */
 const can = {
   read: () => true,
   write: (u) => !!u && (u.role === 'admin' || u.role === 'editor'),
-  admin: (u) => !!u && u.role === 'admin',
+  admin: (u) => !!u && (u.role === 'admin' || Number(u.is_root) === 1),
 };
 
 module.exports = {
-  hash, verify, seedAdmin, createUser, login, logout, userFromToken,
-  parseCookies, cookieHeader, clearCookie, listUsers, setRole, removeUser, can, COOKIE,
+  hash, verify, migrate, seedAdmin, createUser, register, listPending, approve, reject,
+  login, logout, logoutAll, userFromToken, parseCookies, cookieHeader, clearCookie,
+  listUsers, setRole, setStatus, removeUser, transferRoot,
+  changePassword, resetPassword, publicUser, logAuth, can, COOKIE, SESSION_DAYS,
 };
