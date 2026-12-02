@@ -426,6 +426,23 @@ test('资源对账：管理员可看，只读 403；导入不存在的 id 会被
   assert.equal(r2.status, 403);
 });
 
+test('打包导出返回标准 zip，含说明文档与原文文件', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const st = await api('/api/state', { cookie: a.cookie });
+  const pid = st.json.projects[0].id;
+  const r = await fetch(BASE + '/api/export/' + pid + '?bundle=1', { headers: { Cookie: a.cookie } });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type') || '', /application\/zip/);
+  const buf = Buffer.from(await r.arrayBuffer());
+  assert.equal(buf.slice(0, 2).toString('ascii'), 'PK', 'zip 应以 PK 开头');
+  assert.ok(buf.length > 200, '包体不应为空');
+  // 末尾应有 EOCD 签名
+  const tail = buf.slice(-22);
+  assert.equal(tail.readUInt32LE(0), 0x06054b50, '应有 EOCD 结束记录');
+  const entries = tail.readUInt16LE(10);
+  assert.ok(entries >= 2, '至少包含项目文档与清单，实际 ' + entries);
+});
+
 test('导出带数据完整性摘要，且数字自洽', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   const st = await api('/api/state', { cookie: a.cookie });

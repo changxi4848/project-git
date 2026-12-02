@@ -3059,6 +3059,13 @@ async function renderAudit() {
 
 window.addEventListener('DOMContentLoaded', () => {
   if (!window.__PG_WEB__) return;
+  const rb2 = document.getElementById('rail-bundle');
+  if (rb2) rb2.onclick = () => {
+    if (!curProject) return toast('先选一个项目');
+    toast('正在打包…');
+    window.open('/api/export/' + encodeURIComponent(curProject) + '?bundle=1', '_blank');
+  };
+
   const rx = document.getElementById('rail-export');
   if (rx) rx.onclick = () => {
     if (!curProject) return toast('先选一个项目');

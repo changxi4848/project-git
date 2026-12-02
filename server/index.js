@@ -12,6 +12,7 @@ const { URL } = require('url');
 const DB = require('./db');
 const AUTH = require('./auth');
 const BACKUP = require('./backup');
+const ZIP = require('./zip');
 const qa = require('../desktop/qa');
 const engine = require('../desktop/engine');
 const TPL = require('../desktop/export-template');
@@ -1096,6 +1097,39 @@ async function handleApi(req, res, url, user) {
   }
 
   /* 导出 */
+  if (p.startsWith('/api/export/') && url.searchParams.get('bundle') === '1') {
+    const pid = decodeURIComponent(p.slice('/api/export/'.length));
+    const st = DB.loadState(db);
+    const project = st.projects.find((x) => x.id === pid);
+    if (!project) return sendJson(res, 404, { error: '项目不存在' });
+    const nodes = st.nodes.filter((n) => n.project === pid);
+    const resources = DB.listResources(db, pid);
+    const out = TPL.render(buildExportModel(project, nodes, resources), null);
+
+    const safe = (s2) => String(s2).replace(/[\\/:*?"<>|]/g, '_');
+    const entries = [];
+    entries.push({ name: safe(project.name) + '.md', data: Buffer.from(out.md, 'utf8') });
+    entries.push({ name: 'project.json', data: Buffer.from(out.json, 'utf8') });
+
+    const lines = ['# ' + project.name + ' · 资源清单', ''];
+    const refs = DB.listRefs(db, pid);
+    const usedIds = new Set(refs.map((r) => r.resourceId));
+    let included = 0;
+    resources.forEach((r) => {
+      const used = usedIds.has(r.id);
+      lines.push('- ' + r.name + '（' + Math.max(1, Math.round((r.size || 0) / 1024)) + ' KB）' + (used ? ' · 已引用' : ' · 未引用'));
+      if (r.absPath && fs.existsSync(r.absPath)) {
+        entries.push({ name: 'files/' + safe(r.name), data: fs.readFileSync(r.absPath) });
+        included++;
+      }
+    });
+    entries.push({ name: 'manifest.md', data: Buffer.from(lines.join(String.fromCharCode(10)) + String.fromCharCode(10), 'utf8') });
+
+    const zip = ZIP.buildZip(entries);
+    res.setHeader('Content-Disposition', 'attachment; filename="' + encodeURIComponent(safe(project.name)) + '.zip"');
+    return send(res, 200, zip, 'application/zip');
+  }
+
   if (p.startsWith('/api/export/')) {
     const pid = decodeURIComponent(p.slice('/api/export/'.length));
     const st = DB.loadState(db);
