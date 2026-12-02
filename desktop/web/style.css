@@ -773,3 +773,10 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .pg-filter{width:100%; height:28px; border:1px solid #DCE4EE; border-radius:7px; padding:0 9px;
   font:400 12px "Microsoft YaHei"; color:#273448; background:#fff}
 .pg-filter:focus{outline:none; border-color:#9BB0C9}
+
+/* 搜索结果标签 */
+.hit-badges{display:inline-flex; gap:4px; flex:0 0 auto}
+.hit-badge{font-size:9.5px; padding:0 5px; border-radius:4px; line-height:15px; white-space:nowrap}
+.hit-badge.unread{background:#FFE9D6; color:#B4560B}
+.hit-badge.dead{background:#FDECEA; color:#B42318}
+.hit-badge.type{background:#EEF2F7; color:#6C7A89}

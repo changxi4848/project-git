@@ -3087,7 +3087,13 @@ async function runSearch(q, scopeAll) {
   hits.forEach((h) => {
     const row = document.createElement('div');
     row.className = 'res-row search-hit';
+    const badges = [];
+    if (h.unread) badges.push('<span class="hit-badge unread">未读</span>');
+    if (h.status === 'abandoned') badges.push('<span class="hit-badge dead">已放弃</span>');
+    if (h.status === 'superseded') badges.push('<span class="hit-badge dead">已取代</span>');
+    if (h.type) badges.push('<span class="hit-badge type">' + esc2(TYPE_NAME[h.type] || h.type) + '</span>');
     row.innerHTML = '<span class="res-name">' + esc(h.title || h.id) + '</span>'
+      + '<span class="hit-badges">' + badges.join('') + '</span>'
       + '<span class="res-size">' + (FIELD_CN[h.field] || h.field) + '</span>';
     const sub = document.createElement('div');
     sub.className = 'search-snippet';

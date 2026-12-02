@@ -387,12 +387,17 @@ function snippetAround(text, q, width) {
   return (start > 0 ? '…' : '') + t.slice(start, end).replace(/\s+/g, ' ') + (end < t.length ? '…' : '');
 }
 
-function searchNodes(q, projectId) {
+function searchNodes(q, projectId, userId) {
   const needle = String(q || '').trim();
   if (!needle) return [];
   const low = needle.toLowerCase();
   const state = DB.loadState(db);
   const projectName = new Map(state.projects.map((p) => [p.id, p.name]));
+  const seen = new Map();
+  if (userId) {
+    db.prepare('SELECT node_id, version FROM read_state WHERE user_id = ?').all(userId)
+      .forEach((r) => seen.set(r.node_id, r.version));
+  }
   const out = [];
   state.nodes.forEach((n) => {
     if (projectId && n.project !== projectId) return;
@@ -417,6 +422,7 @@ function searchNodes(q, projectId) {
       projectId: n.project, projectName: projectName.get(n.project) || n.project,
       field: best.field, score: best.score, snippet: best.snippet,
       updatedAt: n._updatedAt || null,
+      unread: userId ? Number(n._version || 1) > Number(seen.get(n.id) || 0) : false,
     });
   });
   out.sort((a, b) => (b.score - a.score) || String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
@@ -830,7 +836,7 @@ async function handleApi(req, res, url, user) {
   if (p === '/api/search') {
     const q = String(url.searchParams.get('q') || '');
     const pid = url.searchParams.get('project') || null;
-    return sendJson(res, 200, { q, hits: searchNodes(q, pid) });
+    return sendJson(res, 200, { q, hits: searchNodes(q, pid, user.id) });
   }
 
   /* 资源 */

@@ -270,6 +270,8 @@ test('检索：标题命中排在前并带片段，支持按项目过滤', async
   assert.equal(r.json.hits[0].field, 'title', '标题命中应排第一');
   assert.ok(r.json.hits[0].snippet.toLowerCase().includes('pcb'), '片段应包含关键词');
   assert.ok(r.json.hits[0].projectName, '应带项目名，便于跨项目展示');
+  assert.equal(typeof r.json.hits[0].unread, 'boolean', '结果应带未读标记');
+  assert.ok(r.json.hits[0].status, '结果应带状态，便于标记已放弃');
 
   // 命中"理由"字段时 field 应为 reason
   const r2 = await api('/api/search?q=' + encodeURIComponent('硬碰'), { cookie: a.cookie });
