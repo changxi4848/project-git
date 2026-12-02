@@ -301,6 +301,19 @@ const SHIM = `
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
   }
 
+  if (location.search.indexOf('recentdiff=1') >= 0) {
+    setTimeout(function () {
+      try {
+        var b = document.getElementById('rail-recent');
+        if (b) b.click();
+        setTimeout(function () {
+          var btn = Array.prototype.find.call(document.querySelectorAll('.recent-row button'), function (x) { return x.textContent === '看改动'; });
+          if (btn) btn.click();
+        }, 1500);
+      } catch (e) {}
+    }, 2200);
+  }
+
   if (location.search.indexOf('recent=1') >= 0) {
     setTimeout(function () { try { var b = document.getElementById('rail-recent'); if (b) b.click(); } catch (e) {} }, 2400);
   }

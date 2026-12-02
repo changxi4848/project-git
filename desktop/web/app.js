@@ -3516,7 +3516,7 @@ function showDraftDiff(rows) {
 const ACT_CN = {
   'node.create': '新建', 'node.update': '修改', 'node.delete': '删除',
   'node.rollback': '回滚', 'resource.upload': '上传', 'resource.import': '导入文件',
-  'ref.attach': '挂载文件', 'project.create': '新建项目', 'project.rename': '重命名项目',
+  'ref.attach': '挂载文件', 'ref.detach': '清除引用', 'ref.batch': '批量挂载', 'project.create': '新建项目', 'project.rename': '重命名项目',
   'project.delete': '删除项目', 'sync.apply': '同步应用', 'login': '登录',
   'user.create': '新增成员', 'user.role': '改角色', 'user.delete': '删除成员',
 };
@@ -3562,11 +3562,37 @@ async function renderRecent(scopeAll) {
         + '<span class="recent-who">' + esc2(it.user_name || '-') + '</span>'
         + '<span class="recent-act">' + esc2(ACT_CN[it.action] || it.action) + '</span>'
         + '<span class="recent-node">' + esc2(nodeTitle || it.project_id || '') + '</span>';
-      if (it.node_id) {
+      if (body) body.appendChild(row);
+
+      // 字段级改动：点一下展开
+      const DIFFABLE = ['node.update', 'sync.apply', 'node.rollback'];
+      const diffs = DIFFABLE.includes(it.action) ? diffAudit(it) : [];
+      if (diffs.length) {
+        const more = document.createElement('button');
+        more.className = 'btn ghost small';
+        more.textContent = '看改动';
+        more.onclick = () => {
+          const box = row.nextElementSibling;
+          if (box && box.classList.contains('recent-diff')) {
+            box.classList.toggle('hidden');
+            return;
+          }
+          const d = document.createElement('div');
+          d.className = 'recent-diff';
+          d.innerHTML = '<table class="pg-diff"><thead><tr><th>字段</th><th>改前</th><th>改后</th></tr></thead><tbody>'
+            + diffs.map((x) => '<tr><td class="f">' + esc2(x.label) + '</td><td class="now">' + esc2(x.before) + '</td><td class="to">' + esc2(x.after) + '</td></tr>').join('')
+            + '</tbody></table>';
+          row.after(d);
+        };
+        row.appendChild(more);
+        if (it.node_id) {
+          row.style.cursor = 'pointer';
+          row.onclick = (e) => { if (e.target.tagName !== 'BUTTON') gotoNode(it.node_id); };
+        }
+      } else if (it.node_id) {
         row.style.cursor = 'pointer';
         row.onclick = () => gotoNode(it.node_id);
       }
-      if (body) body.appendChild(row);
     });
   }
   const panel = document.getElementById('panel');
@@ -3775,4 +3801,33 @@ function openPaste(row, item) {
     await refreshState();
     renderInbox();
   };
+}
+
+
+/* 审计记录的字段级差异 */
+function diffAudit(it) {
+  const LABEL = { title: '标题', type: '类型', status: '状态', summary: '简介', parent: '父节点', extra: '字段' };
+  let b = null, af = null;
+  try { b = it.before_json ? JSON.parse(it.before_json) : null; } catch (e) {}
+  try { af = it.after_json ? JSON.parse(it.after_json) : null; } catch (e) {}
+  if (!b && !af) return [];
+  const show = (v) => {
+    if (v == null) return '（空）';
+    if (typeof v === 'object') return JSON.stringify(v).slice(0, 80);
+    return String(v).slice(0, 80) || '（空）';
+  };
+  const rows = [];
+  Object.keys(LABEL).forEach((k) => {
+    if (k === 'extra') return;
+    const x = b ? b[k] : undefined, y = af ? af[k] : undefined;
+    if (JSON.stringify(x) === JSON.stringify(y)) return;
+    rows.push({ label: LABEL[k], before: show(x), after: show(y) });
+  });
+  const eb = (b && b.extra) || {}, ea = (af && af.extra) || {};
+  const keys = new Set([].concat(Object.keys(eb), Object.keys(ea)));
+  keys.forEach((k) => {
+    if (JSON.stringify(eb[k]) === JSON.stringify(ea[k])) return;
+    rows.push({ label: '字段·' + k, before: show(eb[k]), after: show(ea[k]) });
+  });
+  return rows;
 }

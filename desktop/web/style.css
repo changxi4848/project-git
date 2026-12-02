@@ -798,3 +798,7 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .pg-chain-a{color:#2C5C8F; text-decoration:none; border-bottom:1px dashed #C9D8E8; max-width:180px;
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .pg-chain-a:hover{color:#1F3A5F}
+
+.recent-diff{margin:2px 0 8px 8px; padding:4px 6px}
+.recent-diff table{font-size:11px}
+.recent-row button{margin-left:6px; padding:1px 7px; font-size:10.5px}
