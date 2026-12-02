@@ -270,6 +270,15 @@ const SHIM = `
     };
   }
 
+  if (location.search.indexOf('dirty=1') >= 0) {
+    setTimeout(function () {
+      try {
+        var el = document.getElementById('pg-e-title');
+        if (el) { el.value = el.value + '（改）'; el.dispatchEvent(new Event('input', { bubbles: true })); }
+      } catch (e) {}
+    }, 2200);
+  }
+
   const qParam = new URLSearchParams(location.search).get('q');
   if (qParam) {
     setTimeout(function () {

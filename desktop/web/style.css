@@ -716,3 +716,5 @@ textarea:focus, input:focus{border-color:#B9C4D6}
   font:400 12px "Microsoft YaHei"; color:#273448; background:#fff}
 .pg-extra-row > button{flex:0 0 auto; padding:2px 8px; color:#B42318}
 #pg-e-add-extra{margin-top:2px}
+
+.pg-dirty{margin-left:8px; color:#B26A00; font-size:10.5px; font-weight:400}

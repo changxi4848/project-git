@@ -17,6 +17,7 @@ const GAP_X = 186, GAP_Y = 190;
 
 let S = { projects: [], types: [], nodes: [], edges: [] };
 let lastSearchTerm = '';
+let editorState = { id: null, dirty: false };
 let model = { items: [], links: [], byId: new Map(), bounds: null };
 let canvas, ctx, W = 0, H = 0, dpr = 1;
 const cam = { x: 0, y: 0, k: 1 };
@@ -767,6 +768,11 @@ window.addEventListener('DOMContentLoaded', function () {
 });
 
 function select(id) {
+  if (window.__PG_WEB__ && editorState.dirty && editorState.id && editorState.id !== id) {
+    const ok = window.confirm('这条还有未保存的修改，离开就丢了。仍要打开另一条吗？');
+    if (!ok) return;
+    editorState = { id: editorState.id, dirty: false };
+  }
   try {
     if (window.__PG_WEB__ && id) {
       const node = S.nodes.find((x) => x.id === id);
@@ -1569,7 +1575,11 @@ window.addEventListener('DOMContentLoaded', () => {
   if (resetBtn) resetBtn.onclick = () => { userMovedCam = false; fit(true); };
   // 关闭详情 → 回到聊天
   const pc = document.getElementById('p-close');
-  if (pc) pc.onclick = () => { showPanel(false); if (selected) { selected = null; draw(); } };
+  if (pc) pc.onclick = () => {
+    if (window.__PG_WEB__ && editorState.dirty && !window.confirm('这条还有未保存的修改，关闭就丢了。仍要关闭吗？')) return;
+    editorState = { id: editorState.id, dirty: false };
+    showPanel(false); if (selected) { selected = null; draw(); }
+  };
 });
 
 
@@ -2167,8 +2177,9 @@ function webEditor(n) {
   if (!window.__PG_WEB__ || !(window.PGPerm ? PGPerm.can('node.edit') : window.__PG_CAN_WRITE__()) || !n) return null;
   const box = document.createElement('div');
   box.className = 'pg-editor';
+  editorState = { id: n.id, dirty: false };
   box.innerHTML = ''
-    + '<h4>编辑（团队版）</h4>'
+    + '<h4>编辑（团队版）<span class="pg-dirty" id="pg-e-dirty" style="display:none">● 未保存</span></h4>'
     + '<label class="pg-l">标题<input id="pg-e-title" value="' + esc2(n.title || '') + '"></label>'
     + '<div class="pg-row">'
     + '<label class="pg-l">类型<select id="pg-e-type">'
@@ -2307,6 +2318,14 @@ function webEditor(n) {
     : '还没有被修改过';
   box.appendChild(lastLine);
 
+  const markDirty = () => {
+    editorState.dirty = true;
+    const d = box.querySelector('#pg-e-dirty');
+    if (d) d.style.display = 'inline';
+  };
+  box.addEventListener('input', markDirty);
+  box.addEventListener('change', markDirty);
+
   box.querySelector('#pg-e-save').onclick = async () => {
     const extra = {};
     box.querySelectorAll('#pg-e-extra .pg-extra-row').forEach((row) => {
@@ -2343,6 +2362,9 @@ function webEditor(n) {
       }
       return;
     }
+    editorState.dirty = false;
+    const d0 = box.querySelector('#pg-e-dirty');
+    if (d0) d0.style.display = 'none';
     tip.textContent = '已保存（版本 ' + (r.version || '?') + '）' + (r.warning ? ' · ' + r.warning : '');
     tip.className = r.warning ? 'pg-tip warn' : 'pg-tip ok';
     await refreshState();
@@ -2799,7 +2821,11 @@ window.addEventListener('DOMContentLoaded', function () {
     const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
     if (e.key === 'Escape') {
       const p = document.getElementById('panel');
-      if (p && !p.classList.contains('hidden')) { showPanel(false); selected = null; draw(); }
+      if (p && !p.classList.contains('hidden')) {
+        if (editorState.dirty && !window.confirm('这条还有未保存的修改，关闭就丢了。仍要关闭吗？')) return;
+        editorState = { id: editorState.id, dirty: false };
+        showPanel(false); selected = null; draw();
+      }
       return;
     }
     if ((e.metaKey || e.ctrlKey) && (e.key === 's' || e.key === 'S')) {
