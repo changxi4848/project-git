@@ -1128,3 +1128,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
   .batch-bar .pg-tip{font-size:10.5px}
   .batch-bar .btn{padding:0 7px; font-size:10.5px; height:22px}
 }
+
+
+/* res-head-click：整行可点，悬停有反馈 */
+.res-head{display:flex; align-items:center; gap:7px; cursor:pointer; border-radius:6px; padding:4px 6px}
+.res-head:hover{background:#F4F8FC}
+.res-head .res-name{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.res-head .pg-caret{flex:0 0 auto; margin:0}
+.res-head .res-size{flex:0 0 auto}

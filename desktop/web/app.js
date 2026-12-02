@@ -969,7 +969,9 @@ function select(id) {
     const kv = div('kv', '');
     Object.entries(ex).forEach(([k, v]) => {
       kv.appendChild(div('k', k));
-      const vEl = div('', String(v));
+      const raw = String(v == null ? '' : v);
+      const vEl = div('', raw.trim() ? raw : '—');
+      if (!raw.trim()) vEl.style.color = '#B7C1CB';
       kv.appendChild(vEl);
       if (lastSearchTerm) highlightInDom(vEl, lastSearchTerm);
     });
@@ -2389,8 +2391,9 @@ async function renderResources() {
         wrap.dataset.name = String(res.name || '').toLowerCase();
         const head = document.createElement('div');
         head.className = 'res-row res-head';
-        head.innerHTML = '<span class="res-name">' + esc2(res.name) + '</span>'
+        head.innerHTML = '<i class="pg-caret">▶</i><span class="res-name" title="' + esc2(res.name) + '">' + esc2(res.name) + '</span>'
           + '<span class="res-size">' + refs.length + ' 处引用</span>';
+        head.title = '点开看它被哪些条目引用';
         const list = document.createElement('div');
         list.className = 'res-refs hidden';
         refs.forEach((rf) => {
@@ -2403,7 +2406,11 @@ async function renderResources() {
           row.onclick = () => { select(rf.nodeId); focusNode(rf.nodeId); };
           list.appendChild(row);
         });
-        head.onclick = () => list.classList.toggle('hidden');
+        head.onclick = () => {
+          const hidden = list.classList.toggle('hidden');
+          const car = head.querySelector('.pg-caret');
+          if (car) car.textContent = hidden ? '▶' : '▼';
+        };
         wrap.appendChild(head); wrap.appendChild(list);
         usedWrap.appendChild(wrap);
       });
