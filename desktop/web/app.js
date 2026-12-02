@@ -3486,7 +3486,43 @@ async function renderInbox() {
       if (body) body.appendChild(row);
     });
   }
-  section('没有简介', d.buckets.noSummary || [], (x) => rowOf(x, ''));
+  if (body) body.appendChild(h4('没有简介（' + (d.buckets.noSummary || []).length + '）'));
+  if (!(d.buckets.noSummary || []).length) {
+    if (body) body.appendChild(div('summary', '没有。'));
+  } else {
+    (d.buckets.noSummary || []).forEach((x) => {
+      const row = document.createElement('div');
+      row.className = 'res-row quick-row';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'res-name';
+      nameEl.style.cursor = 'pointer';
+      nameEl.textContent = x.title || x.id;
+      nameEl.title = '点击定位';
+      nameEl.onclick = () => gotoNode(x.id);
+      const inp = document.createElement('input');
+      inp.className = 'pg-quick-sum';
+      inp.placeholder = '补一句简介，回车保存';
+      const save = async () => {
+        const v = (inp.value || '').trim();
+        if (!v) return;
+        const node = S.nodes.find((n) => n.id === x.id);
+        const r = await window.api.edit({ id: x.id, patch: { summary: v }, version: node ? node._version : undefined });
+        if (r && r.error) return toast(r.error);
+        toast('已补上简介');
+        await refreshState();
+        renderInbox();
+      };
+      inp.onkeydown = (e) => { if (e.key === 'Enter') save(); };
+      const btn = document.createElement('button');
+      btn.className = 'btn ghost small';
+      btn.textContent = '保存';
+      btn.onclick = save;
+      row.appendChild(nameEl);
+      row.appendChild(inp);
+      row.appendChild(btn);
+      if (body) body.appendChild(row);
+    });
+  }
 
   const badge = document.getElementById('inbox-n');
   if (badge) badge.textContent = d.counts && d.counts.total ? String(d.counts.total) : '';

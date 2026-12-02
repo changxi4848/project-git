@@ -744,3 +744,8 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .recent-who{color:#273448; width:52px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .recent-act{color:#2C5C8F; width:64px}
 .recent-node{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#3A4654}
+
+.pg-quick-sum{flex:1; height:26px; border:1px solid #E3C6A0; border-radius:7px; padding:0 8px;
+  font:400 11.5px "Microsoft YaHei"; color:#273448; background:#FFFDF7}
+.pg-quick-sum:focus{outline:none; border-color:#D79A45}
+.quick-row{gap:8px}
