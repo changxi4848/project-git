@@ -906,73 +906,94 @@ function askAppend(block) {
 }
 
 async function submitAsk() {
-  const q = ($('#ask-input').value || '').trim();
+  const input = $('#ask-input');
+  const q = (input.value || '').trim();
   if (!q) return;
   const body = $('#ask-body');
-  body.innerHTML = '<div class="ask-empty">正在查…</div>';
-  let r;
-  try { r = await window.api.qa({ q }); }
-  catch (e) { body.innerHTML = '<div class="ask-empty">出错：' + esc2(e.message) + '</div>'; return; }
+  if (!body) return;
 
-  const ans = esc2(r.answer || '（没有答案）')
-    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  const empty = body.querySelector('.ask-empty');
+  if (empty) empty.remove();
+
+  const qEl = document.createElement('div');
+  qEl.className = 'ask-q';
+  qEl.textContent = q;
+  body.appendChild(qEl);
+
+  const waitEl = document.createElement('div');
+  waitEl.className = 'ask-a wait';
+  waitEl.textContent = '正在查…';
+  body.appendChild(waitEl);
+  body.scrollTop = body.scrollHeight;
+
+  const TOOL_CN = {
+    list_projects: '列项目', search: '检索正文', get_node: '读条目',
+    get_timeline: '取时间线', get_citations: '取出处', list_resources: '查资源',
+  };
+  const steps = [];
+  let r = null;
+  try {
+    if (window.__PG_WEB__ && typeof askStream === 'function') {
+      r = await askStream(q, function (ev) {
+        if (ev.type === 'tool') {
+          steps.push(TOOL_CN[ev.tool] || ev.tool);
+          waitEl.textContent = '正在查：' + steps.join(' → ') + '（第 ' + steps.length + ' 步）';
+        } else if (ev.type === 'final') {
+          waitEl.textContent = '正在整理答案…';
+        }
+        body.scrollTop = body.scrollHeight;
+      });
+    } else {
+      r = await window.api.qa({ q });
+    }
+  } catch (e) {
+    try { r = await window.api.qa({ q }); } catch (e2) {
+      waitEl.className = 'ask-a err';
+      waitEl.textContent = '出错：' + ((e2 && e2.message) || (e && e.message) || '未知错误');
+      return;
+    }
+  }
+
+  if (!r || r.error) {
+    waitEl.className = 'ask-a err';
+    waitEl.textContent = '提问失败：' + ((r && r.error) || '未知错误');
+    return;
+  }
+
+  const ans = esc2(r.answer || '（没有答案）').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
   let html = '<div class="ask-a">' + ans + '</div>';
   if (r.citations && r.citations.length) {
     html += '<div class="ask-cites"><div class="h">引用</div>';
     r.citations.forEach((c) => {
-      const loc = c.kind === 'pdf' ? `第 ${c.page} 页` : (c.start != null ? `第 ${c.start}–${c.end} 字` : '');
-      html += `<span class="cite" data-file="${esc2(c.file)}" data-id="${esc2(c.id)}" title="点开原文">
-        <span class="dot"></span>${esc2(c.file)}${loc ? ' · ' + loc : ''}</span><span class="cite-focus" data-id="${esc2(c.id)}" title="在图上定位">在图上看</span>`;
+      const loc = c.kind === 'pdf' ? ('第 ' + c.page + ' 页') : (c.start != null ? ('第 ' + c.start + '–' + c.end + ' 字') : '');
+      html += '<span class="cite" data-file="' + esc2(c.file) + '" data-id="' + esc2(c.id) + '" title="点开原文">'
+        + '<span class="dot"></span>' + esc2(c.file) + (loc ? ' · ' + loc : '') + '</span>'
+        + '<span class="cite-focus" data-id="' + esc2(c.id) + '" title="在图上定位">在图上看</span>';
     });
     html += '</div>';
   }
-  html += `<div class="ask-meta">${esc2(r.mode || '')} · ${r.ms || 0}ms${r.trace ? ' · ' + r.trace.length + ' 次工具调用' : ''}</div>`;
-  body.innerHTML = html;
-  body.querySelectorAll('.cite').forEach((el) => {
+  html += '<div class="ask-meta">' + esc2(r.mode || '') + (r.trace ? ' · ' + r.trace.length + ' 次工具调用' : '') + '</div>';
+
+  const box = document.createElement('div');
+  box.innerHTML = html;
+  const out = box.firstChild;
+  waitEl.replaceWith(out);
+  body.scrollTop = body.scrollHeight;
+
+  out.querySelectorAll('.cite, .cite-focus').forEach((el) => {
     el.onclick = () => {
       const id = el.dataset.id;
       const n = S.nodes.find((x) => x.id === id);
-      if (n && n.source) { openPreview(n); }
+      if (window.__PG_WEB__) {
+        if (n && (n.source || (n.resourceIds && n.resourceIds.length))) {
+          window.open('/api/view?node=' + encodeURIComponent(id), '_blank');
+        } else toast('这条没有原文');
+      } else if (n && n.source) { openPreview(n); }
       else toast('这条没有原文');
     };
   });
-  body.scrollTop = 0;
 }
 
-/* ================= 检索 ================= */
-async function doSearch(q) {
-  const hint = $('#search-hint');
-  if (!q.trim()) { hint.classList.remove('on'); draw(); return; }
-  const r = await window.api.search({ q });
-  if (r.hits.length) {
-    hint.innerHTML = r.hits.slice(0, 6).map((h) =>
-      `<div data-id="${h.id}"><div class="t">${h.title}</div><div class="m">${TYPE_NAME[h.type] || h.type}</div></div>`).join('');
-    hint.classList.add('on');
-    hint.querySelectorAll('div[data-id]').forEach((el) => {
-      el.onclick = () => {
-        hint.classList.remove('on');
-        const it = model.byId.get(el.dataset.id);
-        if (it) { select(it.id); cam.x = W / 2 - it.x * cam.k; cam.y = H / 2 - it.y * cam.k; draw(); }
-      };
-    });
-  } else {
-    hint.innerHTML = '<div><div class="m">没有找到</div></div>';
-    hint.classList.add('on');
-  }
-}
-
-/* ================= 收进来 ================= */
-async function doCapture() {
-  const text = $('#m-text').value.trim();
-  if (!text) return toast('先粘点东西');
-  const r = await window.api.capture({ text, date: $('#m-date').value || null });
-  $('#modal').classList.add('hidden');
-  S = await window.api.state();
-  renderTabs(); rebuild();
-  toast(`进来 ${r.items.length} 条，已挂上 ${r.items.filter((i) => i.committed).length} 条`);
-}
-
-/* ================= 预览 ================= */
 function esc(s) { return String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function sanitize(h) {
   return h.replace(/<script[\s\S]*?<\/script>/gi, '')
@@ -2106,8 +2127,54 @@ function webEditor(n) {
     '</select>';
   box.appendChild(parentRow);
 
+  // 已挂载的材料
+  const filesBox = document.createElement('div');
+  filesBox.className = 'pg-files';
+  box.appendChild(filesBox);
+  fetch('/api/node-files?node=' + encodeURIComponent(n.id), { credentials: 'same-origin' })
+    .then((r) => r.json())
+    .then((j) => {
+      const fs2 = j.files || [];
+      if (!fs2.length) return;
+      const h = document.createElement('div');
+      h.className = 'pg-l';
+      h.textContent = '已挂载材料';
+      filesBox.appendChild(h);
+      fs2.forEach((f) => {
+        const row = document.createElement('div');
+        row.className = 'res-row';
+        row.style.cursor = 'pointer';
+        row.innerHTML = '<span class="res-name">' + esc2(f.name) + '</span>'
+          + '<span class="res-size">' + Math.max(1, Math.round(f.size / 1024)) + ' KB</span>';
+        row.onclick = () => window.open('/viewer.html?id=' + encodeURIComponent(f.id), '_blank');
+        filesBox.appendChild(row);
+      });
+    }).catch(function () {});
+
   const lastLine = document.createElement('div');
   lastLine.className = 'pg-tip';
+
+  const hist = document.createElement('div');
+  hist.className = 'pg-hist';
+  hist.innerHTML = '<div class="pg-hist-h">修改历史 <span>展开</span></div><div class="pg-hist-body hidden"></div>';
+  box.appendChild(hist);
+  hist.querySelector('.pg-hist-h').onclick = async function () {
+    const body = hist.querySelector('.pg-hist-body');
+    if (!body.classList.contains('hidden')) { body.classList.add('hidden'); return; }
+    body.classList.remove('hidden');
+    body.textContent = '加载中…';
+    const r = await fetch('/api/audit?node=' + encodeURIComponent(n.id), { credentials: 'same-origin' }).then((x) => x.json());
+    const items = (r.items || []).slice(0, 20);
+    body.innerHTML = '';
+    if (!items.length) { body.textContent = '没有记录'; return; }
+    items.forEach((it) => {
+      const row = document.createElement('div');
+      row.className = 'pg-hist-row';
+      row.textContent = String(it.at || '').replace('T', ' ').slice(5, 16) + ' · ' + (it.user_name || '-') + ' · ' + it.action;
+      body.appendChild(row);
+    });
+  };
+
   lastLine.textContent = n._updatedAt
     ? ('最后修改：' + (n._updatedBy || '-') + ' · ' + String(n._updatedAt).replace('T', ' ').slice(0, 16))
     : '还没有被修改过';
@@ -2552,3 +2619,95 @@ window.addEventListener('DOMContentLoaded', function () {
   });
   q.addEventListener('keydown', function (e) { if (e.key === 'Enter') runSearch(q.value.trim()); });
 });
+
+
+/* ================= 项目卡右键菜单 ================= */
+window.addEventListener('DOMContentLoaded', function () {
+  if (!window.__PG_WEB__) return;
+  const tabs = document.getElementById('tabs');
+  if (!tabs || tabs.dataset.ctx) return;
+  tabs.dataset.ctx = '1';
+  tabs.addEventListener('contextmenu', function (e) {
+    const btn = e.target.closest('.tab');
+    if (!btn) return;
+    e.preventDefault();
+    const p = S.projects.find(function (x) { return x.name === (btn.querySelector('.nm') || btn).textContent.trim(); });
+    if (!p) return;
+    showProjectMenu(e.clientX, e.clientY, p);
+  });
+});
+
+function showProjectMenu(x, y, p) {
+  document.querySelectorAll('.pg-menu').forEach(function (n) { n.remove(); });
+  const m = document.createElement('div');
+  m.className = 'pg-menu';
+  m.style.left = x + 'px'; m.style.top = y + 'px';
+  const canWrite = window.PGPerm ? PGPerm.can('project.create') : false;
+  const canDel = window.PGPerm ? PGPerm.can('project.delete') : false;
+  m.innerHTML = '<div data-a="open">打开</div>'
+    + (canWrite ? '<div data-a="rename">重命名</div>' : '')
+    + (canDel ? '<div data-a="delete" class="danger">删除项目</div>' : '');
+  document.body.appendChild(m);
+  m.onclick = async function (e) {
+    const a = e.target.dataset.a;
+    m.remove();
+    if (a === 'open') setProject(p.id);
+    if (a === 'rename') {
+      const name = (prompt('新的项目名：', p.name) || '').trim();
+      if (!name || name === p.name) return;
+      const r = await fetch('/api/projects/' + encodeURIComponent(p.id), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ name }),
+      }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+      await refreshState(); renderTabs(); toast('已重命名');
+    }
+    if (a === 'delete') {
+      if (!confirm('删除项目「' + p.name + '」及其全部条目？不可恢复。')) return;
+      const r = await fetch('/api/projects/' + encodeURIComponent(p.id), { method: 'DELETE', credentials: 'same-origin' }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+      await refreshState();
+      curProject = (S.projects[0] || {}).id || null;
+      renderTabs(); rebuild(true); toast('已删除');
+    }
+  };
+  setTimeout(function () {
+    document.addEventListener('click', function closeMenu() {
+      m.remove();
+      document.removeEventListener('click', closeMenu);
+    }, { once: true });
+  }, 0);
+}
+
+
+/* ================= 流式提问（带进度） ================= */
+async function askStream(q, onEvent) {
+  const r = await fetch('/api/ask-stream', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ q: q }),
+  });
+  if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+  const reader = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  let result = null;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const chunk = buf.slice(0, i).trim();
+      buf = buf.slice(i + 2);
+      if (!chunk.startsWith('data:')) continue;
+      let ev;
+      try { ev = JSON.parse(chunk.slice(5).trim()); } catch (e) { continue; }
+      if (ev.type === 'done') result = ev.result;
+      if (onEvent) onEvent(ev);
+    }
+  }
+  if (!result) throw new Error('没有拿到结果');
+  return result;
+}

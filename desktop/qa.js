@@ -232,7 +232,7 @@ async function chat(cfg, messages, tools) {
 }
 
 /* ================= Agent 循环（有模型） ================= */
-async function askWithModel(cfg, question) {
+async function askWithModel(cfg, question, onEvent) {
   const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: question }];
   const used = [];
   const citations = [];
@@ -243,14 +243,17 @@ async function askWithModel(cfg, question) {
     messages.push(msg);
     const calls = msg.tool_calls || [];
     if (!calls.length) {
+      if (onEvent) { try { onEvent({ type: 'final', steps: used.length }); } catch (e) {} }
       return { answer: msg.content || '', citations: dedupeCitations(citations), trace: used, mode: 'model:' + cfg.model };
     }
     for (const c of calls) {
       const name = c.function.name;
       let args = {};
       try { args = JSON.parse(c.function.arguments || '{}'); } catch (e) {}
+      const t0 = Date.now();
       const out = runTool(name, args);
-      used.push({ tool: name, args });
+            used.push({ tool: name, args });
+            if (onEvent) { try { onEvent({ type: 'tool', tool: name, args: args, ms: Date.now() - t0, step: step + 1 }); } catch (e) {} }
       if (name === 'get_citations' && out && !out.error) citations.push(out);
       messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(out).slice(0, 6000) });
     }
@@ -394,12 +397,12 @@ function askLocal(question) {
 }
 
 /* ================= 对外入口 ================= */
-async function ask(question) {
+async function ask(question, onEvent) {
   const cfg = config();
   const started = Date.now();
   if (cfg.apiKey) {
     try {
-      const r = await askWithModel(cfg, question);
+      const r = await askWithModel(cfg, question, onEvent);
       return { ok: true, ...r, ms: Date.now() - started };
     } catch (e) {
       const fb = askLocal(question);

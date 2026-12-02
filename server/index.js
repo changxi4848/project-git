@@ -204,6 +204,17 @@ const SHIM = `
 
   window.api.me().catch(function () {});
 
+  const askQ = new URLSearchParams(location.search).get('ask');
+  if (askQ) {
+    setTimeout(function () {
+      try {
+        var inp = document.getElementById('ask-input');
+        if (inp) { inp.value = askQ; }
+        document.getElementById('btn-ask') && document.getElementById('btn-ask').click();
+      } catch (e) {}
+    }, 1500);
+  }
+
   if (location.search.indexOf('sel=1') >= 0) {
     setTimeout(function () { try { window.__PG_SELECT_FIRST__ && window.__PG_SELECT_FIRST__(); } catch (e) {} }, 1200);
   }
@@ -278,7 +289,8 @@ async function handleApi(req, res, url, user) {
     const password = url.searchParams.get('password') || process.env.PG_ADMIN_PASSWORD || 'admin12345';
     const r = AUTH.login(db, email, password);
     if (r.error) return sendJson(res, 401, r);
-    res.writeHead(302, { 'Set-Cookie': AUTH.cookieHeader(r.token), Location: url.searchParams.get('next') || '/' });
+    const nextUrl = url.searchParams.get('next') || '/';
+    res.writeHead(302, { 'Set-Cookie': AUTH.cookieHeader(r.token), Location: encodeURI(nextUrl) });
     return res.end();
   }
 
@@ -302,6 +314,19 @@ async function handleApi(req, res, url, user) {
       .run(id, name, new Date().toISOString(), new Date().toISOString());
     DB.writeAudit(db, { user, action: 'project.create', projectId: id, after: { name } });
     return sendJson(res, 200, { ok: true, id, name });
+  }
+
+  if (p.startsWith('/api/projects/') && req.method === 'PATCH') {
+    if (!need(AUTH.can.write(user), '只读账号不能改项目')) return;
+    const id = decodeURIComponent(p.slice('/api/projects/'.length));
+    const b = await readJson(req);
+    const name = String(b.name || '').trim();
+    if (!name) return sendJson(res, 400, { error: '项目名不能为空' });
+    const row = db.prepare('SELECT name FROM projects WHERE id = ?').get(id);
+    if (!row) return sendJson(res, 404, { error: '项目不存在' });
+    db.prepare('UPDATE projects SET name = ?, updated_at = ? WHERE id = ?').run(name, new Date().toISOString(), id);
+    DB.writeAudit(db, { user, action: 'project.rename', projectId: id, before: { name: row.name }, after: { name } });
+    return sendJson(res, 200, { ok: true, name });
   }
 
   if (p.startsWith('/api/projects/') && req.method === 'DELETE') {
@@ -370,7 +395,10 @@ async function handleApi(req, res, url, user) {
   /* 审计 */
   if (p === '/api/audit') {
     const pid = url.searchParams.get('project');
-    return sendJson(res, 200, { items: DB.listAudit(db, pid, 200) });
+    const nid = url.searchParams.get('node');
+    let items = DB.listAudit(db, pid, 300);
+    if (nid) items = items.filter((x) => x.node_id === nid);
+    return sendJson(res, 200, { items });
   }
 
   /* 用户管理 */
@@ -414,6 +442,27 @@ async function handleApi(req, res, url, user) {
     return sendJson(res, 200, { mode: d.mode, model: d.model, tools: d.tools.map((t) => t.name) });
   }
   if (p === '/api/qa-config') return sendJson(res, 200, qa.configForUi());
+  if (p === '/api/ask-stream' && req.method === 'POST') {
+    const b = await readJson(req);
+    const q = String(b.q || '').trim();
+    if (!q) return sendJson(res, 400, { error: '缺少问题' });
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-store',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    const send = (obj) => { try { res.write('data: ' + JSON.stringify(obj) + '\n\n'); } catch (e) {} };
+    send({ type: 'start' });
+    try {
+      const r = await qa.ask(q, (ev) => send(ev));
+      send({ type: 'done', result: r });
+    } catch (e) {
+      send({ type: 'error', error: String(e.message || e) });
+    }
+    return res.end();
+  }
+
   if (p === '/api/ask' && req.method === 'POST') {
     const b = await readJson(req);
     const q = String(b.q || '').trim();
@@ -476,6 +525,18 @@ async function handleApi(req, res, url, user) {
       .run(id, projectId, JSON.stringify(resource));
     DB.writeAudit(db, { user, action: 'resource.upload', projectId, after: { id, name, size: buf.length } });
     return sendJson(res, 200, { ok: true, resource });
+  }
+
+  if (p === '/api/node-files') {
+    const nid = url.searchParams.get('node') || '';
+    const refs = DB.listRefs(db, null).filter((x) => x.nodeId === nid);
+    const out = refs.map((rf) => {
+      const row = db.prepare('SELECT json FROM resources WHERE id = ?').get(rf.resourceId);
+      if (!row) return null;
+      const r = JSON.parse(row.json);
+      return { id: r.id, name: r.name, ext: r.ext || '', size: r.size || 0, locator: rf.locator || null };
+    }).filter(Boolean);
+    return sendJson(res, 200, { files: out });
   }
 
   if (p === '/api/resource') {
