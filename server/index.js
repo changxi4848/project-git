@@ -161,6 +161,8 @@ const SHIM = `
     logout: () => fetch('/api/logout', { credentials: 'same-origin' }).then(r => r.json()),
     saveNode: (p) => J('/api/nodes', { method: 'POST', body: JSON.stringify(p) }),
     deleteNode: (id) => J('/api/nodes/' + encodeURIComponent(id), { method: 'DELETE' }),
+    read: (p) => J('/api/read', { method: 'POST', body: JSON.stringify(p) }),
+    unread: (project) => J('/api/unread' + (project ? '?project=' + encodeURIComponent(project) : '')),
     audit: (project) => J('/api/audit' + (project ? '?project=' + encodeURIComponent(project) : '')),
     upload: (name, blob) => fetch('/api/upload?name=' + encodeURIComponent(name), { method: 'POST', body: blob, credentials: 'same-origin' }).then(r => r.json()),
     fileUrl: (id) => '/api/file/' + encodeURIComponent(id),
@@ -276,6 +278,12 @@ async function handleApi(req, res, url, user) {
     const b = await readJson(req);
     const r = AUTH.login(db, b.email, b.password);
     if (r.error) return sendJson(res, 401, { error: r.error });
+    // 首次登录：把当前所有条目标记为已读，之后才显示"新增/变更"
+    const has = db.prepare('SELECT COUNT(*) AS c FROM read_state WHERE user_id = ?').get(r.user.id).c;
+    if (!has) {
+      db.prepare("INSERT OR IGNORE INTO read_state (user_id, node_id, version, at) SELECT ?, id, version, ? FROM nodes")
+        .run(r.user.id, new Date().toISOString());
+    }
     DB.writeAudit(db, { user: r.user, action: 'login' });
     return sendJson(res, 200, { user: r.user }, { 'Set-Cookie': AUTH.cookieHeader(r.token) });
   }
@@ -304,7 +312,7 @@ async function handleApi(req, res, url, user) {
   /* 以下都需要登录 */
   if (!user) return sendJson(res, 401, { error: '未登录' });
 
-  if (p === '/api/state') return sendJson(res, 200, DB.loadState(db));
+  if (p === '/api/state') return sendJson(res, 200, DB.loadState(db, user.id));
   if (p === '/api/projects' && req.method === 'GET') return sendJson(res, 200, DB.loadState(db).projects);
 
   if (p === '/api/projects' && req.method === 'POST') {
@@ -344,7 +352,7 @@ async function handleApi(req, res, url, user) {
 
   if (p === '/api/tree') {
     const id = url.searchParams.get('project');
-    const st = DB.loadState(db);
+    const st = DB.loadState(db, user.id);
     if (!id) return sendJson(res, 200, st);
     return sendJson(res, 200, {
       project: st.projects.find((x) => x.id === id) || null,
@@ -446,6 +454,21 @@ async function handleApi(req, res, url, user) {
     const version = DB.upsertNode(db, restored, user);
     DB.writeAudit(db, { user, action: 'node.rollback', projectId: restored.project, nodeId: restored.id, before: cur, after: restored });
     return sendJson(res, 200, { ok: true, version, node: restored });
+  }
+
+  if (p === '/api/read' && req.method === 'POST') {
+    const b = await readJson(req);
+    const ids = Array.isArray(b.nodes) ? b.nodes : (b.nodeId ? [b.nodeId] : []);
+    ids.forEach((id) => {
+      const n = DB.getNode(db, id);
+      if (n) DB.markRead(db, user.id, id, n._version);
+    });
+    return sendJson(res, 200, { ok: true, marked: ids.length });
+  }
+
+  if (p === '/api/unread') {
+    const pid = url.searchParams.get('project');
+    return sendJson(res, 200, { count: DB.unreadCount(db, user.id, pid) });
   }
 
   if (p === '/api/audit') {

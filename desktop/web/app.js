@@ -57,7 +57,8 @@ function renderTabs() {
     nm.textContent = p.name;
     const meta = document.createElement('span');
     meta.className = 'cnt';
-    meta.textContent = ns.length + ' 条' + (last ? ' · ' + last.slice(5, 10) : '');
+    const unread = ns.filter((x) => x._unread).length;
+    meta.textContent = ns.length + ' 条' + (last ? ' · ' + last.slice(5, 10) : '') + (unread ? ' · ' + unread + ' 新' : '');
     b.appendChild(nm); b.appendChild(meta);
     b.onclick = () => setProject(p.id);
     box.appendChild(b);
@@ -156,6 +157,7 @@ function rebuild(keepCam) {
     const it = {
       id, n: byNid.get(id),
       kind: res.roles[id] === 'material' ? 'material' : 'commit',
+      unread: !!n._unread,
       x: r.x + r.w / 2, y: r.y + r.h / 2, w: r.w, h: r.h,
       dead: (byNid.get(id) || {}).status === 'abandoned',
     };
@@ -320,6 +322,14 @@ function drawCard(it, hot) {
   ctx.strokeStyle = isSel ? '#1F3A5F' : (dead ? '#D5DCE4' : '#D9E1EA');
   if (dead) ctx.setLineDash([5, 4]);
   ctx.stroke(); ctx.setLineDash([]);
+  if (it.unread) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x0 + w - 12, y0 + 12, 3.6, 0, Math.PI * 2);
+    ctx.fillStyle = '#E4572E';
+    ctx.fill();
+    ctx.restore();
+  }
   if (isSel) {
     // 选中：外扩一圈淡蓝底 + 左上角实心小点
     roundRect(x0 - 2, y0 - 2, w + 4, h + 4, r + 2);
@@ -731,6 +741,19 @@ window.addEventListener('DOMContentLoaded', function () {
 });
 
 function select(id) {
+  try {
+    if (window.__PG_WEB__ && id) {
+      const node = S.nodes.find((x) => x.id === id);
+      if (node && node._unread) {
+        node._unread = false;
+        const it = model && model.items && model.items.find((x) => x.id === id);
+        if (it) it.unread = false;
+        if (window.api && window.api.read) window.api.read({ nodeId: id });
+        scheduleDraw();
+      }
+    }
+  } catch (e) {}
+
   const _selEl0 = document.getElementById('st-sel'); if (_selEl0 && !id) _selEl0.textContent = '';
   if (window.showPanel) showPanel(true);
   if (window.PGDebug && window.PGDebug.setSel) window.PGDebug.setSel(id);

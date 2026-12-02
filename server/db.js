@@ -58,6 +58,10 @@ function open() {
     CREATE TABLE IF NOT EXISTS sessions (
       token TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS read_state (
+      user_id TEXT NOT NULL, node_id TEXT NOT NULL, version INTEGER NOT NULL, at TEXT NOT NULL,
+      PRIMARY KEY (user_id, node_id)
+    );
     CREATE TABLE IF NOT EXISTS audit (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       at TEXT NOT NULL, user_id TEXT, user_name TEXT,
@@ -109,7 +113,7 @@ function importLegacy(db) {
   return out;
 }
 
-function loadState(db) {
+function loadState(db, userId) {
   const projects = db.prepare('SELECT id, name FROM projects ORDER BY rowid').all();
   // 老数据里 updated_by 存的是用户 id，这里统一换成显示名
   const nameOf = new Map(db.prepare('SELECT id, name FROM users').all().map((u) => [u.id, u.name]));
@@ -120,6 +124,15 @@ function loadState(db) {
     n._updatedBy = nameOf.get(r.updated_by) || r.updated_by;
     return n;
   });
+  if (userId) {
+    const seen = new Map(db.prepare('SELECT node_id, version FROM read_state WHERE user_id = ?').all(userId)
+      .map((r) => [r.node_id, r.version]));
+    nodes.forEach((n) => {
+      const rv = seen.get(n.id) || 0;
+      n._readVersion = rv;
+      n._unread = Number(n._version || 1) > rv;
+    });
+  }
   const edges = db.prepare('SELECT json FROM edges').all().map((r) => JSON.parse(r.json));
   return { projects, nodes, edges };
 }
@@ -139,12 +152,25 @@ function upsertNode(db, node, user) {
   delete payload._version; delete payload._project;
   db.prepare('INSERT OR REPLACE INTO nodes (id, project_id, json, version, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?)')
     .run(node.id, node.project, JSON.stringify(payload), version, now, user ? (user.name || user.email) : null);
+  if (user && user.id) markRead(db, user.id, node.id, version);
   return version;
 }
 
 function deleteNode(db, id) {
   db.prepare('DELETE FROM nodes WHERE id = ?').run(id);
   db.prepare('DELETE FROM edges WHERE from_id = ? OR to_id = ?').run(id, id);
+}
+
+function markRead(db, userId, nodeId, version) {
+  db.prepare('INSERT OR REPLACE INTO read_state (user_id, node_id, version, at) VALUES (?, ?, ?, ?)')
+    .run(userId, nodeId, Number(version) || 1, new Date().toISOString());
+}
+
+function unreadCount(db, userId, projectId) {
+  const rows = projectId
+    ? db.prepare('SELECT n.id, n.version, r.version AS seen FROM nodes n LEFT JOIN read_state r ON r.node_id = n.id AND r.user_id = ? WHERE n.project_id = ?').all(userId, projectId)
+    : db.prepare('SELECT n.id, n.version, r.version AS seen FROM nodes n LEFT JOIN read_state r ON r.node_id = n.id AND r.user_id = ?').all(userId);
+  return rows.filter((x) => Number(x.version) > Number(x.seen || 0)).length;
 }
 
 function listAudit(db, projectId, limit) {
@@ -180,6 +206,6 @@ function listRefs(db, projectId) {
 
 module.exports = {
   open, importLegacy, loadState, getNode, upsertNode, deleteNode,
-  listAudit, getAudit, writeAudit, listResources, listRefs,
+  listAudit, getAudit, writeAudit, listResources, listRefs, markRead, unreadCount,
   DB_FILE, DATA_DIR, REPO_ROOT,
 };
