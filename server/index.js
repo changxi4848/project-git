@@ -196,6 +196,7 @@ const SHIM = `
     resourceScan: () => ({ error: '团队版不支持扫描本机目录' }),
     resourceRegister: () => ({ error: '团队版不支持登记本机文件' }),
     resourceAttach: (p) => J('/api/refs', { method: 'POST', body: JSON.stringify(p) }),
+    resourceBatch: (p) => J('/api/refs/batch', { method: 'POST', body: JSON.stringify(p) }),
     resourceDetach: (p) => J('/api/refs/detach', { method: 'POST', body: JSON.stringify(p) }),
     createProject: (p) => J('/api/projects', { method: 'POST', body: JSON.stringify(p) }),
     deleteProject: (p) => J('/api/projects/' + encodeURIComponent(p.id), { method: 'DELETE' }),
@@ -839,6 +840,34 @@ async function handleApi(req, res, url, user) {
     DB.writeAudit(db, { user, action: 'ref.attach', projectId: ref.projectId, nodeId: ref.nodeId, after: ref });
     return sendJson(res, 200, { ok: true, ref });
   }
+  if (p === '/api/refs/batch' && req.method === 'POST') {
+    if (!need(AUTH.can.write(user), '只读账号不能挂文件')) return;
+    const b = await readJson(req);
+    const ids = Array.isArray(b.resourceIds) ? b.resourceIds : [];
+    if (!b.nodeId) return sendJson(res, 400, { error: '缺少 nodeId' });
+    if (!ids.length) return sendJson(res, 400, { error: '没有选中文件' });
+    const node = DB.getNode(db, b.nodeId);
+    if (!node) return sendJson(res, 404, { error: '条目不存在' });
+    const attached = [];
+    ids.forEach((rid) => {
+      const row = db.prepare('SELECT json FROM resources WHERE id = ?').get(rid);
+      if (!row) return;
+      const res0 = JSON.parse(row.json);
+      const id = 'rf_' + crypto.createHash('sha1').update(rid + '|' + b.nodeId).digest('hex').slice(0, 12);
+      const ref = {
+        id, projectId: res0.project || node.project, nodeId: b.nodeId, resourceId: rid,
+        locator: { kind: 'whole' }, excerpt: '', createdAt: Date.now(),
+      };
+      db.prepare('INSERT OR REPLACE INTO refs (id, project_id, node_id, resource_id, json) VALUES (?, ?, ?, ?, ?)')
+        .run(id, ref.projectId, ref.nodeId, ref.resourceId, JSON.stringify(ref));
+      attached.push({ id: rid, name: res0.name });
+    });
+    if (attached.length) {
+      DB.writeAudit(db, { user, action: 'ref.batch', projectId: node.project, nodeId: b.nodeId, after: { count: attached.length, names: attached.map((x) => x.name) } });
+    }
+    return sendJson(res, 200, { ok: true, attached: attached.length, items: attached, nodeTitle: node.title });
+  }
+
   if (p === '/api/refs/detach' && req.method === 'POST') {
     if (!need(AUTH.can.write(user), '只读账号不能改引用')) return;
     const b = await readJson(req);

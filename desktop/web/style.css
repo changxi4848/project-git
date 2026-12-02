@@ -764,3 +764,8 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .orphan-row .res-size{flex:0 0 auto}
 .orphan-row .pg-mini{flex:0 1 150px; min-width:110px}
 .orphan-row .btn{flex:0 0 auto}
+
+.batch-bar{display:flex; align-items:center; gap:6px; margin:6px 0 4px; flex-wrap:wrap}
+.batch-bar .pg-tip{margin:0; flex:1; min-width:70px}
+.batch-bar .pg-mini{flex:0 1 150px; min-width:110px}
+.orphan-row input[type=checkbox]{flex:0 0 auto; margin:0}

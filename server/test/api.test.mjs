@@ -205,6 +205,37 @@ test('手工摘录：粘贴的原文可作为出处，并让「没有出处」�
   assert.ok(after.json.counts.noSource < before.json.counts.noSource, '补了出处后计数应下降');
 });
 
+test('批量挂载：一次挂多个文件，引用计数同步增加', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const st = await api('/api/state', { cookie: a.cookie });
+  const pid = st.json.projects[0].id;
+
+  // 造两个文件
+  const ids = [];
+  for (let i = 0; i < 2; i++) {
+    const buf = Buffer.from('批量挂载测试 ' + i, 'utf8');
+    const up = await fetch(BASE + `/api/upload?name=batch-${i}.md&project=${pid}`, { method: 'POST', headers: { Cookie: a.cookie }, body: buf });
+    ids.push((await up.json()).resource.id);
+  }
+  const before = await api('/api/coverage?project=' + pid, { cookie: a.cookie });
+
+  const r = await api('/api/refs/batch', { method: 'POST', cookie: a.cookie, body: { nodeId: 'n1', resourceIds: ids } });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.attached, 2);
+  assert.equal(r.json.nodeTitle, '第一条');
+
+  const after = await api('/api/coverage?project=' + pid, { cookie: a.cookie });
+  assert.equal(after.json.refs, before.json.refs + 2, '引用数应 +2');
+
+  // 清掉这两条引用，别影响后续用例
+  for (const rid of ids) {
+    await api('/api/refs/detach', { method: 'POST', cookie: a.cookie, body: { nodeId: 'n1', resourceId: rid } });
+  }
+
+  const bad = await api('/api/refs/batch', { method: 'POST', cookie: a.cookie, body: { nodeId: 'n1', resourceIds: [] } });
+  assert.equal(bad.status, 400);
+});
+
 test('清除引用：只读 403，管理员可删且计数正确', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   const v = await login('v@test', 'viewer-pass');

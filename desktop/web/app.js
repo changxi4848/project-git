@@ -2044,6 +2044,40 @@ async function renderResources() {
     orphanTitle.textContent = '未被引用（孤儿）' + (selNode ? ' · 当前选中：' + selNode.title : ' · 先选一个条目，或在下拉里挑');
     body.appendChild(h4('未被引用（孤儿）'));
     body.appendChild(orphanTitle);
+
+    const batchBar = document.createElement('div');
+    batchBar.className = 'pg-row batch-bar';
+    batchBar.innerHTML = '<span class="pg-tip" id="pg-batch-count">已选 0 个</span>'
+      + '<select id="pg-batch-node" class="pg-mini"></select>'
+      + '<button class="btn primary small" id="pg-batch-attach">批量挂载</button>';
+    body.appendChild(batchBar);
+
+    const batchSel = batchBar.querySelector('#pg-batch-node');
+    S.nodes.filter((x) => x.project === curProject && x.status !== 'deleted').forEach((n) => {
+      const o = document.createElement('option');
+      o.value = n.id; o.textContent = n.title;
+      if (n.id === selected) o.selected = true;
+      batchSel.appendChild(o);
+    });
+    const picked = new Set();
+    const updateCount = () => {
+      const el = document.getElementById('pg-batch-count');
+      if (el) el.textContent = '已选 ' + picked.size + ' 个';
+    };
+    batchBar.querySelector('#pg-batch-attach').onclick = async () => {
+      if (!picked.size) return toast('先勾选要挂载的文件');
+      const nodeId = batchSel.value;
+      if (!nodeId) return toast('没有可挂载的条目');
+      const r = await window.api.resourceBatch({ nodeId: nodeId, resourceIds: Array.from(picked) });
+      if (r && r.error) return toast(r.error);
+      const n = S.nodes.find((x) => x.id === nodeId);
+      if (n) {
+        n.resourceIds = Array.from(new Set([].concat(n.resourceIds || [], Array.from(picked))));
+      }
+      toast('已把 ' + (r.attached || 0) + ' 个文件挂到：' + (r.nodeTitle || (n && n.title) || nodeId));
+      rebuild(true);
+      renderResources();
+    };
     if (!cov.orphans.length) {
       body.appendChild(div('summary', '没有孤儿文件。'));
     } else {
@@ -2051,8 +2085,16 @@ async function renderResources() {
       cov.orphans.slice(0, 40).forEach((o) => {
         const row = document.createElement('div');
         row.className = 'res-row orphan-row';
-        row.innerHTML = '<span class="res-name" title="' + esc2(o.relPath) + '">' + esc2(o.name) + '</span>'
-          + '<span class="res-size">' + Math.max(1, Math.round(o.size / 1024)) + ' KB</span>';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.onchange = () => {
+          if (cb.checked) picked.add(o.id); else picked.delete(o.id);
+          updateCount();
+        };
+        row.appendChild(cb);
+        row.insertAdjacentHTML('beforeend',
+          '<span class="res-name" title="' + esc2(o.relPath) + '">' + esc2(o.name) + '</span>'
+          + '<span class="res-size">' + Math.max(1, Math.round(o.size / 1024)) + ' KB</span>');
 
         const view = document.createElement('button');
         view.className = 'btn ghost small';
