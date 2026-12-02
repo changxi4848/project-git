@@ -2114,7 +2114,7 @@ function showDetailEmpty() {
 function onProjectSwitched() {
   const tab = rightTab();
   if (tab === 'files') renderFiles();
-  else if (tab === 'pending') renderPending();
+  else if (tab === 'inbox') renderInboxPanel();
 }
 
 function switchRight(which) {
@@ -2128,13 +2128,13 @@ function switchRight(which) {
   const panel = document.getElementById('panel');
   const ask = document.getElementById('ask');
   const filesEl = document.getElementById('files');
-  const pendEl = document.getElementById('pending');
-  if (pendEl) pendEl.classList.toggle('hidden', which !== 'pending');
+  const inboxEl = document.getElementById('inbox');
+  if (inboxEl) inboxEl.classList.toggle('hidden', which !== 'inbox');
   if (panel) panel.classList.toggle('hidden', which !== 'detail');
   if (filesEl) filesEl.classList.toggle('hidden', which !== 'files');
   if (which === 'detail' && !selected) showDetailEmpty();
   document.body.classList.toggle('files-open', which === 'files');
-  if (which === 'pending') renderPending();
+  if (which === 'inbox') renderInboxPanel();
   if (which === 'files') { renderFiles().then(function () { if (selected) filesOfNode(selected).then(function (fs2) { if (fs2.length) highlightFileRows(fs2.map(function (x) { return x.id; })); }); }); try { setTimeout(function(){ resize(); draw(); }, 80); } catch (e) {} }
   if (ask) ask.style.display = which === 'chat' ? 'flex' : 'none';
   document.querySelectorAll('.rtabs .rt').forEach((el) => {
@@ -2278,7 +2278,7 @@ window.addEventListener('DOMContentLoaded', () => {
   if (rr) rr.onclick = () => { renderRecent(false); setTimeout(function () { markRecentSeen(curProject); }, 400); };
 
   const ri = document.getElementById('rail-inbox');
-  if (ri) ri.onclick = () => renderInbox();
+  if (ri) ri.onclick = () => switchRight('inbox');
 
   // 初始化待归类计数
   const vn0 = S.nodes.filter((n) => n.project === curProject && n.status !== 'deleted');
@@ -4430,13 +4430,14 @@ function inboxHead(label, n, kind) {
   return row;
 }
 
-async function renderInbox() {
-  switchRight('detail');
+async function renderInbox(panelBody, panelMeta) {
+  const inPanel = !!panelBody;
+  if (!inPanel) switchRight('detail');
   const title = document.getElementById('p-title');
-  const meta = document.getElementById('p-meta');
-  const body = document.getElementById('p-body');
-  if (title) title.textContent = '待归类';
-  if (meta) meta.textContent = '没有出处 / 出处失效 / 没有简介';
+  const meta = panelMeta || document.getElementById('p-meta');
+  const body = panelBody || document.getElementById('p-body');
+  if (title && !inPanel) title.textContent = '待归类';
+  if (meta) meta.textContent = (inPanel ? '' : '没有出处 / 出处失效 / 没有简介');
   if (body) body.innerHTML = '<div class="loading">加载中…</div>';
 
   const d = await fetch('/api/inbox?project=' + encodeURIComponent(curProject || ''), { credentials: 'same-origin' })
@@ -5256,7 +5257,7 @@ window.__PG_LOD_DEMO__ = function (k) {
 };
 
 /* ================= 项目文件（服务端统一管理） ================= */
-const filesState = { dir: '', trash: false };
+const filesState = { dir: '', trash: false, sort: 'name', desc: false };
 
 function fsize(n) {
   const b = Number(n || 0);
@@ -5332,12 +5333,38 @@ async function renderFiles() {
     toast('已新建文件夹');
     renderFiles();
   };
+  const sortSel = document.createElement('select');
+  sortSel.className = 'pg-mini fb-sort';
+  [['name', '名称'], ['size', '大小'], ['time', '修改时间']].forEach(([v, l]) => {
+    const o = document.createElement('option'); o.value = v; o.textContent = l;
+    if (filesState.sort === v) o.selected = true;
+    sortSel.appendChild(o);
+  });
+  sortSel.onchange = () => { filesState.sort = sortSel.value; renderFiles(); };
+  const sortDir = document.createElement('button');
+  sortDir.className = 'btn ghost small fb-sortdir';
+  sortDir.textContent = filesState.desc ? '↓' : '↑';
+  sortDir.title = filesState.desc ? '降序' : '升序';
+  sortDir.onclick = () => { filesState.desc = !filesState.desc; renderFiles(); };
+  bar.appendChild(sortSel);
+  bar.appendChild(sortDir);
+
   const tr = document.createElement('button');
   tr.className = 'btn ghost small';
   tr.textContent = '回收站';
   tr.onclick = () => { filesState.trash = true; renderFiles(); };
   bar.appendChild(up); bar.appendChild(nf); bar.appendChild(tr);
   body.appendChild(bar);
+
+  const dirsSorted = (d.dirs || []).slice().sort((p, q) => (filesState.desc ? -1 : 1) * p.name.localeCompare(q.name, 'zh'));
+  const filesSorted = (d.files || []).slice().sort((p, q) => {
+    const k = filesState.sort;
+    let r = 0;
+    if (k === 'size') r = (Number(p.size) || 0) - (Number(q.size) || 0);
+    else if (k === 'time') r = String(p.updatedAt || p.createdAt || '').localeCompare(String(q.updatedAt || q.createdAt || ''));
+    else r = String(p.name).localeCompare(String(q.name), 'zh');
+    return filesState.desc ? -r : r;
+  });
 
   // 上级目录（单独一行，和文件行同尺寸）
   if (filesState.dir) {
@@ -5359,36 +5386,18 @@ async function renderFiles() {
   const tagNarrow = (el) => { if (narrow) el.classList.add('narrow'); return el; };
 
   // 目录
-  (d.dirs || []).forEach((dir) => {
+  dirsSorted.forEach((dir) => {
     const row = document.createElement('div');
     row.className = 'fb-row fb-dir';
     tagNarrow(row);
     row.innerHTML = '<span class="fb-ico">📁</span><span class="fb-main"><span class="fb-name">' + esc2(dir.name) + '</span></span>';
-    const acts = document.createElement('span');
-    acts.className = 'fb-acts';
-    const mv = document.createElement('button');
-    mv.className = 'btn ghost small';
-    mv.textContent = '改名';
-    mv.onclick = async (e) => {
-      e.stopPropagation();
-      const to = prompt('新的目录路径：', dir.path);
-      if (!to || to === dir.path) return;
-      const r = await fetch('/api/folders', {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-        body: JSON.stringify({ project: curProject, from: dir.path, to }),
-      }).then((x) => x.json());
-      if (r.error) return toast(r.error);
-      toast('已移动 ' + r.affected + ' 项');
-      renderFiles();
-    };
-    acts.appendChild(mv);
-    row.appendChild(acts);
+    row.oncontextmenu = (e) => { e.preventDefault(); showDirMenu(e.clientX, e.clientY, dir); };
     row.onclick = () => { filesState.dir = dir.path; renderFiles(); };
     body.appendChild(row);
   });
 
   // 文件
-  (d.files || []).forEach((f) => {
+  filesSorted.forEach((f) => {
     const row = document.createElement('div');
     row.className = 'fb-row fb-file';
     tagNarrow(row);
@@ -5496,7 +5505,7 @@ function showFilesDialog(title, html) {
 }
 
 window.addEventListener('DOMContentLoaded', function () {
-  if (window.__PG_WEB__) initDropZone();
+  if (window.__PG_WEB__) { initDropOverlay(); refreshDock(); }
   const c = document.getElementById('files-close');
   if (c) c.onclick = function () { switchRight('chat'); };
   const pc = document.getElementById('pending-close');
@@ -5713,7 +5722,7 @@ window.__PG_ANTIFILL__ = antiAutofill;
 
 /* ================= 设置 / 个人页（in-app 标签页） ================= */
 function openPageTab(kind) {
-  const title = kind === 'settings' ? '设置' : '我的账号';
+  const title = kind === 'settings' ? '设置' : (kind === 'pending' ? '待处理库' : '我的账号');
   const key = 'page:' + kind;
   if (!tabList.some((t) => t.key === key)) {
     tabList.push({ kind: 'page', key, title, page: kind, closable: true });
@@ -5729,9 +5738,10 @@ function renderPage(kind) {
   const box = document.getElementById('pv-body');
   const nameEl = document.getElementById('pv-name');
   if (!box) return;
-  if (nameEl) nameEl.textContent = kind === 'settings' ? '设置' : '我的账号';
+  if (nameEl) nameEl.textContent = kind === 'settings' ? '设置' : (kind === 'pending' ? '待处理库' : '我的账号');
   box.innerHTML = '';
   if (kind === 'settings') renderSettingsPage(box);
+  else if (kind === 'pending') renderPendingPage(box);
   else renderProfilePage(box);
 }
 
@@ -5917,9 +5927,9 @@ function renderProfilePage(box) {
 }
 
 /* ================= 待处理库 ================= */
-async function renderPending() {
-  const body = document.getElementById('pending-body');
-  const meta = document.getElementById('pending-meta');
+async function renderPending(panelBody, panelMeta) {
+  const body = panelBody || document.getElementById('pending-body');
+  const meta = panelMeta || document.getElementById('pending-meta');
   if (!body) return;
   body.innerHTML = '';
   body.appendChild(div('pg-tip', '加载中…'));
@@ -6053,7 +6063,8 @@ async function uploadToPending(files) {
     z2.querySelector('.dz-sub').textContent = '或点击选择 · 进待处理库';
   }
   toast('已收进待处理库：' + ok + (fail ? '，失败 ' + fail : ''));
-  switchRight('pending');
+  refreshDock();
+  openPageTab('pending');
 }
 
 /* 文件右键菜单：下载 / 改名 / 历史 / 删除 */
@@ -6122,4 +6133,167 @@ function showFileMenu(x, y, f) {
     document.addEventListener('mousedown', close);
     document.addEventListener('scroll', close, true);
   }, 0);
+}
+
+/* ================= 待处理：页面 + 左下角停靠点 + 全屏投放 ================= */
+function renderPendingPage(box) {
+  box.innerHTML = '';
+  const wrap = document.createElement('div');
+  wrap.className = 'pg-page-sec';
+  wrap.innerHTML = '<h3>待处理库</h3><div class="pg-page-hint">拖进来的文件会先落在这里；AI 判断项目与卡片类型后自动长卡，也可以手动指定。</div>'
+    + '<div class="pending-list" id="pending-body"></div><div class="pg-tip" id="pending-meta"></div>';
+  box.appendChild(wrap);
+  renderPending(wrap.querySelector('#pending-body'), wrap.querySelector('#pending-meta'));
+}
+
+function ensureDock() {
+  if (document.getElementById('pg-dock')) return document.getElementById('pg-dock');
+  const d = document.createElement('div');
+  d.id = 'pg-dock';
+  d.innerHTML = '<span class="dock-ic">⇩</span><span class="dock-t">待处理</span><span class="dock-n" id="dock-n">0</span>';
+  d.onclick = () => openPageTab('pending');
+  d.title = '待处理库（全局）';
+  document.body.appendChild(d);
+  return d;
+}
+
+async function refreshDock() {
+  const d = ensureDock();
+  try {
+    const r = await fetch('/api/pending', { credentials: 'same-origin' }).then((x) => x.json());
+    const n = (r.items || []).filter((x) => x.status !== 'applied').length;
+    const el = d.querySelector('#dock-n');
+    if (el) { el.textContent = n; el.classList.toggle('zero', n === 0); }
+    d.classList.toggle('has', n > 0);
+  } catch (e) {}
+}
+
+/* 全屏投放层：只有拖文件进窗口才出现 */
+function initDropOverlay() {
+  if (document.getElementById('pg-drop-overlay')) return;
+  const ov = document.createElement('div');
+  ov.id = 'pg-drop-overlay';
+  ov.innerHTML = '<div class="dz-card"><div class="dz-big">松手放进待处理库</div>'
+    + '<div class="dz-hint">文件会先进待处理，再由 AI 判断属于哪个项目、该长成什么卡片</div></div>';
+  document.body.appendChild(ov);
+
+  let depth = 0;
+  const hasFiles = (e) => {
+    const dt = e.dataTransfer;
+    if (!dt) return false;
+    if (dt.types && Array.prototype.indexOf.call(dt.types, 'Files') >= 0) return true;
+    return !!(dt.items && Array.prototype.some.call(dt.items, (i) => i.kind === 'file'));
+  };
+  window.addEventListener('dragenter', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth++;
+    ov.classList.add('on');
+  });
+  window.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  });
+  window.addEventListener('dragleave', (e) => {
+    if (!hasFiles(e)) return;
+    depth = Math.max(0, depth - 1);
+    if (!depth) ov.classList.remove('on');
+  });
+  window.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth = 0;
+    ov.classList.remove('on');
+    const files = Array.prototype.slice.call((e.dataTransfer && e.dataTransfer.files) || []);
+    if (files.length) flyToDock(files, e.clientX, e.clientY);
+  });
+}
+
+/* 文件飞向左下角停靠点的过渡动画 */
+function flyToDock(files, x, y) {
+  const dock = ensureDock();
+  const target = dock.getBoundingClientRect();
+  const chip = document.createElement('div');
+  chip.className = 'pg-fly';
+  chip.textContent = files.length > 1 ? (files.length + ' 个文件') : files[0].name;
+  chip.style.left = (x || window.innerWidth / 2) + 'px';
+  chip.style.top = (y || window.innerHeight / 2) + 'px';
+  document.body.appendChild(chip);
+  const dx = target.left + target.width / 2 - (x || window.innerWidth / 2);
+  const dy = target.top + target.height / 2 - (y || window.innerHeight / 2);
+  requestAnimationFrame(() => {
+    chip.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(.35)';
+    chip.style.opacity = '0.15';
+  });
+  setTimeout(() => {
+    chip.remove();
+    dock.classList.add('pulse');
+    setTimeout(() => dock.classList.remove('pulse'), 600);
+    uploadToPending(files);
+  }, 620);
+}
+
+/* 目录右键菜单 */
+function showDirMenu(x, y, dir) {
+  const old = document.getElementById('pg-file-menu');
+  if (old) old.remove();
+  const m = document.createElement('div');
+  m.id = 'pg-file-menu';
+  m.className = 'pg-ctx';
+  m.style.left = Math.min(x, window.innerWidth - 170) + 'px';
+  m.style.top = Math.min(y, window.innerHeight - 140) + 'px';
+  const item = (label, fn) => {
+    const d = document.createElement('div');
+    d.className = 'pg-ctx-i';
+    d.textContent = label;
+    d.onclick = () => { m.remove(); fn(); };
+    m.appendChild(d);
+  };
+  item('打开', () => { filesState.dir = dir.path; renderFiles(); });
+  item('改名 / 移动', async () => {
+    const to = prompt('新的目录路径：', dir.path);
+    if (!to || to === dir.path) return;
+    const r = await fetch('/api/folders', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({ project: curProject, from: dir.path, to }),
+    }).then((x) => x.json());
+    if (r.error) return toast(r.error);
+    toast('已移动 ' + r.affected + ' 项');
+    renderFiles();
+  });
+  document.body.appendChild(m);
+  const close = (ev) => { if (ev && m.contains(ev.target)) return; m.remove(); document.removeEventListener('mousedown', close); };
+  setTimeout(() => document.addEventListener('mousedown', close), 0);
+}
+
+/* 右栏「待归类」：只针对当前项目 */
+async function renderInboxPanel() {
+  const body = document.getElementById('inbox-body');
+  const meta = document.getElementById('inbox-meta');
+  if (!body) return;
+  body.innerHTML = '<div class="pg-tip">加载中…</div>';
+  const d = await fetch('/api/inbox?project=' + encodeURIComponent(curProject || ''), { credentials: 'same-origin' })
+    .then((x) => x.json()).catch(() => ({}));
+  body.innerHTML = '';
+  if (d.error) { body.appendChild(div('pg-tip err', d.error)); return; }
+  const b = d.buckets || {};
+  const total = (b.noSource || []).length + (b.brokenSource || []).length + (b.noSummary || []).length;
+  if (meta) meta.textContent = '当前项目 · 共 ' + total + ' 处待补';
+  const sec = (label, list, kind) => {
+    body.appendChild(inboxHead(label, (list || []).length, kind));
+    if (!(list || []).length) { body.appendChild(inboxNone('这一类都补齐了')); return; }
+    list.forEach((x) => {
+      const row = document.createElement('div');
+      row.className = 'res-row';
+      row.style.cursor = 'pointer';
+      row.innerHTML = '<span class="res-name">' + esc2(x.title || x.id) + '</span>'
+        + '<span class="res-size">' + esc2(x.date || '') + '</span>';
+      row.onclick = () => gotoNode(x.id);
+      body.appendChild(row);
+    });
+  };
+  sec('没有出处', b.noSource, 'warn');
+  sec('出处失效', b.brokenSource, 'bad');
+  sec('没有简介', b.noSummary, 'info');
 }

@@ -22,7 +22,6 @@
       <div class="rn" id="rail-search"><i>⌕</i>全局搜索</div>
       <div class="rn" id="rail-recent"><i>◷</i>最近改动<b id="recent-n" class="n"></b></div>
       <div class="rn" id="rail-pending"><i>↓</i>待处理<b id="pending-n" class="n"></b></div>
-      <div class="rn" id="rail-inbox"><i>⇥</i>待归类<b id="inbox-n" class="n"></b></div>
       <div class="rn" id="rail-res"><i>▤</i>资源<b id="res-n" class="n"></b></div>
       <div class="rn" id="rail-export"><i>↓</i>导出当前项目 <b class="rn-caret">›</b></div>
       <div class="rn" id="rail-audit"><i>◷</i>操作记录</div>
@@ -70,7 +69,6 @@
       <span id="st-count">—</span>
       <span id="st-sel" class="sel"></span>
       <span class="grow"></span>
-      <button id="btn-dbg" class="btn ghost small" title="树调试面板（临时）">调试</button>
       <span id="st-zoom">100%</span>
       <span>⌘F 适配　⌘K 搜索</span>
     </div>
@@ -83,17 +81,17 @@
       <b class="rt" data-rt="chat">对话</b>
       <b class="rt" data-rt="detail">节点详情</b>
       <b class="rt" data-rt="files">文件</b>
-      <b class="rt" data-rt="pending">待处理</b>
+      <b class="rt" data-rt="inbox">待归类</b>
       <span class="grow"></span>
     </div>
-    <div id="pending" class="files-panel hidden">
+    <div id="inbox" class="files-panel hidden">
       <div class="panel-head">
-        <span class="pt">待处理库</span>
-        <button id="pending-close" class="close">✕</button>
+        <span class="pt">待归类</span>
+        <button id="inbox-close" class="close">✕</button>
       </div>
-      <h2 id="pending-title">新收的文件</h2>
-      <div id="pending-meta" class="meta"></div>
-      <div id="pending-body" class="body"></div>
+      <h2 id="inbox-title">当前项目</h2>
+      <div id="inbox-meta" class="meta"></div>
+      <div id="inbox-body" class="body"></div>
     </div>
 
     <div id="files" class="files-panel hidden">

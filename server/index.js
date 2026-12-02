@@ -423,7 +423,12 @@ const SHIM = `
   }
 
   if (location.search.indexOf('inbox=1') >= 0) {
-    setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
+    setTimeout(function () {
+      try {
+        var t = Array.prototype.find.call(document.querySelectorAll('.rtabs .rt'), function (x) { return x.dataset.rt === 'inbox'; });
+        if (t) t.click();
+      } catch (e) {}
+    }, 2400);
   }
 
   if (location.search.indexOf('rects=1') >= 0) {
@@ -490,6 +495,19 @@ const SHIM = `
         var id = new URLSearchParams(location.search).get('sel');
         if (window.__PG_LINK__) window.__PG_LINK__.onCardClick(id);
       } catch (e) {}
+    }, 2600);
+  }
+
+  if (location.search.indexOf('dropover=1') >= 0) {
+    setTimeout(function () {
+      var ov = document.getElementById('pg-drop-overlay');
+      if (ov) ov.classList.add('on');
+      var chip = document.createElement('div');
+      chip.className = 'pg-fly';
+      chip.textContent = '架构评审记录.md';
+      chip.style.left = (window.innerWidth / 2) + 'px';
+      chip.style.top = (window.innerHeight / 2 + 120) + 'px';
+      document.body.appendChild(chip);
     }, 2600);
   }
 
