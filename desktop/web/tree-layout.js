@@ -213,10 +213,23 @@
       const hostDepth = depthOf.get(host) || 0;
       const sp = shape(node);
       placeSubtree(node, cursor, hostDepth + 1);
-      const laneIds = Object.keys(rects).filter((id) => inSubtree(node.id, id));
+      const laneIds = collectSubtree(node.id);
       lanes[node.id] = laneBox(laneIds);
       cursor += sp.width + C.hGap;
     });
+
+    function collectSubtree(rootId) {
+      const out = [];
+      const stack = [rootId];
+      let guard = 0;
+      while (stack.length && guard++ < 20000) {
+        const id = stack.pop();
+        if (!rects[id]) continue;
+        out.push(id);
+        (kids.get(id) || []).forEach((k) => stack.push(k.id));
+      }
+      return out;
+    }
 
     function inSubtree(rootId, id) {
       let p = byId.get(id);
@@ -266,6 +279,44 @@
     });
 
     /* ---------- 衔接文字（后处理 + 降级） ---------- */
+    // 网格索引：标签避让不再逐个比对全部矩形/连线
+    function buildGrid(entries, cell) {
+      const cells = new Map();
+      const k = (cx, cy) => cx + ':' + cy;
+      entries.forEach((en) => {
+        const b = en.box;
+        const x0 = Math.floor(b.x / cell), x1 = Math.floor((b.x + b.w) / cell);
+        const y0 = Math.floor(b.y / cell), y1 = Math.floor((b.y + b.h) / cell);
+        for (let cx = x0; cx <= x1; cx++) {
+          for (let cy = y0; cy <= y1; cy++) {
+            const key = k(cx, cy);
+            if (!cells.has(key)) cells.set(key, []);
+            cells.get(key).push(en.ref);
+          }
+        }
+      });
+      return {
+        query(b) {
+          const out = new Set();
+          const x0 = Math.floor(b.x / cell), x1 = Math.floor((b.x + b.w) / cell);
+          const y0 = Math.floor(b.y / cell), y1 = Math.floor((b.y + b.h) / cell);
+          for (let cx = x0; cx <= x1; cx++) {
+            for (let cy = y0; cy <= y1; cy++) {
+              const arr = cells.get(k(cx, cy));
+              if (arr) arr.forEach((r) => out.add(r));
+            }
+          }
+          return out;
+        },
+      };
+    }
+
+    const rectGrid = buildGrid(Object.keys(rects).map((id) => ({ box: rects[id], ref: id })), 180);
+    const edgeGrid = buildGrid(edges.map((e) => {
+      const xs = e.points.map((p) => p.x), ys = e.points.map((p) => p.y);
+      return { box: { x: Math.min.apply(null, xs), y: Math.min.apply(null, ys), w: Math.max.apply(null, xs) - Math.min.apply(null, xs), h: Math.max.apply(null, ys) - Math.min.apply(null, ys) }, ref: e };
+    }), 180);
+
     const labels = [];
     const placed = [];
     edges.filter((e) => e.kind === 'decision').forEach((e) => {
@@ -290,8 +341,12 @@
         const box = { x: c.x, y: c.y, w, h };
         if (box.y + h > child.y - 4) continue;
         if (placed.some((p) => overlap(p, box))) continue;
-        if (Object.keys(rects).some((id) => overlap(rects[id], inflate(box, 2)))) continue;
-        if (edges.some((ed) => ed !== e && segmentsHit(ed.points, inflate(box, 1)))) continue;
+        let hitRect = false;
+        rectGrid.query(inflate(box, 2)).forEach((id) => { if (!hitRect && overlap(rects[id], inflate(box, 2))) hitRect = true; });
+        if (hitRect) continue;
+        let hitEdge = false;
+        edgeGrid.query(inflate(box, 1)).forEach((ed) => { if (!hitEdge && ed !== e && segmentsHit(ed.points, inflate(box, 1))) hitEdge = true; });
+        if (hitEdge) continue;
         chosen = box; break;
       }
       if (!chosen) return;               // 降级：不画（保留 tooltip）
