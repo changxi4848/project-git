@@ -1350,7 +1350,9 @@ async function handleApi(req, res, url, user) {
     const out = TPL.render(buildExportModel(project, nodes, DB.listResources(db, pid)), null);
     if (url.searchParams.get('download') === '1') {
       const ext = url.searchParams.get('format') === 'json' ? '.json' : '.md';
-      res.setHeader('Content-Disposition', 'attachment; filename*=UTF-8\'\'' + encodeURIComponent(project.name + ext));
+      const d = new Date();
+      const stamp = String(d.getFullYear()) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+      res.setHeader('Content-Disposition', 'attachment; filename*=UTF-8\'\'' + encodeURIComponent(project.name + '-' + stamp + ext));
     }
     if (url.searchParams.get('format') === 'json') return send(res, 200, out.json, 'application/json; charset=utf-8');
     return send(res, 200, out.md, 'text/markdown; charset=utf-8');

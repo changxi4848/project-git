@@ -2184,7 +2184,33 @@ async function renderResources() {
       if (!v.missing.length) return toast('全部 ' + v.total + ' 个文件都在');
       toast('有 ' + v.missing.length + ' 个文件找不到：' + v.missing.slice(0, 2).map((x) => x.name).join('、'));
     };
-    if (!window.__PG_WEB__) scanRow.appendChild(scanBtn);
+    if (window.__PG_WEB__) {
+      const upBtn = document.createElement('button');
+      upBtn.className = 'btn primary small';
+      upBtn.id = 'pg-res-upload';
+      upBtn.textContent = '上传文件…';
+      upBtn.onclick = () => {
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.multiple = true;
+        inp.onchange = async () => {
+          const files = Array.prototype.slice.call(inp.files || []);
+          if (!files.length) return;
+          let ok = 0, fail = 0;
+          for (const f of files) {
+            if (f.size > 30 * 1024 * 1024) { fail++; continue; }
+            const up = await window.api.upload(f.name, f);
+            if (up && !up.error) ok++; else fail++;
+          }
+          toast('上传完成：成功 ' + ok + (fail ? '，失败 ' + fail : ''));
+          renderResources();
+        };
+        inp.click();
+      };
+      scanRow.appendChild(upBtn);
+    } else {
+      scanRow.appendChild(scanBtn);
+    }
     scanRow.appendChild(verifyBtn);
     body.appendChild(scanRow);
 
@@ -2215,7 +2241,7 @@ async function renderResources() {
     const selNode = S.nodes.find((x) => x.id === selected);
     const orphanTitle = document.createElement('div');
     orphanTitle.className = 'pg-tip';
-    orphanTitle.textContent = '未被引用（孤儿）' + (selNode ? ' · 当前选中：' + selNode.title : ' · 先选一个条目，或在下拉里挑');
+    orphanTitle.textContent = selNode ? ('当前选中：' + selNode.title) : '先选一个条目，或在下拉里挑';
     body.appendChild(h4('未被引用（孤儿）'));
     body.appendChild(orphanTitle);
 
