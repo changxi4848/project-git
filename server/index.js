@@ -356,6 +356,10 @@ const SHIM = `
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
   }
 
+  if (location.search.indexOf('audit=1') >= 0) {
+    setTimeout(function () { try { var b = document.getElementById('rail-audit'); if (b) b.click(); } catch (e) {} }, 2400);
+  }
+
   if (location.search.indexOf('tabmore=1') >= 0) {
     setTimeout(function () {
       try {

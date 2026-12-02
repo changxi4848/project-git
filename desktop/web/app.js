@@ -2541,7 +2541,7 @@ function webEditor(n) {
       const txt = document.createElement('span');
       txt.textContent = String(it.at || '').replace('T', ' ').slice(5, 16) + ' · ' + (it.user_name || '-') + ' · ' + it.action;
       row.appendChild(txt);
-      if (window.PGPerm && PGPerm.can('node.edit') && it.before_json && it.action !== 'node.create') {
+      if ((typeof PGPerm !== 'undefined' ? PGPerm.can('node.edit') : window.__PG_CAN_WRITE__()) && it.before_json && it.action !== 'node.create') {
         const back = document.createElement('button');
         back.className = 'btn ghost small pg-hist-back';
         back.textContent = '回到这一步';
@@ -3135,10 +3135,41 @@ async function renderAudit() {
       const row = document.createElement('div');
       row.className = 'audit-row';
       const when = String(it.at || '').replace('T', ' ').slice(0, 16);
-      row.innerHTML = '<span class="audit-when">' + when + '</span>'
-        + '<span class="audit-who">' + esc2(it.user_name || '-') + '</span>'
-        + '<span class="audit-act">' + esc2(it.action) + '</span>'
-        + '<span class="audit-id">' + esc2(it.node_id || it.project_id || '') + '</span>';
+      const nm = (S.nodes || []).find((k) => k.id === it.node_id);
+      const target = nm ? nm.title : (it.node_id || it.project_id || '');
+      row.innerHTML = '<div class="audit-line1"><span class="audit-when">' + when + '</span>'
+        + '<span class="audit-act">' + esc2(ACT_CN[it.action] || it.action) + '</span>'
+        + '<span class="audit-who">' + esc2(it.user_name || '-') + '</span></div>'
+        + '<div class="audit-line2"><span class="audit-id" title="' + esc2(target) + '">' + esc2(target) + '</span></div>';
+      const line2 = row.querySelector('.audit-line2');
+
+      if (it.action !== 'node.create' && (it.before_json || it.after_json)) {
+        const b = document.createElement('button');
+        b.className = 'btn ghost small';
+        b.textContent = '看改动';
+        b.onclick = function (e) {
+          e.stopPropagation();
+          const next = row.nextElementSibling;
+          if (next && next.classList.contains('recent-diff')) { next.classList.toggle('hidden'); return; }
+          const rows = diffAudit(it);
+          const d = document.createElement('div');
+          d.className = 'recent-diff';
+          d.innerHTML = rows.length
+            ? '<table class="pg-diff"><thead><tr><th>字段</th><th>改前</th><th>改后</th></tr></thead><tbody>'
+              + rows.map((x) => '<tr><td class="f">' + esc2(x.label) + '</td><td class="now">' + esc2(x.before) + '</td><td class="to">' + esc2(x.after) + '</td></tr>').join('')
+              + '</tbody></table>'
+            : '<div class="pg-tip">这次改动没有可比对的字段差异</div>';
+          row.after(d);
+        };
+        line2.appendChild(b);
+      }
+      if (it.node_id && (typeof PGPerm !== 'undefined' ? PGPerm.can('node.edit') : window.__PG_CAN_WRITE__()) && it.before_json && it.action !== 'node.create') {
+        const rb = document.createElement('button');
+        rb.className = 'btn ghost small';
+        rb.textContent = '回滚';
+        rb.onclick = function (e) { e.stopPropagation(); showRollbackDialog(it); };
+        line2.appendChild(rb);
+      }
       list.appendChild(row);
     });
     if (!list.children.length) list.appendChild(div('summary', '这个筛选下没有记录。'));
@@ -4396,3 +4427,6 @@ function restoreChat(pid) {
 
 window.__PG_RESTORE_CHAT__ = function (pid) { restoreChat(pid || curProject); return true; };
 window.__PG_CUR_PROJECT__ = function () { return curProject; };
+
+/* 让早期写的 window.PGPerm 判断也能拿到真实能力表 */
+try { window.PGPerm = PGPerm; } catch (e) {}

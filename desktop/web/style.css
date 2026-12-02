@@ -960,3 +960,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 
 /* 修改历史：展开后限高，避免把面板撑太长 */
 .pg-hist-body{max-height:220px; overflow:auto}
+
+.audit-row{display:block; padding:7px 8px; border-bottom:1px dashed #F0F4F8}
+.audit-line1{display:flex; gap:10px; align-items:center; font-size:10.5px; color:#98A5B1}
+.audit-line1 .audit-act{color:#5B6673; font-weight:600; font-size:11px}
+.audit-line2{display:flex; gap:6px; align-items:center; margin-top:3px; min-width:0}
+.audit-line2 .audit-id{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-size:12px; color:#273448}
+.audit-line2 .btn{flex:0 0 auto}
