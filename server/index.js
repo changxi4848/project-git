@@ -1311,7 +1311,7 @@ async function handleApi(req, res, url, user) {
 
   if (p === '/api/admin/backups') {
     if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能看备份' });
-    return sendJson(res, 200, { dir: BACKUP.backupDir(DB.DATA_DIR), items: BACKUP.listBackups(DB.DATA_DIR) });
+    return sendJson(res, 200, { dir: BACKUP.backupDir(DB.DATA_DIR), items: BACKUP.listBackups(DB.DATA_DIR), fileSets: BACKUP.listFileBackups(DB.DATA_DIR) });
   }
 
   if (p === '/api/admin/backup' && req.method === 'POST') {
@@ -1319,8 +1319,9 @@ async function handleApi(req, res, url, user) {
     try {
       const name = 'manual-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.db';
       const r = BACKUP.createBackup(db, DB.DATA_DIR, name);
-      DB.writeAudit(db, { user, action: 'admin.backup', after: r });
-      return sendJson(res, 200, { ok: true, ...r, items: BACKUP.listBackups(DB.DATA_DIR) });
+      const files = BACKUP.backupFiles(DB.DATA_DIR, name.replace(/^manual-/, '').replace(/\.db$/, ''));
+      DB.writeAudit(db, { user, action: 'admin.backup', after: Object.assign({}, r, files) });
+      return sendJson(res, 200, { ok: true, ...r, files, items: BACKUP.listBackups(DB.DATA_DIR) });
     } catch (e) {
       return sendJson(res, 500, { error: '备份失败：' + e.message });
     }

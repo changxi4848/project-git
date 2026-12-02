@@ -311,6 +311,8 @@ test('备份：管理员可立即备份并列出，只读 403', async () => {
   assert.ok(r.json.file.startsWith('manual-'));
   assert.ok(r.json.sizeKb > 0);
   assert.ok(r.json.items.some((x) => x.file === r.json.file), '列表里应出现刚做的备份');
+  assert.ok(r.json.files && typeof r.json.files.copied === 'number', '备份应带文件快照信息');
+  assert.ok(Array.isArray(r.json.items));
 
   const v = await login('v@test', 'viewer-pass');
   assert.equal((await api('/api/admin/backups', { cookie: v.cookie })).status, 403);

@@ -7,6 +7,7 @@
      1) 服务在运行（pid 文件对应进程还活着）时拒绝执行，除非 --force
      2) 覆盖前把当前库另存为 app.db.before-restore-<时间>
      3) 一并清理 -wal / -shm，避免旧日志和新库混用
+     4) 加 --with-files 时，连 files-<标签> 文件快照一起还原（原目录先改名保留）
 */
 const fs = require('fs');
 const path = require('path');
@@ -84,6 +85,21 @@ fs.copyFileSync(src, dbFile);
   const p = path.join(dataDir, f);
   if (fs.existsSync(p)) { fs.unlinkSync(p); console.log('已删除 ' + f); }
 });
+
+// 4) 可选：还原上传文件
+if (get('with-files', false) === true) {
+  const label = 'files-' + String(file).replace(/^app-/, '').replace(/^manual-/, '').replace(/\.db$/, '');
+  const srcFiles = path.join(backupDir, label);
+  if (!fs.existsSync(srcFiles)) {
+    console.error('找不到文件快照：' + label + '（只恢复了数据库）');
+  } else {
+    const liveDir = path.join(dataDir, 'files');
+    const aside = path.join(dataDir, 'files.before-restore-' + stamp);
+    if (fs.existsSync(liveDir)) { fs.renameSync(liveDir, aside); console.log('原文件目录已改名保留：' + path.basename(aside)); }
+    fs.cpSync(srcFiles, liveDir, { recursive: true });
+    console.log('已还原上传文件：' + label);
+  }
+}
 
 console.log('已从备份恢复：' + file);
 console.log('数据库：' + dbFile + '（' + Math.round(fs.statSync(dbFile).size / 1024) + ' KB）');

@@ -18,6 +18,32 @@ function listBackups(dataDir) {
     .sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)));
 }
 
+/* 把上传的文件目录整体复制成一份快照（files-app-YYYYMMDD） */
+function backupFiles(dataDir, label) {
+  const src = path.join(dataDir, 'files');
+  if (!fs.existsSync(src)) return { copied: 0, sizeKb: 0, skipped: true };
+  const dir = backupDir(dataDir);
+  fs.mkdirSync(dir, { recursive: true });
+  const dest = path.join(dir, 'files-' + label);
+  if (fs.existsSync(dest)) fs.rmSync(dest, { recursive: true, force: true });
+  fs.cpSync(src, dest, { recursive: true });
+  let count = 0, size = 0;
+  (function walk(p) {
+    fs.readdirSync(p, { withFileTypes: true }).forEach((e) => {
+      const full = path.join(p, e.name);
+      if (e.isDirectory()) walk(full);
+      else { count++; try { size += fs.statSync(full).size; } catch (err) {} }
+    });
+  })(dest);
+  return { copied: count, sizeKb: Math.round(size / 1024) };
+}
+
+function listFileBackups(dataDir) {
+  const dir = backupDir(dataDir);
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((f) => f.startsWith('files-')).sort().reverse();
+}
+
 function today() {
   const d = new Date();
   return String(d.getFullYear()) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
@@ -42,8 +68,12 @@ function dailyBackup(db, dataDir, keep) {
   if (!exists) {
     try { created = createBackup(db, dataDir, file); } catch (e) { created = null; }
   }
+  let files = null;
+  if (!exists) {
+    try { files = backupFiles(dataDir, file.replace(/^app-/, '').replace(/\.db$/, '')); } catch (e) { files = { error: String(e.message || e) }; }
+  }
   const pruned = prune(dataDir, keep || 7);
-  return { created, pruned, skipped: exists };
+  return { created, files, pruned, skipped: exists };
 }
 
 /* 只保留最近的 N 份"每日"备份（manual-* 不参与清理） */
@@ -55,8 +85,12 @@ function prune(dataDir, keep) {
     .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs }))
     .sort((a, b) => b.t - a.t);
   const drop = dailies.slice(keep);
-  drop.forEach((x) => { try { fs.unlinkSync(path.join(dir, x.f)); } catch (e) {} });
+  drop.forEach((x) => {
+    try { fs.unlinkSync(path.join(dir, x.f)); } catch (e) {}
+    const label = 'files-' + x.f.replace(/^app-/, '').replace(/\.db$/, '');
+    try { if (fs.existsSync(path.join(dir, label))) fs.rmSync(path.join(dir, label), { recursive: true, force: true }); } catch (e) {}
+  });
   return drop.map((x) => x.f);
 }
 
-module.exports = { backupDir, listBackups, createBackup, dailyBackup, prune };
+module.exports = { backupDir, listBackups, listFileBackups, backupFiles, createBackup, dailyBackup, prune };
