@@ -3060,8 +3060,13 @@ async function renderAudit() {
 window.addEventListener('DOMContentLoaded', () => {
   if (!window.__PG_WEB__) return;
   const rb2 = document.getElementById('rail-bundle');
-  if (rb2) rb2.onclick = () => {
+  if (rb2) rb2.onclick = async () => {
     if (!curProject) return toast('先选一个项目');
+    const chk = await fetch('/api/export-check?project=' + encodeURIComponent(curProject), { credentials: 'same-origin' }).then((x) => x.json()).catch(() => null);
+    if (chk && chk.missing > 0) {
+      const names = (chk.items || []).slice(0, 5).map((x) => x.name).join('、');
+      if (!confirm('有 ' + chk.missing + ' 个原文文件在服务器上找不到：\n' + names + (chk.missing > 5 ? ' 等' : '') + '\n\n包会缺这些文件（清单里会标注），仍要导出吗？')) return;
+    }
     toast('正在打包…');
     window.open('/api/export/' + encodeURIComponent(curProject) + '?bundle=1', '_blank');
   };

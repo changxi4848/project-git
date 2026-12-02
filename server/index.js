@@ -1097,6 +1097,13 @@ async function handleApi(req, res, url, user) {
   }
 
   /* 导出 */
+  if (p === '/api/export-check') {
+    const pid = String(url.searchParams.get('project') || '');
+    const resources = DB.listResources(db, pid || null);
+    const missing = resources.filter((r) => !r.absPath || !fs.existsSync(r.absPath)).map((r) => ({ id: r.id, name: r.name }));
+    return sendJson(res, 200, { ok: true, total: resources.length, missing: missing.length, items: missing.slice(0, 50) });
+  }
+
   if (p.startsWith('/api/export/') && url.searchParams.get('bundle') === '1') {
     const pid = decodeURIComponent(p.slice('/api/export/'.length));
     const st = DB.loadState(db);
@@ -1115,18 +1122,27 @@ async function handleApi(req, res, url, user) {
     const refs = DB.listRefs(db, pid);
     const usedIds = new Set(refs.map((r) => r.resourceId));
     let included = 0;
+    const missing = [];
     resources.forEach((r) => {
       const used = usedIds.has(r.id);
       lines.push('- ' + r.name + '（' + Math.max(1, Math.round((r.size || 0) / 1024)) + ' KB）' + (used ? ' · 已引用' : ' · 未引用'));
       if (r.absPath && fs.existsSync(r.absPath)) {
         entries.push({ name: 'files/' + safe(r.name), data: fs.readFileSync(r.absPath) });
         included++;
+      } else {
+        missing.push(r.name);
       }
     });
+    if (missing.length) {
+      lines.push('');
+      lines.push('## ⚠ 缺失文件（' + missing.length + '）');
+      missing.forEach((n) => lines.push('- ' + n + '（服务器上找不到，未打进包）'));
+    }
     entries.push({ name: 'manifest.md', data: Buffer.from(lines.join(String.fromCharCode(10)) + String.fromCharCode(10), 'utf8') });
 
     const zip = ZIP.buildZip(entries);
     res.setHeader('Content-Disposition', 'attachment; filename="' + encodeURIComponent(safe(project.name)) + '.zip"');
+    res.setHeader('X-Missing-Count', String(missing.length));
     return send(res, 200, zip, 'application/zip');
   }
 

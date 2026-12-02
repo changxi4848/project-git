@@ -426,6 +426,17 @@ test('资源对账：管理员可看，只读 403；导入不存在的 id 会被
   assert.equal(r2.status, 403);
 });
 
+test('打包前预检：缺失文件能报告出来', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const st = await api('/api/state', { cookie: a.cookie });
+  const pid = st.json.projects[0].id;
+  const r = await api('/api/export-check?project=' + pid, { cookie: a.cookie });
+  assert.equal(r.status, 200);
+  assert.equal(typeof r.json.total, 'number');
+  assert.equal(typeof r.json.missing, 'number');
+  assert.ok(Array.isArray(r.json.items));
+});
+
 test('打包导出返回标准 zip，含说明文档与原文文件', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   const st = await api('/api/state', { cookie: a.cookie });
