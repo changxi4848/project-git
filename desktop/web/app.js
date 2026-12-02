@@ -2179,7 +2179,7 @@ async function renderResources() {
     };
     const verifyBtn = document.createElement('button');
     verifyBtn.className = 'btn ghost small';
-    verifyBtn.textContent = '检查文件是否还在';
+    verifyBtn.textContent = '检查文件';
     verifyBtn.onclick = async () => {
       const v = await window.api.resourceVerify({ project: curProject });
       if (!v.missing.length) return toast('全部 ' + v.total + ' 个文件都在');
@@ -2252,7 +2252,7 @@ async function renderResources() {
 
     const batchBar = document.createElement('div');
     batchBar.className = 'pg-row batch-bar';
-    batchBar.innerHTML = '<span class="pg-tip" id="pg-batch-count">已选 0 个</span>'
+    batchBar.innerHTML = '<span class="pg-tip" id="pg-batch-count">已选 0</span>'
       + '<select id="pg-batch-node" class="pg-mini"></select>'
       + '<button class="btn primary small" id="pg-batch-attach">批量挂载</button>';
     body.appendChild(batchBar);
@@ -2267,7 +2267,7 @@ async function renderResources() {
     const picked = new Set();
     const updateCount = () => {
       const el = document.getElementById('pg-batch-count');
-      if (el) el.textContent = '已选 ' + picked.size + ' 个';
+      if (el) el.textContent = '已选 ' + picked.size;
     };
     batchBar.querySelector('#pg-batch-attach').onclick = async () => {
       if (!picked.size) return toast('先勾选要挂载的文件');

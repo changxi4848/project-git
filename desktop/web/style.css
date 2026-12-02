@@ -1117,3 +1117,14 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 .or-actions{display:flex; gap:5px; margin-top:4px; min-width:0}
 .or-actions .pg-mini{flex:1 1 auto; width:auto; min-width:0; max-width:100%}
 .or-actions .btn{flex:0 0 auto}
+
+
+/* batch-one-line */
+.batch-bar{display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:6px; align-items:center; margin:6px 0 6px}
+.batch-bar .pg-tip{margin:0; white-space:nowrap}
+.batch-bar .pg-mini{min-width:0; width:100%}
+.batch-bar .btn{white-space:nowrap}
+@media (max-width: 1100px){
+  .batch-bar .pg-tip{font-size:10.5px}
+  .batch-bar .btn{padding:0 7px; font-size:10.5px; height:22px}
+}
