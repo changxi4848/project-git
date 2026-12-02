@@ -200,6 +200,37 @@ node tools/test-visible.js              # 视口裁剪判定
 node tools/perf-big.js 3000             # 大项目布局压测（跑完自动清理）
 ```
 
+
+## 文件系统（服务端统一管理）
+
+两层结构：**物理层一份内容只存一次**，**逻辑层每个项目一棵目录树**。
+
+```
+data/blobs/ab/cd/<sha256>      ← 内容寻址，同内容全局只存一份
+files(project, path, sha256)   ← 每个项目自己的路径；两个项目可指向同一 blob
+folders(project, path)         ← 空目录
+file_versions(file_id, v, sha) ← 版本链
+file_events(...)               ← 只增不改的变更日志
+```
+
+| 能力 | 接口 | 说明 |
+|---|---|---|
+| 目录树 | `GET /api/files/tree?project=` | 嵌套结构与大小汇总 |
+| 目录列表 | `GET /api/files/list?project=&dir=` | 给 UI 用，含引用数与可删标记 |
+| 上传 | `POST /api/files/upload?project=&path=` | **流式**接收，边收边算 sha256；同内容秒传 |
+| 下载 | `GET /api/files/:id/raw` | 支持 `Range`（206）、`?download=1` 触发附件下载 |
+| 改名/移动 | `PATCH /api/files/:id` | 只改路径，不动磁盘 |
+| 删除 | `DELETE /api/files/:id` | 软删进回收站；`?purge=1` 仅管理员彻底删 |
+| 恢复 | `POST /api/files/:id/restore` | 原位置被占时提示先改名 |
+| 回收站 | `GET /api/trash?project=` | 普通用户只看自己删的；管理员看全部 |
+| 新建/移动目录 | `POST /api/folders` / `PATCH /api/folders` | 移动目录会级联改子孙路径 |
+| 跨项目引用 | `POST /api/files/reuse` | 同 sha 共享，记录来源项目 |
+| 保留期 | `GET/PATCH /api/config/files` | 默认 30 天，管理员可改 |
+| 文件历史 | `GET /api/files/:id` | 返回 versions + events |
+
+归属与权限：`file.delete.own`（本人）与 `file.delete.any`（管理员）分离；上传人记在 `files.owner_id`，
+历史数据统一标「历史数据（导入）」归 0 号。旧 `data/files/` 不删除，只复制进 blobs，可回滚。
+
 ## 已知边界
 
 

@@ -1844,8 +1844,12 @@ function switchRight(which) {
   }
   const panel = document.getElementById('panel');
   const ask = document.getElementById('ask');
+  const filesEl = document.getElementById('files');
   if (panel) panel.classList.toggle('hidden', which !== 'detail');
+  if (filesEl) filesEl.classList.toggle('hidden', which !== 'files');
   if (which === 'detail' && !selected) showDetailEmpty();
+  document.body.classList.toggle('files-open', which === 'files');
+  if (which === 'files') { renderFiles(); try { setTimeout(function(){ resize(); draw(); }, 80); } catch (e) {} }
   if (ask) ask.style.display = which === 'chat' ? 'flex' : 'none';
   document.querySelectorAll('.rtabs .rt').forEach((el) => {
     el.classList.toggle('on', el.dataset.rt === which);
@@ -3711,13 +3715,14 @@ function showProjectMenu(x, y, p) {
   const perm = (action, fallback) => (typeof PGPerm !== 'undefined' ? PGPerm.can(action) : (fallback ? fallback() : false));
   const canWrite = perm('project.create', window.__PG_CAN_WRITE__);
   const canDel = perm('project.delete', window.__PG_IS_ADMIN__);
-  m.innerHTML = '<div data-a="open">打开</div>'
+  m.innerHTML = '<div data-a="files">打开文件夹</div>' + '<div data-a="open">打开</div>'
     + (canWrite ? '<div data-a="rename">重命名</div>' : '')
     + (canDel ? '<div data-a="delete" class="danger">删除项目</div>' : '');
   document.body.appendChild(m);
   m.onclick = async function (e) {
     const a = e.target.dataset.a;
     m.remove();
+    if (a === 'files') { setProject(p.id); setTimeout(function () { switchRight('files'); }, 120); }
     if (a === 'open') setProject(p.id);
     if (a === 'rename') {
       const name = (prompt('新的项目名：', p.name) || '').trim();
@@ -4932,3 +4937,280 @@ window.__PG_LOD_DEMO__ = function (k) {
   const t = setInterval(function () { apply(); if (++n >= 6) clearInterval(t); }, 300);
   return applied;
 };
+
+/* ================= 项目文件（服务端统一管理） ================= */
+const filesState = { dir: '', trash: false };
+
+function fsize(n) {
+  const b = Number(n || 0);
+  if (b < 1024) return b + ' B';
+  if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
+  if (b < 1024 * 1024 * 1024) return (b / 1048576).toFixed(1) + ' MB';
+  return (b / 1073741824).toFixed(2) + ' GB';
+}
+
+function fdate(t) {
+  if (!t) return '';
+  const d = new Date(t);
+  return (d.getMonth() + 1) + '-' + String(d.getDate()).padStart(2, '0') + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+function fjoin(dir, name) { return dir ? dir + '/' + name : name; }
+
+async function renderFiles() {
+  const title = document.getElementById('files-title');
+  const meta = document.getElementById('files-meta');
+  const body = document.getElementById('files-body');
+  if (!body) return;
+  if (!curProject) { body.innerHTML = ''; body.appendChild(emptyState('先选一个项目', '')); return; }
+
+  const proj = (S.projects || []).find((p) => p.id === curProject);
+  if (title) title.textContent = (proj ? proj.name : '项目') + ' · 文件';
+  body.innerHTML = '';
+  body.appendChild(div('pg-tip', '加载中…'));
+
+  if (filesState.trash) return renderTrash(body, meta);
+
+  const q = '/api/files/list?project=' + encodeURIComponent(curProject) + '&dir=' + encodeURIComponent(filesState.dir);
+  const d = await fetch(q, { credentials: 'same-origin' }).then((r) => r.json()).catch(() => ({}));
+  body.innerHTML = '';
+  if (d.error) { body.appendChild(div('pg-tip err', d.error)); return; }
+  if (meta) meta.textContent = '共 ' + (d.files || []).length + ' 个文件 · 磁盘剩余 ' + fsize(d.disk);
+
+  // 面包屑
+  const crumb = document.createElement('div');
+  crumb.className = 'fb-crumb';
+  const rootBtn = document.createElement('b');
+  rootBtn.textContent = '全部文件';
+  rootBtn.onclick = () => { filesState.dir = ''; renderFiles(); };
+  crumb.appendChild(rootBtn);
+  const segs = filesState.dir ? filesState.dir.split('/') : [];
+  segs.forEach((s, i) => {
+    const sep = document.createElement('span'); sep.textContent = '›'; crumb.appendChild(sep);
+    const b = document.createElement('b');
+    b.textContent = s;
+    b.onclick = () => { filesState.dir = segs.slice(0, i + 1).join('/'); renderFiles(); };
+    crumb.appendChild(b);
+  });
+  body.appendChild(crumb);
+
+  // 工具条
+  const bar = document.createElement('div');
+  bar.className = 'fb-bar';
+  const up = document.createElement('button');
+  up.className = 'btn primary small';
+  up.textContent = '上传文件…';
+  up.onclick = fileUploadHere;
+  const nf = document.createElement('button');
+  nf.className = 'btn ghost small';
+  nf.textContent = '新建文件夹';
+  nf.onclick = async () => {
+    const name = prompt('文件夹名（可以带 / 建多级）：', '');
+    if (!name) return;
+    const r = await fetch('/api/folders', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({ project: curProject, path: fjoin(filesState.dir, name) }),
+    }).then((x) => x.json());
+    if (r.error) return toast(r.error);
+    toast('已新建文件夹');
+    renderFiles();
+  };
+  const tr = document.createElement('button');
+  tr.className = 'btn ghost small';
+  tr.textContent = '回收站';
+  tr.onclick = () => { filesState.trash = true; renderFiles(); };
+  bar.appendChild(up); bar.appendChild(nf); bar.appendChild(tr);
+  body.appendChild(bar);
+
+  // 目录
+  (d.dirs || []).forEach((dir) => {
+    const row = document.createElement('div');
+    row.className = 'fb-row';
+    row.innerHTML = '<span class="fb-ico">📁</span><span class="fb-name">' + esc2(dir.name) + '</span>';
+    const acts = document.createElement('span');
+    acts.className = 'fb-acts';
+    const mv = document.createElement('button');
+    mv.className = 'btn ghost small';
+    mv.textContent = '改名';
+    mv.onclick = async (e) => {
+      e.stopPropagation();
+      const to = prompt('新的目录路径：', dir.path);
+      if (!to || to === dir.path) return;
+      const r = await fetch('/api/folders', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ project: curProject, from: dir.path, to }),
+      }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+      toast('已移动 ' + r.affected + ' 项');
+      renderFiles();
+    };
+    acts.appendChild(mv);
+    row.appendChild(acts);
+    row.onclick = () => { filesState.dir = dir.path; renderFiles(); };
+    body.appendChild(row);
+  });
+
+  // 文件
+  (d.files || []).forEach((f) => {
+    const row = document.createElement('div');
+    row.className = 'fb-row fb-file';
+    row.innerHTML = '<span class="fb-ico">📄</span>'
+      + '<span class="fb-name" title="' + esc2(f.path) + '">' + esc2(f.name) + '</span>'
+      + '<span class="fb-meta" title="' + esc2(f.ownerName || '-') + ' · ' + fdate(f.updatedAt || f.createdAt) + '">'
+      + fsize(f.size) + ' · ' + esc2((f.ownerName || '-').replace('（导入）', '')) + (f.refs ? ' · ' + f.refs + ' 处引用' : '') + '</span>';
+    const acts = document.createElement('span');
+    acts.className = 'fb-acts';
+
+    const dl = document.createElement('a');
+    dl.className = 'btn ghost small';
+    dl.textContent = '下载';
+    dl.href = '/api/files/' + encodeURIComponent(f.id) + '/raw?download=1';
+    dl.setAttribute('download', f.name);
+    dl.onclick = (e) => e.stopPropagation();
+    acts.appendChild(dl);
+
+    const rn = document.createElement('button');
+    rn.className = 'btn ghost small';
+    rn.textContent = '改名';
+    rn.onclick = async (e) => {
+      e.stopPropagation();
+      const to = prompt('新路径（可带目录）：', f.path);
+      if (!to || to === f.path) return;
+      const r = await fetch('/api/files/' + encodeURIComponent(f.id), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ path: to }),
+      }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+      toast('已改名');
+      renderFiles();
+    };
+    acts.appendChild(rn);
+
+    const hist = document.createElement('button');
+    hist.className = 'btn ghost small';
+    hist.textContent = '历史';
+    hist.onclick = async (e) => {
+      e.stopPropagation();
+      const d2 = await fetch('/api/files/' + encodeURIComponent(f.id), { credentials: 'same-origin' }).then((x) => x.json());
+      if (d2.error) return toast(d2.error);
+      const lines = (d2.events || []).map((ev) =>
+        '<div class="fb-ev"><b>' + esc2(ev.action) + '</b> · ' + esc2(ev.actor || '-') + ' · ' + esc2(String(ev.at).replace('T', ' ').slice(0, 16))
+        + (ev.pathAfter && ev.pathAfter !== ev.pathBefore ? ' · ' + esc2(ev.pathAfter) : '') + '</div>').join('');
+      showFilesDialog('文件历史 · ' + f.name,
+        '<div class="fb-evs">' + (lines || '<div class="pg-tip">没有记录</div>') + '</div>'
+        + '<div class="pg-tip" style="margin-top:8px">版本：' + (d2.versions || []).length + ' 个</div>');
+    };
+    acts.appendChild(hist);
+
+    const del = document.createElement('button');
+    del.className = 'btn ghost small';
+    del.textContent = '删除';
+    del.onclick = async (e) => {
+      e.stopPropagation();
+      const warn = f.refs ? ('\n\n注意：它被 ' + f.refs + ' 条记录引用，删除后这些引用会变成「出处失效」。') : '';
+      if (!confirm('删除「' + f.name + '」？' + warn + '\n\n删除后可在回收站恢复。')) return;
+      const r = await fetch('/api/files/' + encodeURIComponent(f.id), { method: 'DELETE', credentials: 'same-origin' }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+      toast('已移到回收站');
+      renderFiles();
+    };
+    acts.appendChild(del);
+
+    row.appendChild(acts);
+    body.appendChild(row);
+  });
+
+  if (!(d.dirs || []).length && !(d.files || []).length) {
+    body.appendChild(emptyState('这个文件夹是空的', '上传文件或新建文件夹'));
+  }
+}
+
+function fileUploadHere() {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.multiple = true;
+  inp.onchange = async () => {
+    const files = Array.prototype.slice.call(inp.files || []);
+    if (!files.length) return;
+    let ok = 0, fail = 0, i = 0;
+    for (const f of files) {
+      i++;
+      toast('上传中 ' + i + '/' + files.length + '：' + f.name);
+      try {
+        const r = await fetch('/api/files/upload?project=' + encodeURIComponent(curProject)
+          + '&path=' + encodeURIComponent(fjoin(filesState.dir, f.name)), {
+          method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(f.name) },
+          credentials: 'same-origin', body: f,
+        }).then((x) => x.json());
+        if (r.error) fail++; else ok++;
+      } catch (e) { fail++; }
+    }
+    toast('上传完成：成功 ' + ok + (fail ? '，失败 ' + fail : ''));
+    renderFiles();
+  };
+  inp.click();
+}
+
+async function renderTrash(body, meta) {
+  const d = await fetch('/api/trash?project=' + encodeURIComponent(curProject), { credentials: 'same-origin' }).then((x) => x.json()).catch(() => ({}));
+  body.innerHTML = '';
+  if (meta) meta.textContent = '回收站 · 保留 ' + (d.retention || 30) + ' 天';
+  const bar = document.createElement('div');
+  bar.className = 'fb-bar';
+  const back = document.createElement('button');
+  back.className = 'btn ghost small';
+  back.textContent = '← 回到文件';
+  back.onclick = () => { filesState.trash = false; renderFiles(); };
+  bar.appendChild(back);
+  body.appendChild(bar);
+  const items = d.items || [];
+  if (!items.length) { body.appendChild(emptyState('回收站是空的', '删除的文件会出现在这里，可恢复')); return; }
+  items.forEach((f) => {
+    const row = document.createElement('div');
+    row.className = 'fb-row';
+    row.innerHTML = '<span class="fb-ico">🗑</span><span class="fb-name">' + esc2(f.path) + '</span>'
+      + '<span class="fb-meta">' + fsize(f.size) + ' · ' + (f.daysLeft == null ? '永久保留' : '剩 ' + f.daysLeft + ' 天') + '</span>';
+    const acts = document.createElement('span');
+    acts.className = 'fb-acts';
+    const rs = document.createElement('button');
+    rs.className = 'btn primary small';
+    rs.textContent = '恢复';
+    rs.onclick = async () => {
+      const r = await fetch('/api/files/' + encodeURIComponent(f.id) + '/restore', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+      toast('已恢复');
+      renderFiles();
+    };
+    const pg = document.createElement('button');
+    pg.className = 'btn ghost small';
+    pg.textContent = '彻底删除';
+    pg.onclick = async () => {
+      if (!confirm('彻底删除「' + f.name + '」？不可恢复。')) return;
+      const r = await fetch('/api/files/' + encodeURIComponent(f.id) + '?purge=1', { method: 'DELETE', credentials: 'same-origin' }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+      toast('已彻底删除');
+      renderFiles();
+    };
+    acts.appendChild(rs); acts.appendChild(pg);
+    row.appendChild(acts);
+    body.appendChild(row);
+  });
+}
+
+function showFilesDialog(title, html) {
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg';
+  box.innerHTML = '<h3>' + esc2(title) + '</h3><div class="pg-dlg-body">' + html + '</div>'
+    + '<div class="pg-dlg-actions"><button class="btn ghost small" data-a="close">关闭</button></div>';
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  box.querySelector('[data-a="close"]').onclick = () => mask.remove();
+  mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
+}
+
+window.addEventListener('DOMContentLoaded', function () {
+  const c = document.getElementById('files-close');
+  if (c) c.onclick = function () { switchRight('chat'); };
+});

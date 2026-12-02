@@ -678,3 +678,136 @@ test('上传文件后可下载，内容一致', async () => {
   const got = Buffer.from(await dl.arrayBuffer());
   assert.equal(got.toString('utf8'), buf.toString('utf8'));
 });
+
+
+/* ---------------- 服务端文件系统 ---------------- */
+async function loginNew(role, tag) {
+  const a = await login('admin@test', 'test-admin-pass');
+  const email = tag + '-' + Date.now() + '@test';
+  await api('/api/register', { method: 'POST', body: { email, name: tag, password: 'pass123456' } });
+  const pend = await api('/api/users/pending', { cookie: a.cookie });
+  const id = pend.json.users.find((u) => u.email === email).id;
+  await api('/api/users/' + id + '/approve', { method: 'POST', cookie: a.cookie, body: { role } });
+  return login(email, 'pass123456');
+}
+
+async function upload(cookie, project, p, content) {
+  const r = await fetch(BASE + '/api/files/upload?project=' + encodeURIComponent(project) + '&path=' + encodeURIComponent(p), {
+    method: 'POST', headers: { 'Cookie': cookie, 'Content-Type': 'application/octet-stream' }, body: Buffer.from(content),
+  });
+  return { status: r.status, json: await r.json() };
+}
+
+test('文件：上传、去重、按路径建版本', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const st = await api('/api/state', { cookie: a.cookie });
+  const pid = st.json.projects[0].id;
+
+  const up = await upload(a.cookie, pid, 'docs/测试.md', '# hello');
+  assert.equal(up.status, 200);
+  assert.equal(up.json.file.path, 'docs/测试.md');
+  assert.equal(up.json.version, 1);
+
+  const again = await upload(a.cookie, pid, 'docs/测试.md', '# hello');
+  assert.equal(again.json.unchanged, true, '同内容同路径应视为无变化');
+  assert.equal(again.json.version, 1);
+
+  const v2 = await upload(a.cookie, pid, 'docs/测试.md', '# hello v2');
+  assert.equal(v2.json.version, 2, '内容变了应升版本');
+
+  const meta = await api('/api/files/' + v2.json.file.id, { cookie: a.cookie });
+  assert.equal(meta.json.versions.length, 2);
+  assert.ok(meta.json.events.length >= 2);
+});
+
+test('文件：下载支持 Range；树里能看到目录', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const st = await api('/api/state', { cookie: a.cookie });
+  const pid = st.json.projects[0].id;
+  const up = await upload(a.cookie, pid, 'dir-a/片段.txt', 'ABCDEFGHIJ');
+
+  const full = await fetch(BASE + '/api/files/' + up.json.file.id + '/raw', { headers: { Cookie: a.cookie } });
+  assert.equal(full.status, 200);
+  assert.equal(await full.text(), 'ABCDEFGHIJ');
+
+  const part = await fetch(BASE + '/api/files/' + up.json.file.id + '/raw', { headers: { Cookie: a.cookie, Range: 'bytes=0-3' } });
+  assert.equal(part.status, 206);
+  assert.equal(await part.text(), 'ABCD');
+  assert.match(part.headers.get('content-range') || '', /^bytes 0-3\/10$/);
+
+  const tree = await api('/api/files/tree?project=' + pid, { cookie: a.cookie });
+  const dir = tree.json.children.find((x) => x.type === 'dir' && x.name.indexOf('dir-') === 0);
+  assert.ok(dir && dir.children.length >= 1, '树里应有目录且包含文件');
+});
+
+test('文件：改名、删除进回收站、恢复、空目录', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const st = await api('/api/state', { cookie: a.cookie });
+  const pid = st.json.projects[0].id;
+  const up = await upload(a.cookie, pid, 'mv/a.md', 'mv');
+
+  const mv = await api('/api/files/' + up.json.file.id, { method: 'PATCH', cookie: a.cookie, body: { path: 'mv/b.md' } });
+  assert.equal(mv.status, 200);
+  assert.equal(mv.json.file.path, 'mv/b.md');
+
+  const del = await api('/api/files/' + up.json.file.id, { method: 'DELETE', cookie: a.cookie });
+  assert.equal(del.status, 200);
+  const tr = await api('/api/trash?project=' + pid, { cookie: a.cookie });
+  assert.ok(tr.json.items.some((x) => x.id === up.json.file.id));
+  assert.ok(tr.json.retention >= 0);
+
+  const rs = await api('/api/files/' + up.json.file.id + '/restore', { method: 'POST', cookie: a.cookie });
+  assert.equal(rs.status, 200);
+
+  const fd = await api('/api/folders', { method: 'POST', cookie: a.cookie, body: { project: pid, path: 'empty/one' } });
+  assert.equal(fd.status, 200);
+  const tree = await api('/api/files/tree?project=' + pid, { cookie: a.cookie });
+  assert.ok(tree.json.children.some((x) => x.type === 'dir' && x.name === 'empty'), '空目录也要出现在树里');
+});
+
+test('文件：跨项目引用共享同一份内容', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const st = await api('/api/state', { cookie: a.cookie });
+  const pid = st.json.projects[0].id;
+  const pid2 = st.json.projects[1].id;
+  const up = await upload(a.cookie, pid, 'share/x.md', 'shared-content');
+  const re = await api('/api/files/reuse', { method: 'POST', cookie: a.cookie, body: { fileId: up.json.file.id, project: pid2, path: 'ref/x.md' } });
+  assert.equal(re.status, 200);
+  assert.equal(re.json.file.sha256, up.json.file.sha256, '内容应完全相同');
+  assert.equal(re.json.file.originProject, pid, '应记录来源项目');
+});
+
+test('文件：权限——只读不能传、非管理员不能删别人的', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const st = await api('/api/state', { cookie: a.cookie });
+  const pid = st.json.projects[0].id;
+  const adminFile = await upload(a.cookie, pid, 'perm/admin.md', 'admin-owned');
+
+  const viewer = await loginNew('viewer', 'v-file');
+  const vUp = await upload(viewer.cookie, pid, 'perm/v.md', 'x');
+  assert.equal(vUp.status, 403, '只读不能上传');
+  const vDown = await fetch(BASE + '/api/files/' + adminFile.json.file.id + '/raw', { headers: { Cookie: viewer.cookie } });
+  assert.equal(vDown.status, 200, '只读可以下载');
+
+  const editor = await loginNew('editor', 'e-file');
+  const edDel = await api('/api/files/' + adminFile.json.file.id, { method: 'DELETE', cookie: editor.cookie });
+  assert.equal(edDel.status, 403, '不能删别人上传的');
+
+  const own = await upload(editor.cookie, pid, 'perm/own.md', 'own');
+  assert.equal(own.status, 200);
+  const ownDel = await api('/api/files/' + own.json.file.id, { method: 'DELETE', cookie: editor.cookie });
+  assert.equal(ownDel.status, 200, '可以删自己的');
+
+  const purge = await api('/api/files/' + own.json.file.id + '?purge=1', { method: 'DELETE', cookie: editor.cookie });
+  assert.equal(purge.status, 403, '彻底删除只有管理员能');
+});
+
+test('文件：保留期设置只有管理员能改', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const editor = await loginNew('editor', 'e-cfg');
+  assert.equal((await api('/api/config/files', { method: 'PATCH', cookie: editor.cookie, body: { retentionDays: 7 } })).status, 403);
+  const ok = await api('/api/config/files', { method: 'PATCH', cookie: a.cookie, body: { retentionDays: 15 } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.retentionDays, 15);
+  await api('/api/config/files', { method: 'PATCH', cookie: a.cookie, body: { retentionDays: 30 } });
+});

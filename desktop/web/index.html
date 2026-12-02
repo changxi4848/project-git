@@ -81,10 +81,21 @@
     <div class="rtabs">
       <b class="rt" data-rt="chat">对话</b>
       <b class="rt" data-rt="detail">节点详情</b>
+      <b class="rt" data-rt="files">文件</b>
       <span class="grow"></span>
       <span id="ask-mode" class="ask-mode">本地</span>
       <button id="right-collapse" class="rt-collapse" title="收起右栏">⇥</button>
     </div>
+    <div id="files" class="files-panel hidden">
+      <div class="panel-head">
+        <span class="pt">项目文件</span>
+        <button id="files-close" class="close">✕</button>
+      </div>
+      <h2 id="files-title"></h2>
+      <div id="files-meta" class="meta"></div>
+      <div id="files-body" class="body"></div>
+    </div>
+
     <div id="panel" class="panel hidden">
       <div class="panel-head">
         <span class="pt">条目</span>

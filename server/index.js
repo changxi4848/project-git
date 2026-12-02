@@ -12,6 +12,7 @@ const { URL } = require('url');
 const DB = require('./db');
 const AUTH = require('./auth');
 const PERMS = require('./perms');
+const FILES = require('./files');
 const BACKUP = require('./backup');
 const ZIP = require('./zip');
 const qa = require('../desktop/qa');
@@ -71,6 +72,12 @@ const restoreInfo = applyPendingRestore();
 const db = DB.open();
 const imported = DB.importLegacy(db);
 const seeded = AUTH.seedAdmin(db);
+FILES.init(process.env.PG_DATA_DIR ? path.resolve(process.env.PG_DATA_DIR) : path.join(__dirname, 'data'));
+FILES.ensure(db);
+const fileMigration = migrateFilesFromResources(db);
+const blobFix = FILES.backfillBlobs(db);
+if (blobFix) console.log('  补齐 blob 索引：' + blobFix + ' 条');
+try { const gc = FILES.gcTrash(db); if (gc.purged) console.log('  回收站清理：' + gc.purged + ' 个过期文件'); } catch (e) {}
 if (restoreInfo && restoreInfo.ok) {
   try { DB.writeAudit(db, { user: null, action: 'admin.restore', after: restoreInfo }); } catch (e) {}
 }
@@ -409,6 +416,30 @@ const SHIM = `
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
   }
 
+  if (location.search.indexOf('rects=1') >= 0) {
+    setTimeout(function () {
+      try {
+        var out = Array.prototype.map.call(document.querySelectorAll('.rtabs .rt'), function (el) {
+          var r = el.getBoundingClientRect();
+          return el.textContent + ':' + Math.round(r.left) + ',' + Math.round(r.top) + ',' + Math.round(r.width) + 'x' + Math.round(r.height) + ',' + getComputedStyle(el).display;
+        }).join(' | ');
+        var panel = document.getElementById('files');
+        var pr = panel ? panel.getBoundingClientRect() : null;
+        out += ' || files:' + (pr ? (Math.round(pr.left) + ',' + Math.round(pr.top) + ',' + Math.round(pr.width) + 'x' + Math.round(pr.height)) : 'none');
+        document.title = out;
+      } catch (e) { document.title = 'ERR ' + e.message; }
+    }, 3000);
+  }
+
+  if (location.search.indexOf('files=1') >= 0) {
+    setTimeout(function () {
+      try {
+        var t = Array.prototype.find.call(document.querySelectorAll('.rtabs .rt'), function (x) { return x.dataset.rt === 'files'; });
+        if (t) t.click();
+      } catch (e) {}
+    }, 2600);
+  }
+
   if (location.search.indexOf('lod=1') >= 0) {
     setTimeout(function () {
       try {
@@ -705,6 +736,61 @@ function searchNodes(q, projectId, userId, opts) {
   return list0.slice(0, 50);
 }
 
+
+/* 把旧版 resources（平铺文件）迁移到 blobs + files
+   - 只做一次（resources.file_id 为空才处理）
+   - 旧目录里的文件按 sha256 搬进 blobs，原文件保留不动（可回滚）
+   - resources.absPath 改指向 blob，viewer / 导出继续可用 */
+function migrateFilesFromResources(db) {
+  let done = 0, skipped = 0, missing = 0;
+  let rows = [];
+  try {
+    rows = db.prepare("SELECT id, project_id, json FROM resources WHERE file_id IS NULL OR file_id = ''").all();
+  } catch (e) { return { done: 0, error: String(e.message || e) }; }
+  if (!rows.length) return { done: 0 };
+
+  const root = db.prepare('SELECT id, name, email FROM users WHERE is_root = 1 LIMIT 1').get();
+  const pseudoUser = root ? { id: root.id, name: '历史数据（导入）' } : { id: null, name: '历史数据（导入）' };
+
+  rows.forEach((row) => {
+    let res = null;
+    try { res = JSON.parse(row.json); } catch (e) { skipped++; return; }
+    const abs = res.absPath;
+    let sha = res.sha256 || null;
+    if (!abs || !fs.existsSync(abs)) { missing++; return; }
+    if (!sha) {
+      try { sha = crypto.createHash('sha256').update(fs.readFileSync(abs)).digest('hex'); } catch (e) { missing++; return; }
+    }
+    const blob = FILES.blobPath(sha);
+    try {
+      if (!fs.existsSync(blob)) {
+        fs.mkdirSync(path.dirname(blob), { recursive: true });
+        fs.copyFileSync(abs, blob);           // 复制而不是移动：旧目录保持原样，随时可回滚
+      }
+    } catch (e) { skipped++; return; }
+
+    const size = res.size || (function () { try { return fs.statSync(abs).size; } catch (e) { return 0; } })();
+    const r = FILES.upsertFile(db, {
+      projectId: row.project_id,
+      path: res.relPath || res.name || path.basename(abs),
+      sha256: sha, size, mime: FILES.mimeOf(res.name || abs),
+      user: pseudoUser,
+    });
+    if (r.error) { skipped++; return; }
+    // 归属标成历史数据
+    db.prepare('UPDATE files SET owner_id = ?, owner_name = ? WHERE id = ?').run(root ? root.id : null, '历史数据（导入）', r.file.id);
+    db.prepare('UPDATE resources SET file_id = ? WHERE id = ?').run(r.file.id, row.id);
+    // 旧记录指向 blob，viewer 与导出继续可读
+    res.absPath = blob;
+    res.fileId = r.file.id;
+    db.prepare('UPDATE resources SET json = ? WHERE id = ?').run(JSON.stringify(res), row.id);
+    done++;
+  });
+  if (done || skipped || missing) {
+    console.log('  文件迁移：完成 ' + done + ' 个，跳过 ' + skipped + '，找不到源文件 ' + missing + '（旧目录保留未删）');
+  }
+  return { done, skipped, missing };
+}
 
 /* ---------- 导出模型（与桌面版同构） ---------- */
 function buildExportModel(project, nodes, resources) {
@@ -1164,6 +1250,202 @@ async function handleApi(req, res, url, user) {
     if (r.error) return sendJson(res, 400, r);
     DB.writeAudit(db, { user, action: 'user.delete', nodeId: id });
     return sendJson(res, 200, r);
+  }
+
+  /* ---------- 文件系统（服务端统一管理） ---------- */
+  const isAdminUser = PERMS.isRoot(user) || user.role === 'admin';
+  const isOwner = (f) => !!f && !!f.ownerId && f.ownerId === user.id;
+  const canTouchFile = (f) => isAdminUser || isOwner(f);
+  const clientIp = (req.socket && req.socket.remoteAddress) || null;
+
+  if (p === '/api/files/tree') {
+    const pid = String(url.searchParams.get('project') || '');
+    if (!PERMS.can(user, 'file.download')) return sendJson(res, 403, { error: '没有查看文件的权限' });
+    return sendJson(res, 200, FILES.tree(db, pid));
+  }
+
+  if (p === '/api/files/list') {
+    if (!PERMS.can(user, 'file.download')) return sendJson(res, 403, { error: '没有查看文件的权限' });
+    const pid = String(url.searchParams.get('project') || '');
+    const dir = String(url.searchParams.get('dir') || '');
+    const d = FILES.listFlat(db, pid, dir);
+    return sendJson(res, 200, {
+      dir: d.dir,
+      dirs: d.dirs,
+      files: d.files.map((f) => Object.assign(f, { refs: FILES.refCount(db, f.id), canDelete: canTouchFile(f) })),
+      retention: Number(FILES.getSetting(db, 'trash_retention_days') || 30),
+      disk: FILES.diskFreeBytes(),
+    });
+  }
+
+  if (p === '/api/files/upload' && req.method === 'POST') {
+    if (!PERMS.can(user, 'file.upload')) return sendJson(res, 403, { error: '只读账号不能上传' });
+    const pid = String(url.searchParams.get('project') || '');
+    let target = url.searchParams.get('path') || url.searchParams.get('name') || '';
+    if (!target) target = decodeURIComponent(String(req.headers['x-file-name'] || ''));
+    if (!pid) return sendJson(res, 400, { error: '缺少 project' });
+    if (!target) return sendJson(res, 400, { error: '缺少文件名' });
+    const guard = FILES.diskGuard();
+    if (!guard.ok) return sendJson(res, 507, { error: guard.error });
+    const up = await FILES.receiveTmp(req);
+    if (up.error) return sendJson(res, 400, { error: up.error });
+    if (!up.size) { try { fs.unlinkSync(up.tmp); } catch (e) {} return sendJson(res, 400, { error: '空文件' }); }
+    const existed = FILES.hasBlob(up.sha256);
+    FILES.storeBlob(db, up.tmp, up.sha256, up.size, FILES.mimeOf(target));
+    const r = FILES.upsertFile(db, {
+      projectId: pid, path: target, sha256: up.sha256, size: up.size,
+      mime: FILES.mimeOf(target), user, ip: clientIp,
+    });
+    if (r.error) return sendJson(res, 400, r);
+    DB.writeAudit(db, { user, action: 'file.upload', projectId: pid, nodeId: null, after: { path: r.file.path, size: up.size } });
+    return sendJson(res, 200, { ok: true, file: r.file, dedup: existed, version: r.version, unchanged: !!r.unchanged });
+  }
+
+  if (p === '/api/files/reuse' && req.method === 'POST') {
+    if (!PERMS.can(user, 'file.reuse')) return sendJson(res, 403, { error: '没有引用文件的权限' });
+    const b = await readJson(req);
+    const src = FILES.getFile(db, b.fileId);
+    if (!src || src.deletedAt) return sendJson(res, 404, { error: '源文件不存在' });
+    const target = String(b.path || src.name);
+    const r = FILES.upsertFile(db, {
+      projectId: String(b.project || ''), path: target, sha256: src.sha256, size: src.size, mime: src.mime,
+      user, ip: clientIp, origin: { project: src.project, fileId: src.id },
+    });
+    if (r.error) return sendJson(res, 400, r);
+    FILES.logEvent(db, { user, action: 'reuse', projectId: b.project, fileId: r.file.id, pathAfter: r.file.path, meta: { from: src.project, fromFile: src.id } });
+    return sendJson(res, 200, { ok: true, file: r.file });
+  }
+
+  if (/^\/api\/files\/[^/]+$/.test(p) && req.method === 'GET') {
+    const id = decodeURIComponent(p.slice('/api/files/'.length));
+    const f = FILES.getFile(db, id);
+    if (!f) return sendJson(res, 404, { error: '文件不存在' });
+    if (!PERMS.can(user, 'file.download')) return sendJson(res, 403, { error: '没有权限' });
+    return sendJson(res, 200, {
+      file: Object.assign(f, { refs: FILES.refCount(db, id), canDelete: canTouchFile(f) }),
+      versions: FILES.listVersions(db, id),
+      events: FILES.listEvents(db, id, 50),
+    });
+  }
+
+  if (/^\/api\/files\/[^/]+\/raw$/.test(p) && req.method === 'GET') {
+    if (!PERMS.can(user, 'file.download')) return sendJson(res, 403, { error: '没有权限' });
+    const id = decodeURIComponent(p.split('/')[3]);
+    const f = FILES.getFile(db, id);
+    if (!f) return sendJson(res, 404, { error: '文件不存在' });
+    const bp = FILES.blobPath(f.sha256);
+    if (!fs.existsSync(bp)) return sendJson(res, 404, { error: '内容已丢失，请从备份恢复' });
+    const total = fs.statSync(bp).size;
+    const mime = f.mime || FILES.mimeOf(f.name);
+    const range = req.headers.range;
+    const dl = url.searchParams.get('download') === '1';
+    const disp = dl ? ("attachment; filename*=UTF-8''" + encodeURIComponent(f.name)) : 'inline';
+    if (range) {
+      const m = /bytes=(\d*)-(\d*)/.exec(range) || [];
+      let start = m[1] ? parseInt(m[1], 10) : 0;
+      let end = m[2] ? parseInt(m[2], 10) : total - 1;
+      if (isNaN(start) || start < 0) start = 0;
+      if (isNaN(end) || end >= total) end = total - 1;
+      if (start > end) return sendJson(res, 416, { error: '范围不合法' });
+      res.writeHead(206, {
+        'Content-Type': mime, 'Content-Length': end - start + 1,
+        'Content-Range': 'bytes ' + start + '-' + end + '/' + total,
+        'Accept-Ranges': 'bytes', 'Content-Disposition': disp, 'Cache-Control': 'no-store',
+      });
+      fs.createReadStream(bp, { start, end }).pipe(res);
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': mime, 'Content-Length': total, 'Accept-Ranges': 'bytes',
+      'Content-Disposition': disp, 'Cache-Control': 'no-store',
+    });
+    fs.createReadStream(bp).pipe(res);
+    return;
+  }
+
+  if (/^\/api\/files\/[^/]+\/restore$/.test(p) && req.method === 'POST') {
+    const id = decodeURIComponent(p.split('/')[3]);
+    const f = FILES.getFile(db, id);
+    if (!f) return sendJson(res, 404, { error: '文件不存在' });
+    if (!canTouchFile(f)) return sendJson(res, 403, { error: '这是「' + (f.ownerName || '别人') + '」上传的，只有本人或管理员能恢复' });
+    if (!(isAdminUser || PERMS.can(user, 'file.restore.own'))) return sendJson(res, 403, { error: '只读账号不能恢复文件' });
+    const r = FILES.restore(db, id, user, clientIp);
+    if (r.error) return sendJson(res, 400, r);
+    DB.writeAudit(db, { user, action: 'file.restore', projectId: f.project, after: { path: f.path } });
+    return sendJson(res, 200, r);
+  }
+
+  if (/^\/api\/files\/[^/]+$/.test(p) && req.method === 'PATCH') {
+    const id = decodeURIComponent(p.slice('/api/files/'.length));
+    const f = FILES.getFile(db, id);
+    if (!f || f.deletedAt) return sendJson(res, 404, { error: '文件不存在' });
+    if (!canTouchFile(f)) return sendJson(res, 403, { error: '这是「' + (f.ownerName || '别人') + '」上传的，只有本人或管理员能改' });
+    if (!(isAdminUser || (f.path !== undefined && PERMS.can(user, 'file.rename')))) return sendJson(res, 403, { error: '没有权限' });
+    const b = await readJson(req);
+    if (!b.path) return sendJson(res, 400, { error: '缺少新路径' });
+    const r = FILES.moveFile(db, id, b.path, user);
+    if (r.error) return sendJson(res, 400, r);
+    return sendJson(res, 200, r);
+  }
+
+  if (/^\/api\/files\/[^/]+$/.test(p) && req.method === 'DELETE') {
+    const id = decodeURIComponent(p.slice('/api/files/'.length));
+    const f = FILES.getFile(db, id);
+    if (!f) return sendJson(res, 404, { error: '文件不存在' });
+    if (url.searchParams.get('purge') === '1') {
+      if (!PERMS.can(user, 'file.purge')) return sendJson(res, 403, { error: '只有管理员能彻底删除' });
+      const r = FILES.purge(db, id, user);
+      DB.writeAudit(db, { user, action: 'file.purge', projectId: f.project, after: { path: f.path } });
+      return sendJson(res, 200, r);
+    }
+    if (!canTouchFile(f)) return sendJson(res, 403, { error: '这是「' + (f.ownerName || '别人') + '」上传的，只有本人或管理员能删' });
+    if (!(isAdminUser || PERMS.can(user, 'file.delete.own'))) return sendJson(res, 403, { error: '只读账号不能删文件' });
+    const r = FILES.softDelete(db, id, user, clientIp);
+    if (r.error) return sendJson(res, 400, r);
+    DB.writeAudit(db, { user, action: 'file.delete', projectId: f.project, after: { path: f.path } });
+    return sendJson(res, 200, r);
+  }
+
+  if (p === '/api/folders' && req.method === 'POST') {
+    if (!PERMS.can(user, 'file.upload')) return sendJson(res, 403, { error: '没有权限' });
+    const b = await readJson(req);
+    const r = FILES.createFolder(db, String(b.project || ''), b.path, user);
+    if (r.error) return sendJson(res, 400, r);
+    return sendJson(res, 200, r);
+  }
+  if (p === '/api/folders' && req.method === 'PATCH') {
+    if (!PERMS.can(user, 'file.move')) return sendJson(res, 403, { error: '没有权限' });
+    const b = await readJson(req);
+    const r = FILES.moveFolder(db, String(b.project || ''), b.from, b.to, user);
+    if (r.error) return sendJson(res, 400, r);
+    return sendJson(res, 200, r);
+  }
+
+  if (p === '/api/trash') {
+    const pid = String(url.searchParams.get('project') || '');
+    const staff = isAdminUser || PERMS.isRoot(user);
+    return sendJson(res, 200, {
+      items: FILES.trash(db, pid, user, staff, PERMS.isRoot(user)),
+      retention: Number(FILES.getSetting(db, 'trash_retention_days') || 30),
+    });
+  }
+
+  if (p === '/api/config/files') {
+    if (!PERMS.can(user, 'config.system.view')) return sendJson(res, 403, { error: '只有管理员能看存储设置' });
+    if (req.method === 'PATCH') {
+      if (!PERMS.can(user, 'config.system.edit')) return sendJson(res, 403, { error: '只有管理员能改存储设置' });
+      const b = await readJson(req);
+      if (b.retentionDays != null) {
+        const n = Math.max(0, Math.min(3650, Number(b.retentionDays) || 0));
+        FILES.putSetting(db, 'trash_retention_days', String(n));
+        DB.writeAudit(db, { user, action: 'config.retention', after: { retentionDays: n } });
+      }
+    }
+    return sendJson(res, 200, {
+      retentionDays: Number(FILES.getSetting(db, 'trash_retention_days') || 30),
+      diskFree: FILES.diskFreeBytes(),
+      blobs: db.prepare('SELECT COUNT(*) AS c, COALESCE(SUM(size),0) AS bytes FROM blobs').get(),
+    });
   }
 
   /* 问答 / 检索 */
