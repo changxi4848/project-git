@@ -452,6 +452,21 @@ test('打包导出返回标准 zip，含说明文档与原文文件', async () =
   assert.equal(tail.readUInt32LE(0), 0x06054b50, '应有 EOCD 结束记录');
   const entries = tail.readUInt16LE(10);
   assert.ok(entries >= 2, '至少包含项目文档与清单，实际 ' + entries);
+
+  // 解析中央目录里的文件名，确认有 README
+  const cdOffset = tail.readUInt32LE(16);
+  let p2 = cdOffset;
+  const names = [];
+  for (let i = 0; i < entries; i++) {
+    assert.equal(buf.readUInt32LE(p2), 0x02014b50, '中央目录签名不对');
+    const nameLen = buf.readUInt16LE(p2 + 28);
+    const extraLen = buf.readUInt16LE(p2 + 30);
+    const commentLen = buf.readUInt16LE(p2 + 32);
+    names.push(buf.slice(p2 + 46, p2 + 46 + nameLen).toString('utf8'));
+    p2 += 46 + nameLen + extraLen + commentLen;
+  }
+  assert.ok(names.includes('README.md'), '包里应有 README.md，实际：' + names.join(','));
+  assert.ok(names.some((n) => n.startsWith('files/')), '包里应有 files/ 目录内容');
 });
 
 test('导出带数据完整性摘要，且数字自洽', async () => {

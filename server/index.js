@@ -1140,6 +1140,48 @@ async function handleApi(req, res, url, user) {
     }
     entries.push({ name: 'manifest.md', data: Buffer.from(lines.join(String.fromCharCode(10)) + String.fromCharCode(10), 'utf8') });
 
+    // 给收件人的说明
+    const readmeLines = [];
+    readmeLines.push('# ' + project.name + ' · 交付包');
+    readmeLines.push('');
+    readmeLines.push('导出时间：' + new Date().toISOString().slice(0, 19).replace('T', ' '));
+    readmeLines.push('项目：' + project.name + '（' + nodes.length + ' 条记录）');
+    readmeLines.push('');
+    readmeLines.push('## 包里有什么');
+    readmeLines.push('');
+    readmeLines.push('| 文件 | 用途 |');
+    readmeLines.push('| --- | --- |');
+    readmeLines.push('| ' + safe(project.name) + '.md | 给人读的项目说明：概况、主线、放弃的路、材料索引 |');
+    readmeLines.push('| project.json | 给程序读的全量数据（节点、关系、资源、统计） |');
+    readmeLines.push('| manifest.md | 资源清单：哪些文件被引用、哪些没被引用、有没有缺失 |');
+    readmeLines.push('| files/ | 原文文件（Markdown / PDF / Word 等），文件名与清单一致 |');
+    readmeLines.push('');
+    readmeLines.push('## 怎么读');
+    readmeLines.push('');
+    readmeLines.push('1. 先看「一、这个项目在做什么」，了解起点与现状；');
+    readmeLines.push('2. 再顺「二、主线」按时间读（有目录可跳转）；');
+    readmeLines.push('3. 「三、放弃过的路」是失败尝试，不要当成现行方案；');
+    readmeLines.push('4. 「四、材料」给的是原文文件名与字符区间，配合 files/ 核对。');
+    readmeLines.push('');
+    readmeLines.push('## 数据的可信度');
+    readmeLines.push('');
+    readmeLines.push('- 文件可查证：有原文文件 + 字符区间，可核对；');
+    readmeLines.push('- 手工摘录：只有一段自述文本，不可核对；');
+    readmeLines.push('- 无出处：只有结论。');
+    readmeLines.push('');
+    readmeLines.push(missing.length ? ('⚠ 本包缺失 ' + missing.length + ' 个原文文件（见 manifest.md）。') : '本包原文文件齐全。');
+    readmeLines.push('');
+    readmeLines.push('## project.json 字段');
+    readmeLines.push('');
+    readmeLines.push('- project：项目 id 与名称；');
+    readmeLines.push('- stats：条数、主线数、材料数、放弃数、三档出处计数；');
+    readmeLines.push('- mainline：主线树（children 递归）；');
+    readmeLines.push('- abandoned：放弃的尝试及理由；');
+    readmeLines.push('- materials：材料与所属节点；');
+    readmeLines.push('- nodes：扁平全量节点；');
+    readmeLines.push('- resources：登记的文件（含 sha256 与版本）。');
+    entries.push({ name: 'README.md', data: Buffer.from(readmeLines.join(String.fromCharCode(10)) + String.fromCharCode(10), 'utf8') });
+
     const zip = ZIP.buildZip(entries);
     res.setHeader('Content-Disposition', 'attachment; filename="' + encodeURIComponent(safe(project.name)) + '.zip"');
     res.setHeader('X-Missing-Count', String(missing.length));
