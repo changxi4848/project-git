@@ -706,3 +706,13 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 
 /* 详情里的搜索高亮 */
 #p-body mark, .search-snippet mark{background:#FFF1B8; color:#7A4B00; border-radius:3px; padding:0 1px}
+
+/* 可编辑字段 */
+.pg-extra{margin-top:6px}
+.pg-extra-row{display:flex; gap:6px; margin-bottom:5px; align-items:center}
+.pg-extra-k{flex:0 0 88px; height:28px; border:1px solid #DCE4EE; border-radius:7px; padding:0 7px;
+  font:400 12px "Microsoft YaHei"; color:#3A4654; background:#fff}
+.pg-extra-v{flex:1; height:28px; border:1px solid #DCE4EE; border-radius:7px; padding:0 7px;
+  font:400 12px "Microsoft YaHei"; color:#273448; background:#fff}
+.pg-extra-row > button{flex:0 0 auto; padding:2px 8px; color:#B42318}
+#pg-e-add-extra{margin-top:2px}

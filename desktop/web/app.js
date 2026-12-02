@@ -2201,6 +2201,36 @@ function webEditor(n) {
     '</select>';
   box.appendChild(parentRow);
 
+  // 可编辑字段（理由/目标等）
+  const extraWrap = document.createElement('div');
+  extraWrap.className = 'pg-extra';
+  extraWrap.innerHTML = '<div class="pg-l">字段（可改）</div><div id="pg-e-extra"></div>'
+    + '<button class="btn ghost small" id="pg-e-add-extra">＋ 加字段</button>';
+  box.appendChild(extraWrap);
+
+  const extraList = extraWrap.querySelector('#pg-e-extra');
+  function addExtraRow(k, v) {
+    const row = document.createElement('div');
+    row.className = 'pg-extra-row';
+    const keyIn = document.createElement('input');
+    keyIn.placeholder = '字段名（如 理由）';
+    keyIn.value = k || '';
+    keyIn.className = 'pg-extra-k';
+    const valIn = document.createElement('input');
+    valIn.placeholder = '内容';
+    valIn.value = v || '';
+    valIn.className = 'pg-extra-v';
+    const del = document.createElement('button');
+    del.className = 'btn ghost small';
+    del.textContent = '×';
+    del.title = '删除这个字段';
+    del.onclick = () => row.remove();
+    row.appendChild(keyIn); row.appendChild(valIn); row.appendChild(del);
+    extraList.appendChild(row);
+  }
+  Object.entries(n.extra || {}).forEach(([k, v]) => addExtraRow(k, String(v)));
+  extraWrap.querySelector('#pg-e-add-extra').onclick = () => addExtraRow('', '');
+
   // 已挂载的材料
   const filesBox = document.createElement('div');
   filesBox.className = 'pg-files';
@@ -2278,7 +2308,14 @@ function webEditor(n) {
   box.appendChild(lastLine);
 
   box.querySelector('#pg-e-save').onclick = async () => {
+    const extra = {};
+    box.querySelectorAll('#pg-e-extra .pg-extra-row').forEach((row) => {
+      const k = (row.querySelector('.pg-extra-k').value || '').trim();
+      const v = row.querySelector('.pg-extra-v').value;
+      if (k) extra[k] = v;
+    });
     const patch = {
+      extra: extra,
       title: box.querySelector('#pg-e-title').value.trim(),
       type: box.querySelector('#pg-e-type').value,
       status: box.querySelector('#pg-e-status').value,

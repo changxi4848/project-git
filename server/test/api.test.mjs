@@ -113,6 +113,23 @@ test('只读账号不能改，返回 403', async () => {
   assert.equal(users.status, 403);
 });
 
+test('字段编辑：extra 可整体替换，审计记录旧值', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const st = await api('/api/state', { cookie: a.cookie });
+  const n = st.json.nodes.find((x) => x.id === 'n1');
+  const r = await api('/api/nodes/n1', {
+    method: 'PATCH', cookie: a.cookie,
+    body: { version: n._version, patch: { extra: { 理由: '测试写入的理由', 备注: 'x' } } },
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.node.extra['理由'], '测试写入的理由');
+  assert.equal(r.json.node.extra['备注'], 'x');
+
+  const aud = await api('/api/audit?node=n1', { cookie: a.cookie });
+  const last = aud.json.items.find((x) => x.action === 'node.update');
+  assert.ok(last.before_json.includes('extra') || last.after_json.includes('理由'), '审计应记录前后值');
+});
+
 test('审计记录包含改动前后值', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   const r = await api('/api/audit?node=n1', { cookie: a.cookie });
