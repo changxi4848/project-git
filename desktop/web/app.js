@@ -438,7 +438,7 @@ function drawCard(it, hot) {
   }
   if (linkedHighlight && linkedHighlight.has(n.id)) {
     roundRect(x0 - 3, y0 - 3, w + 6, h + 6, r + 3);
-    ctx.strokeStyle = 'rgba(47,125,107,.45)'; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.strokeStyle = 'rgba(31,58,95,.55)'; ctx.lineWidth = 2.4; ctx.stroke();
   }
   if (isSel) {
     // 选中：外扩一圈淡蓝底 + 左上角实心小点
@@ -569,6 +569,14 @@ function hexA(hex, a) {
 }
 
 function drawMaterial(it, hot) {
+  // 选中 / 联动高亮：和主卡保持同样的视觉语言
+  if (hot || (linkedHighlight && linkedHighlight.has(it.id))) {
+    const br = 8;
+    roundRect(it.x - it.w / 2 - 3, it.y - it.h / 2 - 3, it.w + 6, it.h + 6, br + 2);
+    ctx.strokeStyle = hot ? '#1F3A5F' : 'rgba(31,58,95,.55)';
+    ctx.lineWidth = hot ? 2.4 : 2;
+    ctx.stroke();
+  }
   const { x, y, w, h, n } = it;
   if (false) {
     const col0 = COLOR[n.type] || '#8A97A5';
@@ -5112,21 +5120,6 @@ window.addEventListener('DOMContentLoaded', function () {
     btn.textContent = '项目列表';
     try { localStorage.setItem(KEY, off ? '1' : '0'); } catch (e) {}
   };
-  // 只在窄屏显示收起入口：把「项目 +」旁的收起按钮作为开关
-  const head = document.querySelector('.rail-t');
-  if (head && !head.querySelector('#pg-rail-collapse')) {
-    const c = document.createElement('b');
-    c.id = 'pg-rail-collapse';
-    c.textContent = '«';
-    c.title = '收起项目列表';
-    c.style.cssText = 'margin-left:6px; cursor:pointer; color:#98A5B1; font-weight:400';
-    c.onclick = function () {
-      if (!window.matchMedia('(max-width: 900px)').matches) return;
-      document.body.classList.add('pg-rail-off');
-      sync();
-    };
-    head.appendChild(c);
-  }
   btn.onclick = function () { document.body.classList.remove('pg-rail-off'); sync(); };
   sync();
 });
@@ -5404,69 +5397,11 @@ async function renderFiles() {
       + '<span class="fb-name">' + esc2(f.name) + '</span>'
       + '<span class="fb-meta" title="' + esc2(f.ownerName || '-') + ' · ' + fdate(f.updatedAt || f.createdAt) + '">'
       + fsize(f.size) + ' · ' + esc2((f.ownerName || '-').replace('（导入）', '')) + (f.refs ? ' · ' + f.refs + ' 引用' : '') + '</span></span>';
-    const acts = document.createElement('span');
-    acts.className = 'fb-acts';
-
-    const dl = document.createElement('a');
-    dl.className = 'btn ghost small';
-    dl.textContent = '下载';
-    dl.href = '/api/files/' + encodeURIComponent(f.id) + '/raw?download=1';
-    dl.setAttribute('download', f.name);
-    dl.onclick = (e) => e.stopPropagation();
-    acts.appendChild(dl);
-
-    const rn = document.createElement('button');
-    rn.className = 'btn ghost small';
-    rn.textContent = '改名';
-    rn.onclick = async (e) => {
-      e.stopPropagation();
-      const to = prompt('新路径（可带目录）：', f.path);
-      if (!to || to === f.path) return;
-      const r = await fetch('/api/files/' + encodeURIComponent(f.id), {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-        body: JSON.stringify({ path: to }),
-      }).then((x) => x.json());
-      if (r.error) return toast(r.error);
-      toast('已改名');
-      renderFiles();
-    };
-    acts.appendChild(rn);
-
-    const hist = document.createElement('button');
-    hist.className = 'btn ghost small';
-    hist.textContent = '历史';
-    hist.onclick = async (e) => {
-      e.stopPropagation();
-      const d2 = await fetch('/api/files/' + encodeURIComponent(f.id), { credentials: 'same-origin' }).then((x) => x.json());
-      if (d2.error) return toast(d2.error);
-      const lines = (d2.events || []).map((ev) =>
-        '<div class="fb-ev"><b>' + esc2(ev.action) + '</b> · ' + esc2(ev.actor || '-') + ' · ' + esc2(String(ev.at).replace('T', ' ').slice(0, 16))
-        + (ev.pathAfter && ev.pathAfter !== ev.pathBefore ? ' · ' + esc2(ev.pathAfter) : '') + '</div>').join('');
-      showFilesDialog('文件历史 · ' + f.name,
-        '<div class="fb-evs">' + (lines || '<div class="pg-tip">没有记录</div>') + '</div>'
-        + '<div class="pg-tip" style="margin-top:8px">版本：' + (d2.versions || []).length + ' 个</div>');
-    };
-    acts.appendChild(hist);
-
-    const del = document.createElement('button');
-    del.className = 'btn ghost small';
-    del.textContent = '删除';
-    del.onclick = async (e) => {
-      e.stopPropagation();
-      const warn = f.refs ? ('\n\n注意：它被 ' + f.refs + ' 条记录引用，删除后这些引用会变成「出处失效」。') : '';
-      if (!confirm('删除「' + f.name + '」？' + warn + '\n\n删除后可在回收站恢复。')) return;
-      const r = await fetch('/api/files/' + encodeURIComponent(f.id), { method: 'DELETE', credentials: 'same-origin' }).then((x) => x.json());
-      if (r.error) return toast(r.error);
-      toast('已移到回收站');
-      renderFiles();
-    };
-    acts.appendChild(del);
-
     row.dataset.file = f.id;
-    row.onclick = (e) => { if (e.target.closest('a,button')) return; onFileClick(f); };
-    row.ondblclick = (e) => { if (e.target.closest('a,button')) return; openFileById(f); };
-    row.title = '单击：高亮对应卡片；双击：打开文件';
-    row.appendChild(acts);
+    row.onclick = () => onFileClick(f);
+    row.ondblclick = () => openFileById(f);
+    row.oncontextmenu = (e) => { e.preventDefault(); showFileMenu(e.clientX, e.clientY, f); };
+    row.title = '单击高亮对应卡片 · 双击打开 · 右键更多';
     body.appendChild(row);
   });
 
@@ -6119,4 +6054,72 @@ async function uploadToPending(files) {
   }
   toast('已收进待处理库：' + ok + (fail ? '，失败 ' + fail : ''));
   switchRight('pending');
+}
+
+/* 文件右键菜单：下载 / 改名 / 历史 / 删除 */
+function showFileMenu(x, y, f) {
+  const old = document.getElementById('pg-file-menu');
+  if (old) old.remove();
+  const m = document.createElement('div');
+  m.id = 'pg-file-menu';
+  m.className = 'pg-ctx';
+  m.style.left = Math.min(x, window.innerWidth - 170) + 'px';
+  m.style.top = Math.min(y, window.innerHeight - 190) + 'px';
+
+  const item = (label, fn, danger) => {
+    const d = document.createElement('div');
+    d.className = 'pg-ctx-i' + (danger ? ' danger' : '');
+    d.textContent = label;
+    d.onclick = () => { m.remove(); fn(); };
+    m.appendChild(d);
+  };
+
+  item('打开', () => openFileById(f));
+  item('下载', () => {
+    const a = document.createElement('a');
+    a.href = rawUrl(f.id) + '?download=1';
+    a.setAttribute('download', f.name);
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+  item('改名 / 移动', async () => {
+    const to = prompt('新路径（可带目录）：', f.path);
+    if (!to || to === f.path) return;
+    const r = await fetch('/api/files/' + encodeURIComponent(f.id), {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin', body: JSON.stringify({ path: to }),
+    }).then((x) => x.json());
+    if (r.error) return toast(r.error);
+    toast('已改名');
+    renderFiles();
+  });
+  item('历史版本', async () => {
+    const d2 = await fetch('/api/files/' + encodeURIComponent(f.id), { credentials: 'same-origin' }).then((x) => x.json());
+    if (d2.error) return toast(d2.error);
+    const lines = (d2.events || []).map((ev) =>
+      '<div class="fb-ev"><b>' + esc2(ev.action) + '</b> · ' + esc2(ev.actor || '-') + ' · ' + esc2(String(ev.at).replace('T', ' ').slice(0, 16))
+      + (ev.pathAfter && ev.pathAfter !== ev.pathBefore ? ' · ' + esc2(ev.pathAfter) : '') + '</div>').join('');
+    showFilesDialog('文件历史 · ' + f.name,
+      '<div class="fb-evs">' + (lines || '<div class="pg-tip">没有记录</div>') + '</div>'
+      + '<div class="pg-tip" style="margin-top:8px">版本：' + (d2.versions || []).length + ' 个</div>');
+  });
+  item('删除', async () => {
+    const warn = f.refs ? ('\n\n注意：它被 ' + f.refs + ' 条记录引用，删除后这些引用会变成「出处失效」。') : '';
+    if (!confirm('删除「' + f.name + '」？' + warn + '\n\n删除后可在回收站恢复。')) return;
+    const r = await fetch('/api/files/' + encodeURIComponent(f.id), { method: 'DELETE', credentials: 'same-origin' }).then((x) => x.json());
+    if (r.error) return toast(r.error);
+    toast('已移到回收站');
+    renderFiles();
+  }, true);
+
+  document.body.appendChild(m);
+  const close = (ev) => {
+    if (ev && m.contains(ev.target)) return;
+    m.remove();
+    document.removeEventListener('mousedown', close);
+    document.removeEventListener('scroll', close, true);
+  };
+  setTimeout(() => {
+    document.addEventListener('mousedown', close);
+    document.addEventListener('scroll', close, true);
+  }, 0);
 }

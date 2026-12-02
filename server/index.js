@@ -484,6 +484,31 @@ const SHIM = `
     }, 3000);
   }
 
+  if (new URLSearchParams(location.search).get('sel')) {
+    setTimeout(function () {
+      try {
+        var id = new URLSearchParams(location.search).get('sel');
+        if (window.__PG_LINK__) window.__PG_LINK__.onCardClick(id);
+      } catch (e) {}
+    }, 2600);
+  }
+
+  if (location.search.indexOf('ctx=1') >= 0) {
+    setTimeout(function () {
+      try {
+        var t = Array.prototype.find.call(document.querySelectorAll('.rtabs .rt'), function (x) { return x.dataset.rt === 'files'; });
+        if (t) t.click();
+        setTimeout(function () {
+          var row = document.querySelector('.fb-row[data-file]');
+          if (row) {
+            var r = row.getBoundingClientRect();
+            row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 120, clientY: r.bottom }));
+          }
+        }, 1200);
+      } catch (e) {}
+    }, 2400);
+  }
+
   if (location.search.indexOf('pending=1') >= 0) {
     setTimeout(function () {
       try {
