@@ -438,5 +438,14 @@
     return best;
   }
 
-  return { layout, assertLayout, hitTest, DEFAULTS, EPS };
+  /* 视口裁剪判定：rect 与 view 是否有交集（margin 为世界坐标外扩） */
+  function visible(rect, view, margin) {
+    const m = margin || 0;
+    if (!rect || !view) return true;
+    const x0 = rect.x - m, x1 = rect.x + rect.w + m;
+    const y0 = rect.y - m, y1 = rect.y + rect.h + m;
+    return !(x1 < view.x || x0 > view.x + view.w || y1 < view.y || y0 > view.y + view.h);
+  }
+
+  return { layout, assertLayout, hitTest, visible, DEFAULTS, EPS };
 });

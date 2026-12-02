@@ -141,7 +141,7 @@ const SHIM = `
       if (!r.ok) {
         if (!j.error) j.error = 'HTTP ' + r.status;
         j.__status = r.status;
-        if (r.status === 401 && u.indexOf('/api/login') < 0) {
+        if (r.status === 401 && u.indexOf('/api/login') < 0 && location.search.indexOf('bench=') < 0) {
           if (!window.__PG_401__) {
             window.__PG_401__ = 1;
             setTimeout(function () { location.replace('/?expired=1'); }, 600);
@@ -224,6 +224,34 @@ const SHIM = `
       if (d && window.__PG_DIAG__) d.textContent = JSON.stringify(window.__PG_DIAG__());
     } catch (e) {}
   }, 800);
+
+  // 调试：?log=1 时把前端错误回传服务端（仅开发模式端点存在）
+  if (location.search.indexOf('log=1') >= 0) {
+    function send(obj) {
+      try { fetch('/api/clientlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj) }); } catch (e) {}
+    }
+    window.addEventListener('error', function (ev) {
+      send({ kind: 'error', msg: String(ev.message), src: String(ev.filename || '').split('/').pop() + ':' + ev.lineno, stack: String((ev.error && ev.error.stack) || '').slice(0, 600) });
+    });
+    window.addEventListener('unhandledrejection', function (ev) {
+      send({ kind: 'reject', msg: String((ev.reason && ev.reason.message) || ev.reason), stack: String((ev.reason && ev.reason.stack) || '').slice(0, 600) });
+    });
+    send({ kind: 'boot', ua: navigator.userAgent.slice(0, 80) });
+    document.addEventListener('pg:bootfail', function (ev) {
+      send({ kind: 'bootfail', error: String((ev.detail && ev.detail.error) || '').slice(0, 800) });
+    });
+    setTimeout(function () { if (window.__err) send({ kind: 'bootfail-late', error: String(window.__err).slice(0, 800) }); send({ kind: 'draw', info: window.__DRAW_INFO__ || null }); }, 3000);
+  }
+
+  if (location.search.indexOf('log=1') >= 0) {
+    const _st = window.api.state;
+    window.api.state = function () {
+      return _st().then(function (r) {
+        try { fetch('/api/clientlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'state', projects: (r.projects || []).length, nodes: (r.nodes || []).length, err: r.error || null }) }); } catch (e) {}
+        return r;
+      });
+    };
+  }
 
   window.api.me().catch(function () {});
 
@@ -326,12 +354,18 @@ async function handleApi(req, res, url, user) {
       { 'Set-Cookie': AUTH.cookieHeader(r.token) });
   }
 
+  if (p === '/api/clientlog' && req.method === 'POST' && process.env.PG_DEV_LOGIN === '1') {
+    const b = await readJson(req);
+    fs.appendFileSync(path.join(__dirname, 'data', 'client.log'), new Date().toISOString() + ' ' + JSON.stringify(b).slice(0, 2000) + '\n');
+    return sendJson(res, 200, { ok: true });
+  }
+
   if (p === '/api/me') {
     return sendJson(res, 200, { user: user || null });
   }
 
   /* 以下都需要登录 */
-  if (!user) return sendJson(res, 401, { error: '未登录' });
+  if (!user && p !== '/api/clientlog') return sendJson(res, 401, { error: '未登录' });
 
   if (p === '/api/state') return sendJson(res, 200, DB.loadState(db, user.id));
   if (p === '/api/projects' && req.method === 'GET') return sendJson(res, 200, DB.loadState(db).projects);
@@ -733,7 +767,8 @@ function serveStatic(req, res, url, user) {
   // 公开目录里的其它静态页（目前用于样式预览页）
   if (/\.html$/i.test(rel) && fs.existsSync(path.join(PUBLIC_DIR, rel))) return servePublic(res, rel.slice(1));
   if (rel === '/' || rel === '') {
-    if (!user) return send(res, 200, LOGIN_HTML, MIME['.html']);
+    const isBench = !!url.searchParams.get('bench');   // 压测页用合成数据，不读库
+    if (!user && !isBench) return send(res, 200, LOGIN_HTML, MIME['.html']);
     rel = '/index.html';
   }
   const file = path.join(WEB_DIR, rel);
@@ -744,6 +779,9 @@ function serveStatic(req, res, url, user) {
   if (ext === '.html') {
     let html = fs.readFileSync(file, 'utf8');
     html = html.replace('<script src="./app.js', '<script src="/__pg_shim.js?v=' + Date.now() + '"></script>\n<script src="./app.js');
+    if (url.searchParams.get('bench')) {
+      html = html.replace('</body>', '<script src="./bench.js?v=' + Date.now() + '"></script></body>');
+    }
     if (url.searchParams.get('debug') === '1') {
       html = html.replace('</body>', '<div id="pg-diag" style="position:fixed;left:8px;bottom:8px;z-index:9999;font:11px monospace;background:#fff;padding:4px;border:1px solid #ccc;max-width:90vw"></div></body>');
     }

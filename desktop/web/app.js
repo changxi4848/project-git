@@ -114,6 +114,8 @@ function cardHeight(title) {
 }
 
 function rebuild(keepCam) {
+  // 清理残留遮罩
+  try { document.querySelectorAll('#pg-loading').forEach(function (n) { n.remove(); }); } catch (e) {}
   const vn = S.nodes.filter((n) => n.status !== 'deleted' && n.project === curProject);
   if (!vn.length) {
     model = { items: [], byId: new Map(), links: [], labels: [], trunk: [], binfo: [], boxes: [] };
@@ -157,7 +159,7 @@ function rebuild(keepCam) {
     const it = {
       id, n: byNid.get(id),
       kind: res.roles[id] === 'material' ? 'material' : 'commit',
-      unread: !!n._unread,
+      unread: !!((byNid.get(id) || {})._unread),
       x: r.x + r.w / 2, y: r.y + r.h / 2, w: r.w, h: r.h,
       dead: (byNid.get(id) || {}).status === 'abandoned',
     };
@@ -449,9 +451,17 @@ function fitText(s, maxW) {
   return t + '…';
 }
 
+/* 绘制包装：记录单帧耗时（真实浏览器里可用 __DRAW_MS__ 观察） */
 function draw() {
+  const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  drawBody();
+  window.__DRAW_MS__ = +((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0).toFixed(2);
+}
+
+function drawBody() {
   if (!ctx) return;
   window.__DRAWN__ = (window.__DRAWN__ || 0) + 1;
+  const __t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#EDF1F7'; ctx.fillRect(0, 0, W, H);
   if (!model.items || !model.items.length) { drawEmpty(); return; }
@@ -554,11 +564,23 @@ function draw() {
 
   function it_w(i) { return i.w; }
 
-  // 项目内所有条目
+  // 项目内所有条目（只画视口内的，3000 条时省掉绝大部分绘制）
+  const viewWorld = {
+    x: (-cam.x) / cam.k - 40,
+    y: (-cam.y) / cam.k - 40,
+    w: W / cam.k + 80,
+    h: H / cam.k + 80,
+  };
+  let drawnCards = 0;
   model.items.forEach((it) => {
+    const box = { x: it.x - it.w / 2, y: it.y - it.h / 2, w: it.w, h: it.h };
+    if (window.PGLayout && PGLayout.visible && !PGLayout.visible(box, viewWorld, 24)) return;
+    drawnCards++;
     if (it.kind === 'material') drawMaterial(it);
     else drawCard(it, hovered === it.id || selected === it.id);
   });
+  window.__DRAWN_CARDS__ = drawnCards;
+  window.__DRAW_INFO__ = { items: model.items.length, drawn: drawnCards, cam: { x: Math.round(cam.x), y: Math.round(cam.y), k: +cam.k.toFixed(3) }, view: { x: Math.round(viewWorld.x), y: Math.round(viewWorld.y), w: Math.round(viewWorld.w), h: Math.round(viewWorld.h) }, first: model.items[0] ? { x: Math.round(model.items[0].x), y: Math.round(model.items[0].y), w: model.items[0].w } : null };
 
   // 高亮环
   const hl = (window.PGTree && window.PGTree._highlight && window.PGTree._highlight()) || [];
@@ -689,7 +711,10 @@ function bindUI() {
   const askInput = $('#ask-input');
   if (askInput) askInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitAsk(); if (e.key === 'Escape') closeAsk(); });
   $('#btn-capture').onclick = () => { $('#modal').classList.remove('hidden'); $('#m-date').valueAsDate = new Date(); $('#m-text').focus(); };
-  $('#m-go').onclick = doCapture;
+  $('#m-go').onclick = function () {
+    if (typeof doCapture === 'function') return doCapture.apply(null, arguments);
+    toast(window.__PG_WEB__ ? '团队版暂不支持在网页里录入，请在桌面版录入后再同步' : '录入功能不可用');
+  };
   document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => $('#modal').classList.add('hidden'); });
 
   const pvc = document.getElementById('pv-close');
@@ -1236,7 +1261,11 @@ function installAI() {
   };
 }
 
-boot().catch(function(e){ window.__err = String((e && e.stack) || e); });
+boot().catch(function (e) {
+  window.__err = String((e && e.stack) || e);
+  try { console.error('BOOT_FAIL ' + window.__err); } catch (x) {}
+  try { document.dispatchEvent(new CustomEvent('pg:bootfail', { detail: { error: window.__err } })); } catch (x) {}
+});
 
 
 /* ================= 标签页 ================= */
@@ -2860,3 +2889,44 @@ window.addEventListener('DOMContentLoaded', function () {
   });
   document.addEventListener('pg:ok', hideOffline);
 });
+
+
+/* ================= 压测钩子（仅 ?bench 使用） ================= */
+window.__PG_BENCH__ = function (n, opts) {
+  const total = Number(n) || 800;
+  const nodes = [];
+  const MAT = new Set(['document', 'data', 'code', 'doc']);
+  let chain = [];
+  for (let i = 0; i < total; i++) {
+    const isMat = i % 7 === 3;
+    const id = 'b' + i;
+    const parent = chain.length ? chain[chain.length - 1] : null;
+    const type = isMat ? ['doc', 'data', 'code'][i % 3] : ['decision', 'plan', 'retro', 'output'][i % 4];
+    nodes.push({
+      id, project: 'bench', type, title: '压测节点 ' + i + ' 的标题', summary: '简介文本 ' + i,
+      content_at: '2026-' + String(1 + (i % 12)).padStart(2, '0') + '-' + String(1 + (i % 28)).padStart(2, '0'),
+      status: i % 9 === 0 ? 'abandoned' : 'active', branch: 'main', parent,
+      parents: parent ? [parent] : [], extra: { 理由: '理由 ' + i },
+    });
+    if (!isMat && i % 3 !== 2) chain.push(id);
+    if (chain.length > 12) chain = chain.slice(-12);
+  }
+  const mainPath = nodes.filter((x) => !MAT.has(x.type)).map((x) => x.id);
+  S = { projects: [{ id: 'bench', name: '压测项目' }], nodes, edges: [], types: [] };
+  curProject = 'bench';
+  const t0 = performance.now();
+  rebuild();
+  const tLayout = performance.now() - t0;
+
+  const runs = (opts && opts.runs) || 12;
+  const times = [];
+  for (let i = 0; i < runs; i++) { draw(); times.push(window.__DRAW_MS__ || 0); }
+  times.sort((x, y) => x - y);
+  return {
+    nodes: total,
+    drawnCards: window.__DRAWN_CARDS__,
+    layoutMs: +tLayout.toFixed(1),
+    drawMedianMs: +times[Math.floor(times.length / 2)].toFixed(2),
+    drawMaxMs: +times[times.length - 1].toFixed(2),
+  };
+};
