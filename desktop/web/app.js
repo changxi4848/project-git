@@ -109,6 +109,7 @@ function setProject(id) {
   curProject = id; selected = null; hovered = null;
   $('#panel').classList.add('hidden');
   renderTabs(); rebuild();
+  try { onProjectSwitched(); } catch (e) {}
 }
 
 /* ================= 布局（固定、确定性） ================= */
@@ -567,7 +568,7 @@ function hexA(hex, a) {
   return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
 }
 
-function drawMaterial(it) {
+function drawMaterial(it, hot) {
   const { x, y, w, h, n } = it;
   if (false) {
     const col0 = COLOR[n.type] || '#8A97A5';
@@ -772,7 +773,7 @@ function drawBody() {
     const box = { x: it.x - it.w / 2, y: it.y - it.h / 2, w: it.w, h: it.h };
     if (window.PGLayout && PGLayout.visible && !PGLayout.visible(box, viewWorld, 24)) return;
     drawnCards++;
-    if (it.kind === 'material') drawMaterial(it);
+    if (it.kind === 'material') drawMaterial(it, hovered === it.id || selected === it.id);
     else drawCard(it, hovered === it.id || selected === it.id);
   });
   window.__DRAWN_CARDS__ = drawnCards;
@@ -2102,6 +2103,12 @@ function showDetailEmpty() {
   body.appendChild(emptyState('在画布上点一条记录', '这里会显示它的简介、出处、字段和修改历史'));
 }
 
+function onProjectSwitched() {
+  const tab = rightTab();
+  if (tab === 'files') renderFiles();
+  else if (tab === 'pending') renderPending();
+}
+
 function switchRight(which) {
   const right = document.getElementById('right');
   if (right && right.classList.contains('collapsed')) {
@@ -2815,19 +2822,31 @@ function webUserBar() {
   if (!foot || foot.dataset.web) return;
   foot.dataset.web = '1';
   const me = window.__PG_ME__ ? window.__PG_ME__() : null;
-  const span = document.createElement('span');
-  span.className = 'pg-user';
   const roleLabel = me ? ({ admin: '管理员', editor: '可编辑', viewer: '只读' }[me.role] || me.role) : '';
-  span.textContent = me ? me.name : '未登录';
-  span.title = me ? (me.name + ' · ' + roleLabel + ' · ' + me.email) : '';
-  const out = document.createElement('button');
-  out.className = 'btn ghost small';
-  out.textContent = '退出';
-  out.onclick = async () => { await window.api.logout(); location.reload(); };
-  foot.insertBefore(span, foot.firstChild);
-  foot.appendChild(out);
-}
 
+  // 头像 + 名字：点开个人页（退出也在里面）
+  const box = document.createElement('div');
+  box.className = 'rail-me';
+  box.id = 'rail-me';
+  box.title = me ? (me.name + ' · ' + roleLabel + ' · ' + me.email) : '未登录';
+  const ava = document.createElement('span');
+  ava.className = 'me-ava';
+  ava.textContent = String((me && (me.name || me.email)) || '员').slice(0, 1);
+  const nm = document.createElement('span');
+  nm.className = 'me-name';
+  nm.textContent = me ? (me.name || me.email) : '未登录';
+  const caret = document.createElement('span');
+  caret.className = 'me-caret';
+  caret.textContent = '›';
+  box.appendChild(ava); box.appendChild(nm); box.appendChild(caret);
+  box.onclick = () => openPageTab('profile');
+  foot.parentNode.insertBefore(box, foot);
+
+  // 底部只剩设置与版本，退出已进个人页
+  foot.querySelectorAll('button').forEach((b) => {
+    if (b.textContent.trim() === '退出') b.remove();
+  });
+}
 function webEditor(n) {
   if (!window.__PG_WEB__ || !(window.PGPerm ? PGPerm.can('node.edit') : window.__PG_CAN_WRITE__()) || !n) return null;
 
@@ -3733,6 +3752,17 @@ async function bundleExport(mode) {
 
   const ra = document.getElementById('rail-audit');
   if (ra) ra.onclick = renderAudit;
+  const rp = document.getElementById('rail-pending');
+  if (rp) rp.onclick = () => switchRight('pending');
+  const meBox = document.getElementById('rail-me');
+  if (meBox) meBox.onclick = () => openPageTab('profile');
+  const me0 = (window.__PG_ME__ && window.__PG_ME__()) || null;
+  if (me0) {
+    const nm = document.getElementById('me-name');
+    const av = document.getElementById('me-ava');
+    if (nm) nm.textContent = me0.name || me0.email || '未登录';
+    if (av) av.textContent = String(me0.name || me0.email || '员').slice(0, 1);
+  }
   const rm = document.getElementById('rail-members');
   if (rm) {
     rm.onclick = () => { if (window.PGPerm ? PGPerm.can('member.view') : window.__PG_IS_ADMIN__()) renderMembers(); else toast('只有管理员能看成员'); };
@@ -5309,19 +5339,6 @@ async function renderFiles() {
     toast('已新建文件夹');
     renderFiles();
   };
-  if (filesState.dir) {
-    const upBtn = document.createElement('button');
-    upBtn.className = 'btn ghost small';
-    upBtn.textContent = '← 上级';
-    upBtn.title = '回到上一级';
-    upBtn.onclick = () => {
-      const segs = filesState.dir.split('/');
-      segs.pop();
-      filesState.dir = segs.join('/');
-      renderFiles();
-    };
-    bar.appendChild(upBtn);
-  }
   const tr = document.createElement('button');
   tr.className = 'btn ghost small';
   tr.textContent = '回收站';
@@ -5329,10 +5346,30 @@ async function renderFiles() {
   bar.appendChild(up); bar.appendChild(nf); bar.appendChild(tr);
   body.appendChild(bar);
 
+  // 上级目录（单独一行，和文件行同尺寸）
+  if (filesState.dir) {
+    const up = document.createElement('div');
+    up.className = 'fb-row fb-up';
+    up.innerHTML = '<span class="fb-ico">↥</span><span class="fb-main"><span class="fb-name">..</span>'
+      + '<span class="fb-meta">返回上级</span></span>';
+    up.onclick = () => {
+      const segs = filesState.dir.split('/');
+      segs.pop();
+      filesState.dir = segs.join('/');
+      renderFiles();
+    };
+    body.appendChild(up);
+  }
+
+  // 面板窄的时候，元信息换到第二行，不再把文件名挤成省略号
+  const narrow = (body.clientWidth || 420) < 400;
+  const tagNarrow = (el) => { if (narrow) el.classList.add('narrow'); return el; };
+
   // 目录
   (d.dirs || []).forEach((dir) => {
     const row = document.createElement('div');
     row.className = 'fb-row fb-dir';
+    tagNarrow(row);
     row.innerHTML = '<span class="fb-ico">📁</span><span class="fb-main"><span class="fb-name">' + esc2(dir.name) + '</span></span>';
     const acts = document.createElement('span');
     acts.className = 'fb-acts';
@@ -5361,6 +5398,7 @@ async function renderFiles() {
   (d.files || []).forEach((f) => {
     const row = document.createElement('div');
     row.className = 'fb-row fb-file';
+    tagNarrow(row);
     row.innerHTML = '<span class="fb-ico">📄</span>'
       + '<span class="fb-main" title="' + esc2(f.path) + '">'
       + '<span class="fb-name">' + esc2(f.name) + '</span>'
@@ -5579,6 +5617,10 @@ async function onCardClick(id) {
   draw();
 
   const tab = rightTab();
+  if (node.project && node.project !== curProject) {
+    setProject(node.project);
+    await new Promise((r) => setTimeout(r, 60));
+  }
   const files = await filesOfNode(id);
 
   if (tab === 'detail') {
@@ -5590,6 +5632,7 @@ async function onCardClick(id) {
     return;
   }
   if (tab === 'files') {
+    try { await renderFiles(); } catch (e) {}
     highlightFileRows(files.map((f) => f.id));
   }
 }
@@ -5675,6 +5718,7 @@ function highlightFileRows(ids) {
 }
 
 window.__PG_TABS__ = function () { return tabList.map(function (t) { return t.kind + ':' + t.key; }).join('|') + ' active=' + activeTab; };
+window.__PG_FILES_DIR__ = function (d) { filesState.dir = d; renderFiles(); };
 window.__PG_OPEN_PAGE__ = openPageTab;
 window.__PG_LINK__ = { onCardClick, openNodeFiles, onFileClick, highlightFileRows, openFileById, openFileTab };
 
