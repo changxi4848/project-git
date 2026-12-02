@@ -33,8 +33,8 @@ function applyPendingRestore() {
   let info = null;
   try { info = JSON.parse(fs.readFileSync(PENDING_RESTORE, 'utf8')); } catch (e) { info = null; }
   if (!info || !info.file) { try { fs.unlinkSync(PENDING_RESTORE); } catch (e) {} return null; }
-  const src = path.join(DATA_DIR_FOR_RESTORE, 'backups', path.basename(String(info.file)));
-  if (!fs.existsSync(src)) {
+  const src = BACKUP.resolveBackup(DATA_DIR_FOR_RESTORE, info.file);
+  if (!src) {
     try { fs.unlinkSync(PENDING_RESTORE); } catch (e) {}
     return { ok: false, file: info.file, error: '备份文件不存在，已取消恢复' };
   }
@@ -1356,7 +1356,7 @@ async function handleApi(req, res, url, user) {
 
   if (p === '/api/admin/backups') {
     if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能看备份' });
-    return sendJson(res, 200, { dir: BACKUP.backupDir(DB.DATA_DIR), items: BACKUP.listBackups(DB.DATA_DIR), fileSets: BACKUP.listFileBackups(DB.DATA_DIR) });
+    return sendJson(res, 200, { dir: BACKUP.backupDir(DB.DATA_DIR), items: BACKUP.listBackups(DB.DATA_DIR), snapshots: BACKUP.listSnapshots(DB.DATA_DIR), fileSets: BACKUP.listFileBackups(DB.DATA_DIR) });
   }
 
   if (p === '/api/admin/restore/preview') {

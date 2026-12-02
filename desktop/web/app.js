@@ -2884,13 +2884,13 @@ async function renderMembers() {
     const list = bk.querySelector('#pg-bk-list');
     const d = await fetch('/api/admin/backups', { credentials: 'same-origin' }).then((x) => x.json());
     if (d.error) { info.textContent = d.error; return; }
-    info.textContent = '共 ' + (d.items || []).length + ' 份备份 · 目录 ' + d.dir;
+    info.textContent = '共 ' + (d.items || []).length + ' 份备份 · ' + (d.snapshots || []).length + ' 份恢复前存档 · 目录 ' + d.dir;
     list.innerHTML = '';
-    (d.items || []).forEach((x) => {
+    const renderRow = (x, isSnap) => {
       const row = document.createElement('div');
       row.className = 'pg-sync-row';
       row.innerHTML = '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
-        + esc2(x.file) + '（' + x.sizeKb + ' KB · ' + esc2(String(x.mtime).replace('T', ' ').slice(0, 19)) + '）</span>';
+        + (x.kind === 'snapshot' ? '⏪ ' : '') + esc2(x.file) + '（' + x.sizeKb + ' KB · ' + esc2(String(x.mtime).replace('T', ' ').slice(0, 19)) + (x.kind === 'snapshot' ? ' · 恢复前存档' : '') + '）</span>';
       const vb = document.createElement('button');
       vb.className = 'btn ghost small';
       vb.id = 'pg-bk-verify';
@@ -2926,7 +2926,10 @@ async function renderMembers() {
       row.appendChild(rb);
       row.appendChild(res);
       list.appendChild(row);
-    });
+    };
+
+    (d.items || []).forEach((x) => renderRow(x, false));
+    (d.snapshots || []).forEach((x) => renderRow(x, true));
     if (!(d.items || []).length) list.textContent = '还没有备份。';
   }
   bk.querySelector('#pg-bk-refresh').onclick = refreshBackups;

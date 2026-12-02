@@ -5,6 +5,26 @@ const path = require('path');
 
 function backupDir(dataDir) { return path.join(dataDir, 'backups'); }
 
+function resolveBackup(dataDir, file) {
+  const name = path.basename(String(file));
+  const inBackups = path.join(backupDir(dataDir), name);
+  if (fs.existsSync(inBackups)) return inBackups;
+  const inData = path.join(dataDir, name);
+  if (/^app\.db\.before-restore-/.test(name) && fs.existsSync(inData)) return inData;
+  return null;
+}
+
+function listSnapshots(dataDir) {
+  if (!fs.existsSync(dataDir)) return [];
+  return fs.readdirSync(dataDir)
+    .filter((f) => /^app\.db\.before-restore-.*\.db$/.test(f))
+    .map((f) => {
+      const st = fs.statSync(path.join(dataDir, f));
+      return { file: f, kind: 'snapshot', sizeKb: Math.round(st.size / 1024), mtime: st.mtime.toISOString() };
+    })
+    .sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)));
+}
+
 function listBackups(dataDir) {
   const dir = backupDir(dataDir);
   if (!fs.existsSync(dir)) return [];
@@ -47,8 +67,8 @@ function listFileBackups(dataDir) {
 /* 打开备份做完整性校验：integrity_check + 关键表计数 */
 function verifyBackup(dataDir, file) {
   const { DatabaseSync } = require('node:sqlite');
-  const p = path.join(backupDir(dataDir), file);
-  if (!fs.existsSync(p)) return { ok: false, error: '文件不存在' };
+  const p = resolveBackup(dataDir, file);
+  if (!p) return { ok: false, error: '文件不存在' };
   let db = null;
   try {
     db = new DatabaseSync(p, { readOnly: true });
@@ -70,8 +90,8 @@ function verifyBackup(dataDir, file) {
 /* 只读打开备份，取一份"梗概"用于恢复前预演 */
 function readBackupBrief(dataDir, file) {
   const { DatabaseSync } = require('node:sqlite');
-  const p = path.join(backupDir(dataDir), path.basename(String(file)));
-  if (!fs.existsSync(p)) return { ok: false, error: '备份不存在' };
+  const p = resolveBackup(dataDir, file);
+  if (!p) return { ok: false, error: '备份不存在' };
   let db = null;
   try {
     db = new DatabaseSync(p, { readOnly: true });
@@ -142,4 +162,4 @@ function prune(dataDir, keep) {
   return drop.map((x) => x.f);
 }
 
-module.exports = { backupDir, listBackups, listFileBackups, backupFiles, readBackupBrief, createBackup, dailyBackup, prune, verifyBackup };
+module.exports = { backupDir, resolveBackup, listSnapshots, listBackups, listFileBackups, backupFiles, readBackupBrief, createBackup, dailyBackup, prune, verifyBackup };

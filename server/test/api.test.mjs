@@ -305,6 +305,7 @@ test('备份：管理员可立即备份并列出，只读 403', async () => {
   const before = await api('/api/admin/backups', { cookie: a.cookie });
   assert.equal(before.status, 200);
   assert.ok(Array.isArray(before.json.items));
+  assert.ok(Array.isArray(before.json.snapshots), '应返回恢复前存档列表');
 
   const r = await api('/api/admin/backup', { method: 'POST', cookie: a.cookie });
   assert.equal(r.status, 200);
