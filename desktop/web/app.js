@@ -2462,8 +2462,10 @@ async function renderMembers() {
       }).then((x) => x.json());
       applyBtn.disabled = false; applyBtn.textContent = '应用选中（用桌面版覆盖）';
       if (r.error) return toast(r.error);
-      toast('已应用 ' + r.applied + ' 条' + (r.skipped ? '，跳过 ' + r.skipped + ' 条' : ''));
+      const rows = (r.items || []).map((x) => ({ nodeId: x.id, text: '✓ ' + (x.title || x.id) + '（版本 ' + x.version + '）' }));
+      (r.skippedItems || []).forEach((x) => rows.push({ text: '— 跳过：' + (x.title || x.id) + '（' + x.reason + '）' }));
       await refreshState();
+      showSyncReceipt('已应用到团队版', '写入 ' + r.applied + ' 条' + (r.skipped ? '，跳过 ' + r.skipped + ' 条' : '') + '；点条目可在图上定位', rows);
       refreshDiff();
     };
     bar.appendChild(applyBtn);
@@ -2539,7 +2541,14 @@ async function renderMembers() {
           credentials: 'same-origin', body: JSON.stringify({ ids, onConflict: strategy }),
         }).then((x) => x.json());
         if (r.error) return toast(r.error);
-        toast('已导入 ' + r.imported + ' 个文件' + (r.skipped ? '，跳过 ' + r.skipped : ''));
+        const rows = [];
+        (r.items || []).forEach((x) => {
+          rows.push({ text: '✓ ' + x.name + '（新增引用 ' + x.newRefs + ' 条）' });
+          (x.movedRefs || []).forEach((m) => rows.push({ nodeId: m.nodeId, text: '   ↳ 引用已迁到：' + m.title }));
+        });
+        (r.skippedItems || []).forEach((x) => rows.push({ text: '— 跳过：' + (x.id || '') + '（' + x.reason + '）' }));
+        if (rows.length) showSyncReceipt('文件导入完成', '导入 ' + r.imported + ' 个' + (r.skipped ? '，跳过 ' + r.skipped + ' 个' : ''), rows);
+        else toast('没有需要导入的文件');
         refreshRes();
       });
     };
@@ -3092,4 +3101,35 @@ function showSyncPlan(summary, lines, onConfirm) {
     await onConfirm();
     mask.remove();
   };
+}
+
+
+/* 同步回执：列出这次到底动了什么，点节点可跳过去 */
+function showSyncReceipt(title, summary, rows) {
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg';
+  box.innerHTML = '<h3>' + esc2(title) + '</h3><div class="pg-dlg-sub">' + esc2(summary) + '</div>'
+    + '<div class="pg-sync-plan-list"></div>'
+    + '<div class="pg-dlg-actions"><button class="btn primary small" data-a="ok">知道了</button></div>';
+  const list = box.querySelector('.pg-sync-plan-list');
+  (rows || []).forEach((r) => {
+    const el = document.createElement('div');
+    el.className = 'pg-sync-row' + (r.nodeId ? ' add' : '');
+    el.textContent = r.text;
+    if (r.nodeId) {
+      el.style.cursor = 'pointer';
+      el.title = '点击在图上定位';
+      el.onclick = () => {
+        mask.remove();
+        if (S.nodes.some((n) => n.id === r.nodeId)) { select(r.nodeId); focusNode(r.nodeId); switchRight('detail'); }
+      };
+    }
+    list.appendChild(el);
+  });
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  box.querySelector('[data-a="ok"]').onclick = () => mask.remove();
+  mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
 }

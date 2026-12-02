@@ -163,6 +163,32 @@ test('同名冲突：默认跳过，keep-both 会改名并存', async () => {
   assert.match(both.json.items[0].name, /（桌面版）/);
 });
 
+test('导入回执：说明搬了哪些引用、影响哪些节点', async () => {
+  const a = await login('admin@sync', 'sync-admin-pass');
+  const r = await api('/api/sync/resources', { cookie: a.cookie });
+  const target = r.json.onlyDesktop[0];
+  if (!target) return; // 前面用例已导入过时跳过
+
+  const imp = await api('/api/sync/resources/import', { method: 'POST', cookie: a.cookie, body: { ids: [target.id] } });
+  assert.equal(imp.status, 200);
+  if (!imp.json.imported) return;
+  const item = imp.json.items[0];
+  assert.ok(Array.isArray(item.movedRefs), '应回执 movedRefs');
+  item.movedRefs.forEach((x) => assert.ok(x.title, '回执里带节点标题'));
+  assert.equal(typeof item.newRefs, 'number');
+});
+
+test('应用回执：返回每条被写入的节点标题与版本', async () => {
+  const a = await login('admin@sync', 'sync-admin-pass');
+  const r = await api('/api/sync/apply', { method: 'POST', cookie: a.cookie, body: { ids: ['n1'] } });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.applied, 1);
+  const it = r.json.items[0];
+  assert.equal(it.id, 'n1');
+  assert.ok(it.title, '回执要带标题');
+  assert.equal(typeof it.version, 'number');
+});
+
 test('导入前预演影响：replace 会列出将被迁移引用的节点', async () => {
   const a = await login('admin@sync', 'sync-admin-pass');
 

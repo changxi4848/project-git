@@ -972,7 +972,11 @@ async function handleApi(req, res, url, user) {
         try { if (conflict.absPath && fs.existsSync(conflict.absPath)) fs.unlinkSync(conflict.absPath); } catch (e) {}
       }
       DB.writeAudit(db, { user, action: 'resource.import', projectId: row.project, after: { id: newId, name: row.name } });
-      imported.push({ id: newId, name: row.name });
+      imported.push({
+        id: newId, name: row.name, size: row.size || 0,
+        movedRefs: oldRefs.map((r) => ({ nodeId: r.nodeId, title: (DB.getNode(db, r.nodeId) || {}).title || r.nodeId })),
+        newRefs: (desk.refs || []).filter((r) => r.resourceId === rid).length,
+      });
     });
     return sendJson(res, 200, { ok: true, strategy, imported: imported.length, skipped: skipped.length, items: imported, skippedItems: skipped });
   }
@@ -991,13 +995,13 @@ async function handleApi(req, res, url, user) {
     const applied = [], skipped = [];
     ids.forEach((id) => {
       const n = byId.get(id);
-      if (!n) { skipped.push({ id, reason: '桌面版没有这条' }); return; }
+      if (!n) { skipped.push({ id, title: id, reason: '桌面版没有这条' }); return; }
       const before = DB.getNode(db, id);
       const payload = Object.assign({}, n);
       delete payload._version; delete payload._project;
       const version = DB.upsertNode(db, payload, user);
       DB.writeAudit(db, { user, action: 'sync.apply', projectId: payload.project, nodeId: id, before, after: payload });
-      applied.push({ id, version });
+      applied.push({ id, title: payload.title || id, version, project: payload.project });
     });
     return sendJson(res, 200, { ok: true, applied: applied.length, skipped: skipped.length, items: applied, skippedItems: skipped });
   }
