@@ -2117,6 +2117,24 @@ function onProjectSwitched() {
   else if (tab === 'inbox') renderInboxPanel();
 }
 
+/* 搜索框是 textarea：Enter 提交、Esc 清空 */
+function bindSearchBox() {
+  const q = document.getElementById('rail-q');
+  if (!q || q.dataset.bound) return;
+  q.dataset.bound = '1';
+  q.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const v = q.value.trim();
+      if (!v) return;
+      if (typeof runSearch === 'function') runSearch(v);
+      else if (typeof doSearch === 'function') doSearch(v);
+      q.blur();
+    }
+    if (e.key === 'Escape') { q.value = ''; q.blur(); }
+  });
+}
+
 function clearRightTabs() {
   document.querySelectorAll('.rtabs .rt').forEach((el) => el.classList.remove('on'));
 }
@@ -4352,6 +4370,8 @@ const ACT_CN = {
 };
 
 async function renderRecent(scopeAll) {
+  window.__PG_NO_TAB__ = true;
+  try { clearRightTabs(); } catch (e) {}
   switchRight('detail');
   const title = document.getElementById('p-title');
   const meta = document.getElementById('p-meta');
@@ -6076,6 +6096,7 @@ async function uploadToPending(files) {
     }
   }
   pendingBusy = false;
+  reportClient('upload', { ok, fail, firstErr });
   if (fail && !ok) toast('上传失败：' + (firstErr || '原因不明'));
   toast('已收进待处理库：' + ok + (fail ? '，失败 ' + fail : ''));
   refreshDock();
@@ -6156,8 +6177,17 @@ function renderPendingPage(box) {
   const wrap = document.createElement('div');
   wrap.className = 'pg-page-sec';
   wrap.innerHTML = '<h3>待处理库</h3><div class="pg-page-hint">拖进来的文件会先落在这里；AI 判断项目与卡片类型后自动长卡，也可以手动指定。</div>'
+    + '<div class="pg-row" style="margin:6px 0 10px"><button class="btn primary small" id="pg-pick">选择文件上传…</button>'
+    + '<span class="pg-tip">或者直接把文件拖进窗口任意位置</span></div>'
     + '<div class="pending-list" id="pending-body"></div><div class="pg-tip" id="pending-meta"></div>';
   box.appendChild(wrap);
+  const pick = wrap.querySelector('#pg-pick');
+  if (pick) pick.onclick = () => {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.multiple = true;
+    inp.onchange = () => uploadToPending(Array.prototype.slice.call(inp.files || []));
+    inp.click();
+  };
   renderPending(wrap.querySelector('#pending-body'), wrap.querySelector('#pending-meta'));
 }
 
@@ -6183,6 +6213,16 @@ async function refreshDock() {
   } catch (e) {}
 }
 
+/* 客户端诊断上报（拖拽之类拿不到错误的地方用它） */
+function reportClient(kind, data) {
+  try {
+    fetch('/api/clientlog', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin', body: JSON.stringify({ kind, data }),
+    });
+  } catch (e) {}
+}
+
 /* 全屏投放层：只有拖文件进窗口才出现 */
 function initDropOverlay() {
   if (document.getElementById('pg-drop-overlay')) return;
@@ -6199,6 +6239,18 @@ function initDropOverlay() {
     if (dt.types && Array.prototype.indexOf.call(dt.types, 'Files') >= 0) return true;
     return !!(dt.items && Array.prototype.some.call(dt.items, (i) => i.kind === 'file'));
   };
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    depth = 0;
+    ov.classList.remove('on');
+    let files = [];
+    try { files = Array.prototype.slice.call((e.dataTransfer && e.dataTransfer.files) || []); } catch (err) { files = []; }
+    reportClient('drop', { count: files.length, types: (e.dataTransfer && e.dataTransfer.types) ? Array.prototype.slice.call(e.dataTransfer.types) : null });
+    if (files.length) flyToDock(files, e.clientX, e.clientY);
+    else toast('没有读到文件，请从资源管理器中拖单个文件（文件夹不支持）');
+  };
+
   window.addEventListener('dragenter', (e) => {
     if (!hasFiles(e)) return;
     e.preventDefault();
@@ -6215,16 +6267,10 @@ function initDropOverlay() {
     depth = Math.max(0, depth - 1);
     if (!depth) ov.classList.remove('on');
   });
-  window.addEventListener('drop', (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    depth = 0;
-    ov.classList.remove('on');
-    const files = Array.prototype.slice.call((e.dataTransfer && e.dataTransfer.files) || []);
-    if (files.length) flyToDock(files, e.clientX, e.clientY);
-    else toast('没有读到文件，请从资源管理器直接拖文件（不要拖文件夹）');
-  });
+  // 蒙层本身就是投放目标，避免 drop 落在别处被吞
+  ov.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  ov.addEventListener('drop', handleDrop);
+  window.addEventListener('drop', handleDrop);
 }
 
 /* 文件飞向左下角停靠点的过渡动画 */
@@ -6314,3 +6360,19 @@ async function renderInboxPanel() {
   sec('出处失效', b.brokenSource, 'bad');
   sec('没有简介', b.noSummary, 'info');
 }
+
+/* 全局关闭浮层菜单（导出菜单、卡片右键、文件右键） */
+function closeAllMenus() {
+  document.querySelectorAll('.pg-menu').forEach((n) => n.remove());
+  const fm = document.getElementById('pg-file-menu');
+  if (fm) fm.remove();
+}
+document.addEventListener('mousedown', (e) => {
+  document.querySelectorAll('.pg-menu').forEach((m) => { if (!m.contains(e.target)) m.remove(); });
+  const fm = document.getElementById('pg-file-menu');
+  if (fm && !fm.contains(e.target)) fm.remove();
+}, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAllMenus(); });
+window.addEventListener('scroll', () => closeAllMenus(), true);
+window.addEventListener('resize', () => closeAllMenus());
+window.addEventListener('DOMContentLoaded', function () { setTimeout(bindSearchBox, 200); });
