@@ -998,3 +998,37 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 
 .pg-editor h4{white-space:nowrap; overflow:hidden}
 .pg-editor h4 > span, .pg-editor h4 > button{flex:0 0 auto}
+
+
+/* ---- 窄屏（≤900px）：右栏改成抽屉，把空间还给画布 ---- */
+#pg-sheet-btn{display:none}
+@media (max-width: 900px){
+  #right{
+    position:fixed !important; top:0; right:0; height:100%; width:88vw !important; max-width:380px;
+    z-index:70; background:#fff; transform:translateX(102%); transition:transform .18s ease;
+    box-shadow:-10px 0 28px rgba(15,23,42,.14); display:flex !important;
+  }
+  body.pg-sheet #right{transform:translateX(0)}
+  #pg-sheet-mask{display:none}
+  body.pg-sheet #pg-sheet-mask{display:block; position:fixed; inset:0; background:rgba(15,23,42,.18); z-index:60}
+  body.pg-sheet #pg-sheet-btn{display:none}
+  #pg-sheet-btn{
+    display:flex; position:fixed; right:14px; bottom:96px; z-index:80;
+    align-items:center; gap:6px; height:36px; padding:0 14px; border-radius:18px;
+    background:#1F3A5F; color:#fff; border:0; font:500 12.5px "Microsoft YaHei";
+    box-shadow:0 6px 18px rgba(31,58,95,.28); cursor:pointer;
+  }
+  #pg-sheet-btn:active{transform:translateY(1px)}
+  .splitter{display:none}
+  #rail{min-width:150px !important; max-width:170px !important}
+}
+
+#pg-sheet-close{display:none}
+@media (max-width: 900px){
+  body.pg-sheet #pg-sheet-close{
+    display:flex; position:absolute; top:6px; right:8px; z-index:90; width:24px; height:24px;
+    align-items:center; justify-content:center; border-radius:12px; border:1px solid #E1E9F3;
+    background:#fff; color:#5B6673; font-size:15px; line-height:1; cursor:pointer;
+  }
+  body.pg-sheet #pg-sheet-close:hover{background:#F2F7FD; color:#1F3A5F}
+}

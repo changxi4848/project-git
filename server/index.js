@@ -356,6 +356,13 @@ const SHIM = `
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
   }
 
+  if (location.search.indexOf('sheet=1') >= 0) {
+    setTimeout(function () {
+      try { document.body.classList.add('pg-sheet'); } catch (e) {}
+      try { if (!document.getElementById('pg-sheet-mask')) { var m = document.createElement('div'); m.id = 'pg-sheet-mask'; document.body.appendChild(m); } } catch (e) {}
+    }, 2400);
+  }
+
   if (location.search.indexOf('hist=1') >= 0) {
     const hid = new URLSearchParams(location.search).get('hist') || location.search.split('hist=')[1];
     setTimeout(function () {

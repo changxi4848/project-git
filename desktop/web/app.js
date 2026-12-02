@@ -4496,3 +4496,31 @@ window.addEventListener('beforeunload', function (e) {
   } catch (err) {}
   return undefined;
 });
+
+/* 窄屏：右栏抽屉开关 */
+window.addEventListener('DOMContentLoaded', function () {
+  if (!window.__PG_WEB__) return;
+  const btn = document.createElement('button');
+  btn.id = 'pg-sheet-btn';
+  btn.type = 'button';
+  btn.textContent = '对话 / 详情';
+  document.body.appendChild(btn);
+  const mask = document.createElement('div');
+  mask.id = 'pg-sheet-mask';
+  document.body.appendChild(mask);
+  const closeBtn = document.createElement('button');
+  closeBtn.id = 'pg-sheet-close';
+  closeBtn.type = 'button';
+  closeBtn.title = '收起';
+  closeBtn.textContent = '×';
+  const rightEl = document.getElementById('right');
+  if (rightEl) rightEl.appendChild(closeBtn);
+  const close = () => { document.body.classList.remove('pg-sheet'); btn.textContent = '对话 / 详情'; };
+  closeBtn.onclick = close;
+  mask.onclick = close;
+  const sync = () => { btn.textContent = document.body.classList.contains('pg-sheet') ? '收起' : '对话 / 详情'; };
+  btn.onclick = function () { document.body.classList.toggle('pg-sheet'); sync(); };
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && document.body.classList.contains('pg-sheet')) close();
+  });
+});
