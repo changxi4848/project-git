@@ -164,6 +164,42 @@ node tools/test-layout-visual.js 200 # 连线是否穿卡、标签是否压卡
 
 ## 测试
 
+
+## 运维
+
+| 功能 | 入口 | 说明 |
+|---|---|---|
+| 健康检查 | `GET /api/health` | 免登录，返回 pid / 运行时长 / 库大小 / 内存 |
+| 启停 | `server/启动.vbs` / `server/停止.vbs` | 双击即可；启动会先探测，已在运行就不再起第二个；停止按 `server/data/server.pid` 精确停 |
+| 每日备份 | 自动 | 启动时做一次，保留最近 7 份，数据库 + 上传文件各一份快照 |
+| 手动备份 | 成员页「立即备份」/ `POST /api/admin/backup` | 生成 `manual-*.db` 与 `files-*` |
+| 校验备份 | 成员页「校验」/ `node tools/verify-backup.js --list` | `PRAGMA integrity_check` + 关键表计数 |
+| 恢复 | 成员页「恢复」→ 重启 | 先预演（丢失/找回/改回各多少条）→ 标记 → 重启时生效，覆盖前另存当前库 |
+| 恢复前存档 | 自动 | 每次恢复前留 `app.db.before-restore-*`，也出现在备份列表里，可再恢复回去 |
+| 存储占用 | 成员页 | 数据库 / 备份 / 存档 / 上传文件分别统计，超 200MB 提醒（`PG_STORAGE_WARN_MB`） |
+| 压缩数据库 | 成员页「压缩数据库」/ `POST /api/admin/vacuum` | WAL checkpoint + VACUUM，实测 5.8MB → 240KB |
+| 打包导出 | 左栏「打包导出」/ `GET /api/export/:id?bundle=1` | zip：README + 项目 md + project.json + manifest + files/；可选 `&referenced=1` 只打已引用文件 |
+| 导出前预检 | `GET /api/export-check?project=` | 列出服务器上找不到的原文文件 |
+
+恢复命令行（服务未运行时）：
+
+```bash
+node tools/restore-backup.js --list
+node tools/restore-backup.js --file app-20261202.db [--with-files]
+```
+
+## 测试总览
+
+```bash
+node --test server/test/api.test.mjs    # 27 条：权限/版本冲突/审计/回滚/未读/搜索/待归类/上传/备份/恢复/存储/压缩/导出
+node --test server/test/sync.test.mjs   # 9 条：差异/选择性应用/资源导入/冲突策略/替换迁移/预演/回执
+node tools/test-layout.js               # 布局不变量 10 条
+node tools/test-layout-fuzz.js 200      # 真实项目 + 200 变体
+node tools/test-layout-visual.js 200    # 连线穿卡 / 标签压卡
+node tools/test-visible.js              # 视口裁剪判定
+node tools/perf-big.js 3000             # 大项目布局压测（跑完自动清理）
+```
+
 ## 已知边界
 
 
