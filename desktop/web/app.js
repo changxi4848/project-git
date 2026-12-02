@@ -3435,7 +3435,57 @@ async function renderInbox() {
   };
 
   section('没有出处', d.buckets.noSource || [], (x) => rowOf(x, '无原文'));
-  section('出处失效', d.buckets.brokenSource || [], (x) => rowOf(x, '丢 ' + x.lost + ' 个文件'));
+  if (body) body.appendChild(h4('出处失效（' + (d.buckets.brokenSource || []).length + '）'));
+  if (!(d.buckets.brokenSource || []).length) {
+    if (body) body.appendChild(div('summary', '没有。'));
+  } else {
+    (d.buckets.brokenSource || []).forEach((x) => {
+      const row = document.createElement('div');
+      row.className = 'res-row broken-row';
+      row.innerHTML = '<span class="res-name" title="点击定位">' + esc2(x.title || x.id) + '</span>'
+        + '<span class="res-size">丢 ' + x.lost + ' 个文件</span>';
+      const nameEl = row.querySelector('.res-name');
+      nameEl.style.cursor = 'pointer';
+      nameEl.onclick = () => gotoNode(x.id);
+
+      const re = document.createElement('button');
+      re.className = 'btn ghost small';
+      re.textContent = '重新上传';
+      re.onclick = () => {
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.onchange = async () => {
+          const f = inp.files && inp.files[0];
+          if (!f) return;
+          if (f.size > 30 * 1024 * 1024) return toast('文件超过 30MB');
+          const up = await window.api.upload(f.name, f);
+          if (!up || up.error) return toast((up && up.error) || '上传失败');
+          await window.api.resourceAttach({ projectId: curProject, nodeId: x.id, resourceId: up.resource.id, locator: { kind: 'whole' } });
+          const det = await window.api.resourceDetach({ nodeId: x.id });
+          toast('已换成新文件' + (det && det.removed ? '（清掉 ' + det.removed + ' 条旧引用）' : ''));
+          await refreshState();
+          renderInbox();
+        };
+        inp.click();
+      };
+
+      const del = document.createElement('button');
+      del.className = 'btn ghost small';
+      del.textContent = '清除引用';
+      del.onclick = async () => {
+        if (!confirm('清掉这条的失效引用？记录本身保留。')) return;
+        const r = await window.api.resourceDetach({ nodeId: x.id });
+        if (r && r.error) return toast(r.error);
+        toast('已清除 ' + (r.removed || 0) + ' 条引用');
+        await refreshState();
+        renderInbox();
+      };
+
+      row.appendChild(re);
+      row.appendChild(del);
+      if (body) body.appendChild(row);
+    });
+  }
   section('没有简介', d.buckets.noSummary || [], (x) => rowOf(x, ''));
 
   const badge = document.getElementById('inbox-n');

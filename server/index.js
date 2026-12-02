@@ -196,7 +196,7 @@ const SHIM = `
     resourceScan: () => ({ error: '团队版不支持扫描本机目录' }),
     resourceRegister: () => ({ error: '团队版不支持登记本机文件' }),
     resourceAttach: (p) => J('/api/refs', { method: 'POST', body: JSON.stringify(p) }),
-    resourceDetach: () => ({ error: '暂不支持' }),
+    resourceDetach: (p) => J('/api/refs/detach', { method: 'POST', body: JSON.stringify(p) }),
     createProject: (p) => J('/api/projects', { method: 'POST', body: JSON.stringify(p) }),
     deleteProject: (p) => J('/api/projects/' + encodeURIComponent(p.id), { method: 'DELETE' }),
     clearAll: () => ({ error: '不支持清空' }),
@@ -797,6 +797,20 @@ async function handleApi(req, res, url, user) {
     DB.writeAudit(db, { user, action: 'ref.attach', projectId: ref.projectId, nodeId: ref.nodeId, after: ref });
     return sendJson(res, 200, { ok: true, ref });
   }
+  if (p === '/api/refs/detach' && req.method === 'POST') {
+    if (!need(AUTH.can.write(user), '只读账号不能改引用')) return;
+    const b = await readJson(req);
+    if (!b.nodeId) return sendJson(res, 400, { error: '缺少 nodeId' });
+    const before = DB.listRefs(db, null).filter((r) => r.nodeId === b.nodeId && (!b.resourceId || r.resourceId === b.resourceId));
+    let removed = 0;
+    before.forEach((r) => {
+      db.prepare('DELETE FROM refs WHERE id = ?').run(r.id);
+      removed++;
+    });
+    if (removed) DB.writeAudit(db, { user, action: 'ref.detach', projectId: before[0].projectId, nodeId: b.nodeId, before: before.map((r) => ({ resourceId: r.resourceId })) });
+    return sendJson(res, 200, { ok: true, removed });
+  }
+
   if (p === '/api/coverage') {
     const pid = url.searchParams.get('project');
     const items = DB.listResources(db, pid);

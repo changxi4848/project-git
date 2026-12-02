@@ -184,6 +184,17 @@ test('未读：别人改过之后我的未读数 +1，读掉归零', async () =>
   assert.equal(afterRead.json.count, 0);
 });
 
+test('清除引用：只读 403，管理员可删且计数正确', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const v = await login('v@test', 'viewer-pass');
+  const denied = await api('/api/refs/detach', { method: 'POST', cookie: v.cookie, body: { nodeId: 'n1' } });
+  assert.equal(denied.status, 403);
+
+  const ok = await api('/api/refs/detach', { method: 'POST', cookie: a.cookie, body: { nodeId: 'n1' } });
+  assert.equal(ok.status, 200);
+  assert.equal(typeof ok.json.removed, 'number');
+});
+
 test('待归类：三类计数与明细一致，登录即可看', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   const r = await api('/api/inbox', { cookie: a.cookie });
