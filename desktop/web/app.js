@@ -18,6 +18,7 @@ const GAP_X = 186, GAP_Y = 190;
 let S = { projects: [], types: [], nodes: [], edges: [] };
 let lastSearchTerm = '';
 let editorState = { id: null, dirty: false };
+let editorOpen = false;
 let model = { items: [], links: [], byId: new Map(), bounds: null };
 let canvas, ctx, W = 0, H = 0, dpr = 1;
 const cam = { x: 0, y: 0, k: 1 };
@@ -772,6 +773,7 @@ window.addEventListener('DOMContentLoaded', function () {
 });
 
 function select(id) {
+  if (id !== editorState.id) editorOpen = false;
   if (window.__PG_WEB__ && editorState.dirty && editorState.id && editorState.id !== id) {
     const ok = window.confirm('这条还有未保存的修改，离开就丢了。仍要打开另一条吗？');
     if (!ok) return;
@@ -2179,11 +2181,29 @@ function webUserBar() {
 
 function webEditor(n) {
   if (!window.__PG_WEB__ || !(window.PGPerm ? PGPerm.can('node.edit') : window.__PG_CAN_WRITE__()) || !n) return null;
+
+  if (!editorOpen) {
+    editorState.id = n.id;   // 记住当前节点，避免点「编辑」时被误判为切换节点
+    const bar = document.createElement('div');
+    bar.className = 'pg-editbar';
+    const btn = document.createElement('button');
+    btn.className = 'btn ghost small';
+    btn.id = 'pg-e-open';
+    btn.textContent = '✎ 编辑这条';
+    btn.onclick = () => { editorOpen = true; select(n.id); };
+    const hint = document.createElement('span');
+    hint.className = 'pg-tip';
+    hint.textContent = n._updatedAt ? ('最后修改：' + (n._updatedBy || '-') + ' · ' + String(n._updatedAt).replace('T', ' ').slice(0, 16)) : '';
+    bar.appendChild(btn);
+    bar.appendChild(hint);
+    return bar;
+  }
   const box = document.createElement('div');
   box.className = 'pg-editor';
   editorState = { id: n.id, dirty: false };
   box.innerHTML = ''
-    + '<h4>编辑（团队版）<span class="pg-dirty" id="pg-e-dirty" style="display:none">● 未保存</span></h4>'
+    + '<h4>编辑（团队版）<span class="pg-dirty" id="pg-e-dirty" style="display:none">● 未保存</span>'
+    + '<button class="btn ghost small pg-collapse" id="pg-e-collapse">收起</button></h4>'
     + '<label class="pg-l">标题<input id="pg-e-title" value="' + esc2(n.title || '') + '"></label>'
     + '<div class="pg-row">'
     + '<label class="pg-l">类型<select id="pg-e-type">'
@@ -2332,6 +2352,14 @@ function webEditor(n) {
     ? ('最后修改：' + (n._updatedBy || '-') + ' · ' + String(n._updatedAt).replace('T', ' ').slice(0, 16))
     : '还没有被修改过';
   box.appendChild(lastLine);
+
+  const collapse = box.querySelector('#pg-e-collapse');
+  if (collapse) collapse.onclick = () => {
+    if (editorState.dirty && !window.confirm('还有未保存的修改，收起就丢了。仍要收起吗？')) return;
+    editorState = { id: editorState.id, dirty: false };
+    editorOpen = false;
+    select(n.id);
+  };
 
   const markDirty = () => {
     editorState.dirty = true;

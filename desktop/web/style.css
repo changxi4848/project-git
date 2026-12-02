@@ -731,3 +731,8 @@ textarea:focus, input:focus{border-color:#B9C4D6}
   border-radius:6px; font:400 12.5px "Microsoft YaHei"; color:#273448; cursor:pointer}
 .pg-mi:hover{background:#F2F6FB}
 .pg-mi.danger{color:#B42318}
+
+/* 收起态编辑条 */
+.pg-editbar{display:flex; align-items:center; gap:10px; margin-bottom:12px}
+.pg-editbar .pg-tip{margin:0}
+.pg-editor h4 .pg-collapse{margin-left:auto; font-size:11px; padding:1px 8px}
