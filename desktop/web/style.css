@@ -820,3 +820,13 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .pg-ask-chips button:hover{background:#F2F7FD; border-color:#CBDCEB; color:#1F3A5F}
 /* 模型/思考/权限 三个下拉：别把模型名截太狠 */
 #ask .row select, .ask-tools select{min-width:104px; max-width:170px; text-overflow:ellipsis}
+
+
+/* 成员页：备份目录与类型标签 */
+.bk-dir{display:block; margin-top:2px; color:#A8B2BD; font-size:10px; white-space:nowrap;
+  overflow:hidden; text-overflow:ellipsis; direction:rtl; text-align:left}
+.bk-kind{display:inline-block; font-size:9.5px; color:#5B6673; background:#EDF2F8; border-radius:4px; padding:0 4px}
+/* 资源对账摘要不出现"仅团队/版"这种断词 */
+.pg-editor .pg-tip{word-break:keep-all; overflow-wrap:anywhere; line-height:1.7}
+
+.nowrap{white-space:nowrap}

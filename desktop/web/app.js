@@ -2736,8 +2736,9 @@ async function renderMembers() {
     box.textContent = '正在比对…';
     const d = await fetch('/api/sync/diff', { credentials: 'same-origin' }).then((x) => x.json());
     if (d.error) { box.textContent = d.error; return; }
-    box.innerHTML = '桌面版 <b>' + d.desktop.nodes + '</b> 条 · 团队版 <b>' + d.server.nodes + '</b> 条 · '
-      + '新增 <b>' + d.counts.added + '</b> · 修改 <b>' + d.counts.changed + '</b> · 仅团队版 <b>' + d.counts.missing + '</b>';
+    const chip2 = (lab, v) => '<span class="nowrap">' + lab + ' <b>' + v + '</b></span>';
+    box.innerHTML = [chip2('桌面版', d.desktop.nodes + ' 条'), chip2('团队版', d.server.nodes + ' 条'),
+      chip2('新增', d.counts.added), chip2('修改', d.counts.changed), chip2('仅团队版', d.counts.missing)].join(' · ');
     list.innerHTML = '';
     const picked = new Set();
     const row = (item, txt, cls) => {
@@ -2808,8 +2809,9 @@ async function renderMembers() {
     const d = await fetch('/api/sync/resources', { credentials: 'same-origin' }).then((x) => x.json());
     if (d.error) { c.textContent = d.error; return; }
     const picked = new Set();
-    c.innerHTML = '桌面版 <b>' + d.desktop.items + '</b> 个文件 · 团队版 <b>' + d.server.items + '</b> 个 · '
-      + '仅桌面版 <b>' + d.counts.onlyDesktop + '</b> · 仅团队版 <b>' + d.counts.onlyServer + '</b> · 引用差异 <b>' + d.counts.refDiff + '</b>';
+    const chip = (lab, v) => '<span class="nowrap">' + lab + ' <b>' + v + '</b></span>';
+    c.innerHTML = [chip('桌面', d.desktop.items + ' 个'), chip('团队', d.server.items + ' 个'),
+      chip('仅桌面', d.counts.onlyDesktop), chip('仅团队', d.counts.onlyServer), chip('引用差', d.counts.refDiff)].join(' · ');
     list.innerHTML = '';
     (d.onlyDesktop || []).slice(0, 20).forEach((x) => {
       const el = document.createElement('label');
@@ -2900,13 +2902,18 @@ async function renderMembers() {
     const list = bk.querySelector('#pg-bk-list');
     const d = await fetch('/api/admin/backups', { credentials: 'same-origin' }).then((x) => x.json());
     if (d.error) { info.textContent = d.error; return; }
-    info.textContent = '共 ' + (d.items || []).length + ' 份备份 · ' + (d.snapshots || []).length + ' 份恢复前存档 · 目录 ' + d.dir;
+    info.innerHTML = '共 <b>' + (d.items || []).length + '</b> 份备份 · <b>' + (d.snapshots || []).length + '</b> 份恢复前存档'
+      + '<span class="bk-dir" title="' + esc2(d.dir) + '">' + esc2(d.dir) + '</span>';
     list.innerHTML = '';
     const renderRow = (x, isSnap) => {
       const row = document.createElement('div');
       row.className = 'pg-sync-row';
+      row.title = x.file;
       row.innerHTML = '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
-        + (x.kind === 'snapshot' ? '⏪ ' : '') + esc2(x.file) + '（' + x.sizeKb + ' KB · ' + esc2(String(x.mtime).replace('T', ' ').slice(0, 19)) + (x.kind === 'snapshot' ? ' · 恢复前存档' : '') + '）</span>';
+        + (function () {
+          const p = prettyBackupName(x.file);
+          return '<b>' + esc2(p.stamp) + '</b> <span class="bk-kind">' + esc2(p.kind) + '</span> · ' + x.sizeKb + ' KB';
+        })() + '</span>';
       const vb = document.createElement('button');
       vb.className = 'btn ghost small';
       vb.id = 'pg-bk-verify';
@@ -2959,9 +2966,9 @@ async function renderMembers() {
     const d = await fetch('/api/admin/storage', { credentials: 'same-origin' }).then((x) => x.json());
     if (d.error) { el.textContent = d.error; return; }
     const mb = (kb) => (kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB');
-    el.innerHTML = '存储：数据库 <b>' + mb(d.db.kb) + '</b> · 备份 <b>' + mb(d.backups.kb) + '</b>（' + d.backups.count + ' 份）'
-      + ' · 恢复前存档 <b>' + mb(d.snapshots.kb) + '</b>（' + d.snapshots.count + ' 份）'
-      + ' · 上传文件 <b>' + mb(d.files.kb) + '</b>（' + d.files.count + ' 个）'
+    el.innerHTML = '存储：库 <b>' + mb(d.db.kb) + '</b> · 备份 <b>' + mb(d.backups.kb) + '</b>/' + d.backups.count + ' 份'
+      + ' · 存档 <b>' + mb(d.snapshots.kb) + '</b>/' + d.snapshots.count + ' 份'
+      + ' · 文件 <b>' + mb(d.files.kb) + '</b>/' + d.files.count + ' 个'
       + ' · 合计 <b>' + mb(d.totalKb) + '</b>'
       + (d.overWarn ? ' · <span style="color:#B42318">超过提醒阈值 ' + mb(d.warnKb) + '</span>' : '');
   }
@@ -4061,3 +4068,18 @@ window.addEventListener('DOMContentLoaded', function () {
     if (typeof submitAsk === 'function') submitAsk();
   });
 });
+
+
+/* 备份文件名友好显示：manual-2026-12-02T09-06-56.db → 12-02 09:06 · 手动 */
+function prettyBackupName(file) {
+  const f = String(file);
+  const daily = f.match(/^app-(\d{4})(\d{2})(\d{2})\.db$/);
+  if (daily) return { stamp: daily[1] + '-' + daily[2] + '-' + daily[3], kind: '每日', full: f };
+  const m = f.match(/(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})/);
+  const stamp = m ? (m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5]) : String(file);
+  let kind = '每日';
+  if (String(file).startsWith('manual-')) kind = '手动';
+  if (String(file).startsWith('app.db.before-restore-')) kind = '恢复前存档';
+  if (/^app-\d{8}\.db$/.test(String(file))) kind = '每日';
+  return { stamp, kind, full: String(file) };
+}
