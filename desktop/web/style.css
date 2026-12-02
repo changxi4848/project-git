@@ -667,3 +667,18 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .pg-diff td.now{color:#B42318; text-decoration:line-through}
 .pg-diff td.to{color:#1E7A4B}
 .pg-dlg-actions{display:flex; justify-content:flex-end; gap:8px; margin-top:16px}
+
+
+/* 带操作按钮的提示 */
+.tox.act{position:fixed; left:50%; bottom:28px; transform:translateX(-50%); z-index:10001;
+  display:flex; align-items:center; gap:10px; background:#1F2A37; color:#fff; font-size:12.5px;
+  padding:10px 14px; border-radius:10px; box-shadow:0 12px 30px rgba(16,24,40,.28)}
+.tox.act button{border:0; background:#3F6FA8; color:#fff; font-size:12px; padding:4px 10px;
+  border-radius:7px; cursor:pointer}
+
+
+/* 断线横幅 */
+.pg-offline{display:none; position:fixed; top:0; left:0; right:0; z-index:10002; align-items:center;
+  justify-content:center; gap:12px; background:#B42318; color:#fff; font-size:12.5px; padding:7px 14px}
+.pg-offline button{border:1px solid rgba(255,255,255,.5); background:transparent; color:#fff;
+  font-size:12px; padding:3px 10px; border-radius:6px; cursor:pointer}

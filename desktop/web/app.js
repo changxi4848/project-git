@@ -2801,3 +2801,62 @@ function showRollbackDialog(data, onConfirm) {
     mask.remove();
   };
 }
+
+
+/* ================= 统一错误处理 ================= */
+function toastAction(msg, label, fn, ms) {
+  document.querySelectorAll('.tox.act').forEach(function (n) { n.remove(); });
+  const t = document.createElement('div');
+  t.className = 'tox act';
+  const s = document.createElement('span');
+  s.textContent = msg;
+  t.appendChild(s);
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = function () { t.remove(); fn(); };
+  t.appendChild(b);
+  document.body.appendChild(t);
+  setTimeout(function () { t.remove(); }, ms || 8000);
+}
+
+window.addEventListener('DOMContentLoaded', function () {
+  if (!window.__PG_WEB__) return;
+  document.addEventListener('pg:error', function (e) {
+    const d = (e && e.detail) || {};
+    const msg = d.error || '请求失败';
+    if (d.status === 403) { toast('没有权限：' + msg); return; }
+    if (d.status === 404) { toast(msg); return; }
+    if (d.status === 409) { toast(msg); return; }
+    if (d.status === 401) return;
+    toastAction('网络或服务异常：' + msg, '重试', function () { refreshState(); });
+  });
+});
+
+
+/* ================= 断线横幅 ================= */
+function showOffline(msg) {
+  let el = document.getElementById('pg-offline');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'pg-offline';
+    el.className = 'pg-offline';
+    el.innerHTML = '<span></span><button>重试</button>';
+    el.querySelector('button').onclick = function () { refreshState().then(hideOffline).catch(function () {}); };
+    document.body.appendChild(el);
+  }
+  el.querySelector('span').textContent = '连不上服务器：' + (msg || '请检查服务是否在运行');
+  el.style.display = 'flex';
+}
+function hideOffline() {
+  const el = document.getElementById('pg-offline');
+  if (el) el.style.display = 'none';
+}
+
+window.addEventListener('DOMContentLoaded', function () {
+  if (!window.__PG_WEB__) return;
+  document.addEventListener('pg:error', function (e) {
+    const d = (e && e.detail) || {};
+    if (d.status === 0) showOffline(d.error);
+  });
+  document.addEventListener('pg:ok', hideOffline);
+});

@@ -111,8 +111,12 @@ button:disabled{opacity:.6;cursor:default}
   <label>密码</label><input id="pwd" type="password" autocomplete="current-password" required>
   <button id="go">登录</button>
   <div class="err" id="err"></div>
+  <div class="err" id="hint" style="color:#8A97A5"></div>
 </form>
 <script>
+if (new URLSearchParams(location.search).get('expired')) {
+    document.getElementById('hint').textContent = '登录已过期，请重新登录。';
+  }
 document.getElementById('f').onsubmit = async (e) => {
   e.preventDefault();
   const err = document.getElementById('err'); err.textContent = '';
@@ -132,10 +136,27 @@ const SHIM = `
 (function(){
   const J = (u, o) => fetch(u, Object.assign({ headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin' }, o || {}))
     .then(async (r) => {
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok && j && !j.error) j.error = 'HTTP ' + r.status;
+      let j = {};
+      try { j = await r.json(); } catch (e) { j = {}; }
+      if (!r.ok) {
+        if (!j.error) j.error = 'HTTP ' + r.status;
+        j.__status = r.status;
+        if (r.status === 401 && u.indexOf('/api/login') < 0) {
+          if (!window.__PG_401__) {
+            window.__PG_401__ = 1;
+            setTimeout(function () { location.replace('/?expired=1'); }, 600);
+          }
+        } else {
+          try { document.dispatchEvent(new CustomEvent('pg:error', { detail: { url: u, status: r.status, error: j.error } })); } catch (e) {}
+        }
+      }
+      else { try { document.dispatchEvent(new CustomEvent('pg:ok')); } catch (e) {} }
       return j;
-    }).catch(e => ({ error: String(e.message || e) }));
+    }).catch(e => {
+      const msg = String((e && e.message) || e);
+      try { document.dispatchEvent(new CustomEvent('pg:error', { detail: { url: u, status: 0, error: msg } })); } catch (e2) {}
+      return { error: msg, __status: 0 };
+    });
   window.__PG_WEB__ = true;
   let ME = null;
   window.__PG_ME__ = () => ME;
