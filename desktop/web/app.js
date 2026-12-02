@@ -3607,6 +3607,7 @@ function showSyncReceipt(title, summary, rows) {
     + '<div class="pg-sync-plan-list"></div>'
     + '<div class="pg-dlg-actions"><button class="btn primary small" data-a="ok">知道了</button></div>';
   const list = box.querySelector('.pg-sync-plan-list');
+  list.classList.add('pg-dlg-body');
   (rows || []).forEach((r) => {
     const el = document.createElement('div');
     el.className = 'pg-sync-row' + (r.nodeId ? ' add' : '');
@@ -4052,7 +4053,7 @@ function bundleModeDialog(onPick) {
   box.className = 'pg-dlg';
   box.innerHTML = '<h3>打包范围</h3>'
     + '<div class="pg-dlg-sub">已引用的文件一定包含；未引用的孤儿文件是否一起打包？</div>'
-    + '<div class="pg-dlg-actions" style="justify-content:flex-start">'
+    + '<div class="pg-dlg-actions">'
     + '<button class="btn ghost small" data-a="cancel">取消</button>'
     + '<button class="btn ghost small" data-a="ref">仅已引用</button>'
     + '<button class="btn primary small" data-a="all">全部文件</button></div>';

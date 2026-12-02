@@ -852,3 +852,16 @@ textarea:focus, input:focus{border-color:#B9C4D6}
   #composer-model{max-width:110px}
   #tabs .tab .cnt{display:none}
 }
+
+
+/* 弹窗统一：标题分隔、内容滚动、按钮区 */
+.pg-dlg{max-height:86vh; display:flex; flex-direction:column}
+.pg-dlg h3{padding-bottom:8px; margin-bottom:6px; border-bottom:1px solid #F0F4F8}
+.pg-dlg-body{max-height:46vh; overflow:auto; margin:6px 0 2px}
+.pg-dlg .pg-sync-list{max-height:none}
+.pg-dlg-actions{display:flex; justify-content:flex-end; gap:8px; margin-top:16px;
+  padding-top:12px; border-top:1px solid #F3F7FB}
+.pg-dlg-actions .btn{min-width:64px}
+/* 表格型弹窗（差异/字段对比）也走同一套 */
+.pg-dlg .pg-diff{margin:4px 0 2px}
+.pg-dlg .pg-tip{margin:6px 0 0}

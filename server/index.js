@@ -406,14 +406,18 @@ const SHIM = `
   if (location.search.indexOf('diff=1') >= 0) {
     setTimeout(function () {
       try {
-        var t = document.getElementById('pg-e-title');
-        var sm = document.getElementById('pg-e-summary');
-        var btn = document.getElementById('pg-diff-btn');
-        if (t) { t.value = t.value + '（改）'; t.dispatchEvent(new Event('input', { bubbles: true })); }
-        if (sm) { sm.value = (sm.value || '') + ' —— 补充一句说明'; sm.dispatchEvent(new Event('input', { bubbles: true })); }
-        if (btn) btn.click();
+        var open = document.getElementById('pg-e-open');
+        if (open) open.click();               // 先展开编辑区
+        setTimeout(function () {
+          var t = document.getElementById('pg-e-title');
+          var sm = document.getElementById('pg-e-summary');
+          var btn = document.getElementById('pg-diff-btn');
+          if (t) { t.value = t.value + '（改）'; t.dispatchEvent(new Event('input', { bubbles: true })); }
+          if (sm) { sm.value = (sm.value || '') + ' —— 补充一句说明'; sm.dispatchEvent(new Event('input', { bubbles: true })); }
+          if (btn) btn.click();
+        }, 700);
       } catch (e) {}
-    }, 2400);
+    }, 2200);
   }
 
   if (location.search.indexOf('dirty=1') >= 0) {
