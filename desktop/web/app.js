@@ -5049,8 +5049,8 @@ async function renderFiles() {
   // 目录
   (d.dirs || []).forEach((dir) => {
     const row = document.createElement('div');
-    row.className = 'fb-row';
-    row.innerHTML = '<span class="fb-ico">📁</span><span class="fb-name">' + esc2(dir.name) + '</span>';
+    row.className = 'fb-row fb-dir';
+    row.innerHTML = '<span class="fb-ico">📁</span><span class="fb-main"><span class="fb-name">' + esc2(dir.name) + '</span></span>';
     const acts = document.createElement('span');
     acts.className = 'fb-acts';
     const mv = document.createElement('button');
@@ -5079,9 +5079,10 @@ async function renderFiles() {
     const row = document.createElement('div');
     row.className = 'fb-row fb-file';
     row.innerHTML = '<span class="fb-ico">📄</span>'
-      + '<span class="fb-name" title="' + esc2(f.path) + '">' + esc2(f.name) + '</span>'
+      + '<span class="fb-main" title="' + esc2(f.path) + '">'
+      + '<span class="fb-name">' + esc2(f.name) + '</span>'
       + '<span class="fb-meta" title="' + esc2(f.ownerName || '-') + ' · ' + fdate(f.updatedAt || f.createdAt) + '">'
-      + fsize(f.size) + ' · ' + esc2((f.ownerName || '-').replace('（导入）', '')) + (f.refs ? ' · ' + f.refs + ' 处引用' : '') + '</span>';
+      + fsize(f.size) + ' · ' + esc2((f.ownerName || '-').replace('（导入）', '')) + (f.refs ? ' · ' + f.refs + ' 引用' : '') + '</span></span>';
     const acts = document.createElement('span');
     acts.className = 'fb-acts';
 

@@ -1183,3 +1183,61 @@ body.files-open .rtabs .rt{font-size:12px; padding:4px 8px}
 .files-panel h2{font-size:15px; margin:0 0 2px; color:#172033}
 .files-panel .meta{font-size:11.5px; color:#98A5B1; margin-bottom:10px}
 .files-panel .body{flex:1 1 auto; min-height:0}
+
+
+/* block-rows：把"一行一条"改成"一块一条"，靠卡片边界而不是细线区分 */
+.fb-row{
+  display:grid; grid-template-columns:18px minmax(0,1fr); grid-template-rows:auto auto;
+  gap:1px 7px; align-items:center;
+  padding:6px 8px; margin:0 0 4px;
+  background:#FCFDFE; border:1px solid #E9EFF7; border-radius:8px;
+  border-bottom:1px solid #E9EFF7; cursor:pointer;
+}
+.fb-row:hover{background:#F4F9FE; border-color:#D8E5F2}
+.fb-row .fb-name{font-size:12.5px; line-height:1.35}
+.fb-row .fb-meta{font-size:10.5px; line-height:1.3}
+.fb-row .fb-acts{margin-top:3px}
+.fb-row .fb-acts .btn{height:19px; padding:0 6px}
+.fb-dir{background:#F7FAFE; border-color:#E3ECF6}
+
+/* 左栏导航：未选中也看得出是独立一块 */
+.left .rn{
+  background:#FBFCFE; border:1px solid #E6EDF6; border-radius:8px;
+  margin:0 0 4px; padding:5px 8px;
+}
+.left .rn:hover{background:#F2F8FE; border-color:#D9E6F4; color:#1F3A5F}
+.left .rn .n{padding:0 5px; line-height:15px}
+
+/* 详情面板：分区改成实线 + 标题左侧色条 */
+#panel .body h4{
+  margin:16px 0 8px; padding:0 0 6px 8px; font-size:12px;
+  border-bottom:1px solid #E4EBF4; position:relative;
+}
+#panel .body h4::before{content:""; position:absolute; left:0; top:2px; bottom:8px; width:3px;
+  border-radius:2px; background:#C9D9EA}
+#panel .body h4::after{display:none}
+#panel .body h4:first-child{margin-top:4px}
+
+/* 出处/关系等块：边界更实 */
+.pg-succ, .pg-chain{background:#F8FAFE; border:1px solid #E4EBF4}
+.src{border:1px solid #E4EBF4; background:#FCFDFE}
+
+/* 审计/活动流/待归类列表：同样按块分隔 */
+.audit-row{border:1px solid #EDF2F8; border-radius:8px; margin:0 0 4px; padding:6px 8px; background:#FCFDFE}
+.audit-row:hover{background:#F5F9FE}
+.recent-row{border:1px solid #EDF2F8; border-radius:8px; margin:0 0 4px; padding:5px 8px; background:#FCFDFE}
+.pending-row{border:1px solid #EDF2F8; border-radius:8px; margin:0 0 4px; padding:7px 8px; background:#FCFDFE}
+
+
+/* 文件行：压成一行，名称+元信息+按钮并排 */
+.fb-row{
+  grid-template-columns:16px minmax(0,1fr) auto !important;
+  grid-template-rows:auto !important;
+  padding:5px 8px !important; align-items:center;
+}
+.fb-main{display:flex; align-items:baseline; gap:8px; min-width:0}
+.fb-main .fb-name{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:0 1 auto}
+.fb-main .fb-meta{flex:0 0 auto; font-size:10.5px; color:#98A5B1}
+.fb-acts{grid-column:3 !important; grid-row:1 !important; margin-top:0 !important; opacity:.8; transition:opacity .12s}
+.fb-row:hover .fb-acts{opacity:1}
+.fb-row .fb-abs{display:none}
