@@ -4242,3 +4242,24 @@ window.__PG_CTX__ = function (id) {
   showNodeMenu(Math.round(window.innerWidth / 2), 260, id);
   return true;
 };
+
+/* 仅用于界面检查：往对话区塞一组示例问答（不请求模型） */
+window.__PG_DEMO_ASK__ = function () {
+  const body = document.getElementById('ask-body');
+  if (!body) return false;
+  const empty = body.querySelector('.ask-empty');
+  if (empty) empty.remove();
+  const q = document.createElement('div');
+  q.className = 'ask-q';
+  q.textContent = '为什么放弃 PCB 这条路线？现在还有效吗？';
+  body.appendChild(q);
+  const a1 = document.createElement('div');
+  a1.className = 'ask-a';
+  a1.innerHTML = '这条路线<strong>已被放弃</strong>，原因是不想硬改 Console 的串口协议，改为让另一台设备读 NEO 的数据再做对外模拟。'
+    + '放弃后仍然保留了「反编译 Console 拿识别规则」的成果，后续底座方案直接复用了这份按键映射。'
+    + '<div class="ask-cites"><span class="cite">TourBox-协议抓取.md · 第 273–290 字</span>'
+    + '<span class="cite">TourBox-Console逆向.md · 第 245–261 字</span></div>';
+  body.appendChild(a1);
+  body.scrollTop = body.scrollHeight;
+  return true;
+};
