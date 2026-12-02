@@ -2180,7 +2180,7 @@ async function renderResources() {
       renderResources();
     };
     if (!cov.orphans.length) {
-      body.appendChild(div('summary', '没有孤儿文件。'));
+      body.appendChild(emptyState('没有孤儿文件', '所有登记的文件都已被引用'));
     } else {
       const projNodes = S.nodes.filter((x) => x.project === curProject && x.status !== 'deleted');
       const orphanWrap = document.createElement('div');
@@ -2249,7 +2249,7 @@ async function renderResources() {
 
     body.appendChild(h4('已引用'));
     if (!used.length) {
-      body.appendChild(div('summary', '还没有被引用的文件。'));
+      body.appendChild(emptyState('还没有被引用的文件', '在条目详情里挂载，或在本页把文件挂到条目'));
     } else {
       const usedWrap = document.createElement('div');
       usedWrap.id = 'pg-used-wrap';
@@ -3050,7 +3050,7 @@ async function renderAudit() {
   if (!body) return;
   body.innerHTML = '';
   const items = r.items || [];
-  if (!items.length) body.appendChild(div('summary', '还没有记录。'));
+  if (!items.length) body.appendChild(emptyState('还没有记录', '有修改后这里会按时间列出'));
 
   const bar = document.createElement('div');
   bar.className = 'audit-filter';
@@ -3695,7 +3695,7 @@ async function renderRecent(scopeAll) {
   bar.querySelector('#pg-recent-all').onchange = (e) => renderRecent(e.target.checked);
 
   if (!items.length) {
-    if (body) body.appendChild(div('summary', '还没有改动记录。'));
+    if (body) body.appendChild(emptyState('还没有改动记录', '新建或修改条目后会出现'));
   } else {
     const nameOf = new Map(S.nodes.map((x) => [x.id, x.title]));
     let lastDay = '';
@@ -3787,7 +3787,7 @@ async function renderInbox() {
 
   if (body) body.appendChild(h4('没有出处（' + (d.buckets.noSource || []).length + '）'));
   if (!(d.buckets.noSource || []).length) {
-    if (body) body.appendChild(div('summary', '每条记录都有出处，很好。'));
+    if (body) body.appendChild(emptyState('每条记录都有出处', '没有需要补原文的条目'));
   } else {
     (d.buckets.noSource || []).forEach((x) => {
       const row = document.createElement('div');
@@ -3809,7 +3809,7 @@ async function renderInbox() {
   }
   if (body) body.appendChild(h4('出处失效（' + (d.buckets.brokenSource || []).length + '）'));
   if (!(d.buckets.brokenSource || []).length) {
-    if (body) body.appendChild(div('summary', '没有失效的引用。'));
+    if (body) body.appendChild(emptyState('没有失效的引用', '所有引用都能在磁盘上找到原文'));
   } else {
     (d.buckets.brokenSource || []).forEach((x) => {
       const row = document.createElement('div');
@@ -3860,7 +3860,7 @@ async function renderInbox() {
   }
   if (body) body.appendChild(h4('没有简介（' + (d.buckets.noSummary || []).length + '）'));
   if (!(d.buckets.noSummary || []).length) {
-    if (body) body.appendChild(div('summary', '每条都有简介。'));
+    if (body) body.appendChild(emptyState('每条都有简介', '没有需要补简介的条目'));
   } else {
     (d.buckets.noSummary || []).forEach((x) => {
       const row = document.createElement('div');
@@ -4133,3 +4133,14 @@ function applyWebSettings() {
   }
 }
 window.addEventListener('DOMContentLoaded', function () { setTimeout(applyWebSettings, 500); });
+
+
+/* 统一空状态：一行主文案 + 可选补充说明 */
+function emptyState(title, sub) {
+  const d = document.createElement('div');
+  d.className = 'pg-empty';
+  d.innerHTML = '<div class="pg-empty-t">' + esc2(title) + '</div>'
+    + (sub ? '<div class="pg-empty-s">' + esc2(sub) + '</div>' : '');
+  return d;
+}
+window.__PG_EMPTY__ = emptyState;
