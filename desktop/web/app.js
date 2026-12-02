@@ -302,20 +302,18 @@ function restoreCam() {
     if (!c || !isFinite(c.x) || !isFinite(c.y) || !isFinite(c.k)) return false;
     if (c.k < 0.2 || c.k > 2.2) return false;
     cam.x = c.x; cam.y = c.y; cam.k = c.k;
+    try { userMovedCam = true; } catch (e) {}
     return true;
   } catch (e) { return false; }
 }
 
-const camRestoredOnce = new Set();
-function tryRestoreCam() {
-  if (!curProject || camRestoredOnce.has(curProject)) return false;
-  camRestoredOnce.add(curProject);
-  return restoreCam();
-}
-
 function fit(animate, force) {
   if (!model.items.length) return;
-  if (!force && tryRestoreCam()) { draw(); return; }
+  if (!force) {
+    if (restoreCam()) { draw(); return; }
+  } else {
+    try { localStorage.removeItem(camKey()); } catch (e) {}
+  }
   const b = bounds();
   const padX = 70, padY = 90;
   const k = clamp(Math.min(W / (b.x1 - b.x0 + padX * 2), H / (b.y1 - b.y0 + padY * 2)), 0.32, 1.25);
@@ -324,8 +322,9 @@ function fit(animate, force) {
     x: W / 2 - ((b.x0 + b.x1) / 2) * k,
     y: H / 2 - ((b.y0 + b.y1) / 2) * k,
   };
-  if (animate) { animateCam(target, 340); return; }
+  if (animate) { animateCam(target, 340); setTimeout(function () { try { if (window.__PG_SAVE_CAM__) window.__PG_SAVE_CAM__(); } catch (e) {} }, 380); return; }
   cam.k = target.k; cam.x = target.x; cam.y = target.y;
+  if (force) { try { if (window.__PG_SAVE_CAM__) window.__PG_SAVE_CAM__(); } catch (e) {} }
   draw();
 }
 
@@ -6978,3 +6977,6 @@ window.__PG_CAM_SET__ = function (dx, dy, k) {
 window.__PG_CAM_GET__ = function () {
   return 'x=' + Math.round(cam.x) + ' y=' + Math.round(cam.y) + ' k=' + cam.k.toFixed(3) + ' saved=' + (localStorage.getItem('pg.cam.' + curProject) || 'none');
 };
+
+window.__PG_SWITCH__ = function (id) { setProject(id); };
+window.__PG_PROJECTS__ = function () { return (S.projects || []).slice(); };
