@@ -16,6 +16,7 @@ const MAT_H = 46, MAT_GAP = 6;
 const GAP_X = 186, GAP_Y = 190;
 
 let S = { projects: [], types: [], nodes: [], edges: [] };
+let lastSearchTerm = '';
 let model = { items: [], links: [], byId: new Map(), bounds: null };
 let canvas, ctx, W = 0, H = 0, dpr = 1;
 const cam = { x: 0, y: 0, k: 1 };
@@ -757,7 +758,7 @@ window.addEventListener('DOMContentLoaded', function () {
   window.__PG_CLICK_BOUND__ = true;
   canvas.addEventListener('click', function (e) {
     const it = pick(e.offsetX, e.offsetY);
-    if (it) { select(it.id); switchRight('detail'); }
+    if (it) { lastSearchTerm = ''; select(it.id); switchRight('detail'); }
   });
   canvas.addEventListener('dblclick', function (e) {
     const it = pick(e.offsetX, e.offsetY);
@@ -794,7 +795,9 @@ function select(id) {
 
   // 简介
   body.appendChild(h4('简介'));
-  body.appendChild(div('summary', n.summary || '（没有摘要）'));
+  const sumEl = div('summary', n.summary || '（没有摘要）');
+  body.appendChild(sumEl);
+  if (lastSearchTerm) highlightInDom(sumEl, lastSearchTerm);
 
 
   // 出处
@@ -817,7 +820,10 @@ function select(id) {
     const locTxt = loc.kind === 'pdf' ? `第 ${loc.page} 页` : (loc.start != null ? `第 ${loc.start}–${loc.end} 字` : '');
     if (locTxt) box.appendChild(div('src-loc', locTxt + ' · 点击路径在文件夹中显示'));
     const ex = div('src-ex', ''); ex.textContent = src.excerpt || '';
-    if (src.excerpt) box.appendChild(ex);
+    if (src.excerpt) {
+      box.appendChild(ex);
+      if (lastSearchTerm) highlightInDom(ex, lastSearchTerm);
+    }
     body.appendChild(box);
 
     const row = document.createElement('div'); row.className = 'btn-row';
@@ -1157,7 +1163,7 @@ function highlightInDom(root, needle) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let node;
   while ((node = walker.nextNode())) {
-    const i = node.nodeValue.indexOf(key);
+    const i = node.nodeValue.toLowerCase().indexOf(key.toLowerCase());
     if (i >= 0) {
       const range = document.createRange();
       range.setStart(node, i); range.setEnd(node, Math.min(node.nodeValue.length, i + key.length));
@@ -2797,6 +2803,7 @@ window.addEventListener('DOMContentLoaded', function () {
 /* ================= 全局搜索（输入框） ================= */
 async function runSearch(q, scopeAll) {
   if (!q) return;
+  lastSearchTerm = q;
   switchRight('detail');
   const title = document.getElementById('p-title');
   const meta = document.getElementById('p-meta');
@@ -2843,9 +2850,11 @@ async function runSearch(q, scopeAll) {
     wrap.className = 'search-item';
     wrap.appendChild(row);
     wrap.appendChild(sub);
-    wrap.onclick = () => { select(h.id); if (typeof gotoNode === 'function') gotoNode(h.id); };
+    wrap.onclick = () => { lastSearchTerm = q; if (typeof gotoNode === 'function') gotoNode(h.id); else select(h.id); };
     if (body) body.appendChild(wrap);
   });
+  // 搜索完成后如果已经选着某条，重渲染一次让详情也高亮
+  if (selected) { try { select(selected); } catch (e) {} }
   const panel = document.getElementById('panel');
   if (panel) panel.classList.remove('hidden');
 }
