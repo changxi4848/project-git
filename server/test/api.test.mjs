@@ -184,6 +184,21 @@ test('未读：别人改过之后我的未读数 +1，读掉归零', async () =>
   assert.equal(afterRead.json.count, 0);
 });
 
+test('待归类：三类计数与明细一致，登录即可看', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const r = await api('/api/inbox', { cookie: a.cookie });
+  assert.equal(r.status, 200);
+  const c = r.json.counts;
+  assert.equal(c.total, c.noSource + c.brokenSource + c.noSummary);
+  assert.ok(Array.isArray(r.json.buckets.noSource));
+  // 测试里新建的 n1 没有出处，应当出现在"没有出处"
+  assert.ok(r.json.buckets.noSource.some((x) => x.id === 'n1'), 'n1 应被列入没有出处');
+
+  const v = await login('v@test', 'viewer-pass');
+  const r2 = await api('/api/inbox', { cookie: v.cookie });
+  assert.equal(r2.status, 200, '只读账号也能看');
+});
+
 test('检索：标题命中排在前并带片段，支持按项目过滤', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   const r = await api('/api/search?q=PCB', { cookie: a.cookie });

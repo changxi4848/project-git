@@ -270,6 +270,10 @@ const SHIM = `
     };
   }
 
+  if (location.search.indexOf('inbox=1') >= 0) {
+    setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
+  }
+
   if (location.search.indexOf('recent=1') >= 0) {
     setTimeout(function () { try { var b = document.getElementById('rail-recent'); if (b) b.click(); } catch (e) {} }, 2400);
   }
@@ -650,6 +654,48 @@ async function handleApi(req, res, url, user) {
   if (p === '/api/unread') {
     const pid = url.searchParams.get('project');
     return sendJson(res, 200, { count: DB.unreadCount(db, user.id, pid) });
+  }
+
+  if (p === '/api/inbox') {
+    const pid = url.searchParams.get('project') || null;
+    const st = DB.loadState(db, user.id);
+    const refs = DB.listRefs(db, pid);
+    const byNode = new Map();
+    refs.forEach((r) => {
+      if (!byNode.has(r.nodeId)) byNode.set(r.nodeId, []);
+      byNode.get(r.nodeId).push(r);
+    });
+    const resById = new Map(DB.listResources(db, pid).map((r) => [r.id, r]));
+
+    const buckets = { noSource: [], brokenSource: [], noSummary: [] };
+    st.nodes.filter((n) => !pid || n.project === pid).forEach((n) => {
+      const rs = byNode.get(n.id) || [];
+      const hasFile = !!(n.source && n.source.file);
+      if (!hasFile && !rs.length) {
+        buckets.noSource.push({ id: n.id, title: n.title, project: n.project, date: n.content_at });
+      }
+      const broken = rs.filter((r) => {
+        const res = resById.get(r.resourceId);
+        return !res || !res.absPath || !fs.existsSync(res.absPath);
+      });
+      if (broken.length) {
+        buckets.brokenSource.push({ id: n.id, title: n.title, project: n.project, lost: broken.length });
+      }
+      if (!String(n.summary || '').trim()) {
+        buckets.noSummary.push({ id: n.id, title: n.title, project: n.project });
+      }
+    });
+
+    return sendJson(res, 200, {
+      ok: true,
+      counts: {
+        noSource: buckets.noSource.length,
+        brokenSource: buckets.brokenSource.length,
+        noSummary: buckets.noSummary.length,
+        total: buckets.noSource.length + buckets.brokenSource.length + buckets.noSummary.length,
+      },
+      buckets,
+    });
   }
 
   if (p === '/api/audit') {

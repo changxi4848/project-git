@@ -1748,35 +1748,7 @@ window.addEventListener('DOMContentLoaded', () => {
   if (rr) rr.onclick = () => renderRecent(false);
 
   const ri = document.getElementById('rail-inbox');
-  if (ri) ri.onclick = () => {
-    const vn = S.nodes.filter((n) => n.project === curProject && n.status !== 'deleted');
-    const pending = vn.filter((n) => (!n.source || !n.source.file) && !String(n.summary || '').trim());
-    const badge = document.getElementById('inbox-n');
-    if (badge) badge.textContent = pending.length ? String(pending.length) : '';
-    switchRight('detail');
-    const body = document.getElementById('p-body');
-    const title = document.getElementById('p-title');
-    const meta = document.getElementById('p-meta');
-    if (title) title.textContent = pending.length ? '待归类 ' + pending.length + ' 条' : '没有待归类条目';
-    if (meta) meta.textContent = '既没有出处原文、也没有简介的条目';
-    if (body) {
-      body.innerHTML = '';
-      if (!pending.length) {
-        body.appendChild(div('summary', '全部条目都有出处或简介。'));
-      } else {
-        pending.forEach((n) => {
-          const row = document.createElement('div');
-          row.className = 'rel-row';
-          row.style.cursor = 'pointer';
-          row.innerHTML = '<span class="rel-name">' + esc2(n.title) + '</span>';
-          row.onclick = () => { select(n.id); focusNode(n.id); };
-          body.appendChild(row);
-        });
-      }
-    }
-    const panel = document.getElementById('panel');
-    if (panel) panel.classList.remove('hidden');
-  };
+  if (ri) ri.onclick = () => renderInbox();
 
   // 初始化待归类计数
   const vn0 = S.nodes.filter((n) => n.project === curProject && n.status !== 'deleted');
@@ -3423,6 +3395,51 @@ async function renderRecent(scopeAll) {
       if (body) body.appendChild(row);
     });
   }
+  const panel = document.getElementById('panel');
+  if (panel) panel.classList.remove('hidden');
+}
+
+
+/* ================= 待归类（真实孤儿状态） ================= */
+async function renderInbox() {
+  switchRight('detail');
+  const title = document.getElementById('p-title');
+  const meta = document.getElementById('p-meta');
+  const body = document.getElementById('p-body');
+  if (title) title.textContent = '待归类';
+  if (meta) meta.textContent = '没有出处 / 出处失效 / 没有简介';
+  if (body) body.innerHTML = '<div class="loading">加载中…</div>';
+
+  const d = await fetch('/api/inbox?project=' + encodeURIComponent(curProject || ''), { credentials: 'same-origin' })
+    .then((x) => x.json()).catch(() => ({}));
+  if (body) body.innerHTML = '';
+  if (d.error) { if (body) body.appendChild(div('summary', d.error)); return; }
+
+  const section = (label, list, render) => {
+    if (body) body.appendChild(h4(label + '（' + list.length + '）'));
+    if (!list.length) {
+      if (body) body.appendChild(div('summary', '没有。'));
+      return;
+    }
+    list.forEach(render);
+  };
+
+  const rowOf = (x, extra) => {
+    const row = document.createElement('div');
+    row.className = 'res-row';
+    row.style.cursor = 'pointer';
+    row.innerHTML = '<span class="res-name">' + esc2(x.title || x.id) + '</span>'
+      + '<span class="res-size">' + esc2(extra || '') + '</span>';
+    row.onclick = () => gotoNode(x.id);
+    if (body) body.appendChild(row);
+  };
+
+  section('没有出处', d.buckets.noSource || [], (x) => rowOf(x, '无原文'));
+  section('出处失效', d.buckets.brokenSource || [], (x) => rowOf(x, '丢 ' + x.lost + ' 个文件'));
+  section('没有简介', d.buckets.noSummary || [], (x) => rowOf(x, ''));
+
+  const badge = document.getElementById('inbox-n');
+  if (badge) badge.textContent = d.counts && d.counts.total ? String(d.counts.total) : '';
   const panel = document.getElementById('panel');
   if (panel) panel.classList.remove('hidden');
 }
