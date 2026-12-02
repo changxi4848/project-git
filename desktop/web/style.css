@@ -1444,3 +1444,33 @@ body.files-open .rtabs .rt{font-size:12px; padding:4px 8px}
 #ask .floating-composer{margin:0 !important; padding:2px 12px 8px !important; border:0}
 #ask .ask-bar{padding:6px 12px 4px !important; border-top:0 !important}
 #ask .ask-hintline, #ask .ask-hint{margin:0 !important; padding:0 12px !important}
+
+
+/* 待处理库：勾选 + 备注 + 省略号 */
+.pd-bar{display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:6px 8px; margin:0 0 8px;
+  border:1px solid #E3EAF3; border-radius:9px; background:#F8FBFE}
+.pd-all{display:flex; align-items:center; gap:5px; font-size:12px; color:#3A4654; cursor:pointer; white-space:nowrap}
+.pd-note-all{flex:1 1 180px; min-width:120px; height:26px; border:1px solid #DCE4EE; border-radius:7px; padding:0 8px;
+  font:400 11.5px "Microsoft YaHei"; background:#fff}
+.pd-row{display:grid; grid-template-columns:auto minmax(0,1fr) minmax(120px,40%) auto; gap:8px; align-items:center;
+  padding:6px 8px; margin:0 0 4px; border:1px solid #E6EDF6; border-radius:9px; background:#fff}
+.pd-row.sel{background:#EEF5FD; border-color:#A9C6E4}
+.pd-row.applied{opacity:.72}
+.pd-chk{width:14px; height:14px; accent-color:#1F3A5F}
+.pd-main{min-width:0}
+.pd-l1{display:flex; align-items:center; gap:6px; min-width:0}
+.pd-l1 b{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px; color:#172033}
+.pd-plan{font-size:11px; color:#5B6673; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.pd-note{width:100%; height:26px; border:1px solid #E2E9F2; border-radius:7px; padding:0 8px;
+  font:400 11.5px "Microsoft YaHei"; color:#3A4654; background:#FCFDFE}
+.pd-note:focus{outline:none; border-color:#9BB0C9; background:#fff}
+.pd-dots{width:26px; height:26px; border:1px solid #E2E9F2; border-radius:7px; background:#fff; color:#5B6673;
+  cursor:pointer; font-size:15px; line-height:1}
+.pd-dots:hover{background:#F2F7FD; border-color:#BBD2EA; color:#1F3A5F}
+.pd-f{display:flex; align-items:center; gap:8px; margin:7px 0; font-size:12.5px; color:#3A4654}
+.pd-f > span{flex:0 0 64px; color:#7A8794}
+.pd-f input, .pd-f select{flex:1 1 auto; min-width:0; height:28px; border:1px solid #DCE4EE; border-radius:7px;
+  padding:0 8px; font:400 12px "Microsoft YaHei"}
+.btn.danger{color:#B42318 !important}
+.btn.danger:hover{background:#FEF3F2 !important; border-color:#F3C6C1 !important}
+@media (max-width: 900px){ .pd-row{grid-template-columns:auto minmax(0,1fr) auto} .pd-note{grid-column:1 / -1} }

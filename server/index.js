@@ -83,6 +83,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS pending_files (
 try {
   const pc = db.prepare('PRAGMA table_info(pending_files)').all().map((c) => c.name);
   if (pc.indexOf('file_id') < 0) db.exec('ALTER TABLE pending_files ADD COLUMN file_id TEXT');
+  if (pc.indexOf('note') < 0) db.exec('ALTER TABLE pending_files ADD COLUMN note TEXT');
 } catch (e) {}
 const fileMigration = migrateFilesFromResources(db);
 const blobFix = FILES.backfillBlobs(db);
@@ -544,8 +545,7 @@ const SHIM = `
   if (location.search.indexOf('pending=1') >= 0) {
     setTimeout(function () {
       try {
-        var t = Array.prototype.find.call(document.querySelectorAll('.rtabs .rt'), function (x) { return x.dataset.rt === 'pending'; });
-        if (t) t.click();
+        if (window.__PG_OPEN_PAGE__) window.__PG_OPEN_PAGE__('pending');
       } catch (e) {}
     }, 2400);
   }
@@ -719,6 +719,21 @@ const SHIM = `
         }, 1500);
       } catch (e) {}
     }, 2200);
+  }
+
+  if (location.search.indexOf('probechat=1') >= 0) {
+    setTimeout(function () {
+      try {
+        var pick = function (sel) {
+          var el = document.querySelector(sel);
+          if (!el) return sel + '=none';
+          var r = el.getBoundingClientRect();
+          var cs = getComputedStyle(el);
+          return sel + '=' + Math.round(r.top) + '..' + Math.round(r.bottom) + ' pb' + cs.paddingBottom + ' mb' + cs.marginBottom;
+        };
+        document.title = [pick('#ask'), pick('#ask .ask-body'), pick('#ask .floating-composer'), pick('#ask .ask-bar'), pick('.statusbar'), pick('#right')].join(' | ');
+      } catch (e) { document.title = 'ERR ' + e.message; }
+    }, 2600);
   }
 
   if (location.search.indexOf('recent=1') >= 0) {
@@ -927,6 +942,7 @@ function pendingPrompt(db, row) {
     '已有条目示例：' + JSON.stringify(sample),
     '',
     '文件信息：文件名=' + row.name + '，大小=' + row.size + ' 字节，类型=' + (row.mime || '未知'),
+    (row.note ? ('用户备注：' + row.note) : ''),
     '',
     '只输出一个 JSON 对象，字段：',
     '{"project":"项目 id","type":"卡片类型","title":"不超过 20 字的标题","summary":"40-60 字，说明这是什么、为什么进这个项目","confidence":0-1,"reason":"一句话判断依据"}',
@@ -1548,10 +1564,57 @@ async function handleApi(req, res, url, user) {
     return sendJson(res, 200, {
       items: rows.map((r) => ({
         id: r.id, at: r.at, name: r.name, size: r.size, mime: r.mime, status: r.status,
-        uploader: r.uploader_name, error: r.error, nodeId: r.node_id, project: r.project_id,
+        uploader: r.uploader_name, error: r.error, nodeId: r.node_id, project: r.project_id, note: r.note || '',
         analysis: r.analysis_json ? JSON.parse(r.analysis_json) : null,
       })),
     });
+  }
+
+  if (/^\/api\/pending\/[^/]+$/.test(p) && req.method === 'PATCH') {
+    if (!PERMS.can(user, 'file.upload')) return sendJson(res, 403, { error: '没有权限' });
+    const id = decodeURIComponent(p.split('/')[3]);
+    const b = await readJson(req);
+    db.prepare('UPDATE pending_files SET note = ? WHERE id = ?').run(String(b.note || '').slice(0, 300), id);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (p === '/api/pending/batch' && req.method === 'POST') {
+    if (!PERMS.can(user, 'file.upload')) return sendJson(res, 403, { error: '没有权限' });
+    const b = await readJson(req);
+    const ids = Array.isArray(b.ids) ? b.ids.slice(0, 200) : [];
+    if (!ids.length) return sendJson(res, 400, { error: '没有选中文件' });
+    if (b.note) {
+      const up = db.prepare('UPDATE pending_files SET note = ? WHERE id = ?');
+      ids.forEach((id) => up.run(String(b.note).slice(0, 300), id));
+    }
+    let ok = 0, fail = 0, results = [];
+    for (const id of ids) {
+      const row = db.prepare('SELECT * FROM pending_files WHERE id = ?').get(id);
+      if (!row) { fail++; continue; }
+      if (b.op === 'delete') { db.prepare('DELETE FROM pending_files WHERE id = ?').run(id); ok++; continue; }
+      if (b.op === 'analyze') {
+        const r = await analyzePending(db, row, user);
+        if (r.error) fail++; else ok++;
+        results.push({ id, plan: r.plan || null, error: r.error || null });
+        continue;
+      }
+      if (b.op === 'apply') {
+        let plan = row.analysis_json ? JSON.parse(row.analysis_json) : null;
+        if (b.project) {
+          plan = Object.assign({}, plan || {}, {
+            project: String(b.project), type: String(b.type || (plan && plan.type) || 'doc'),
+            title: String((plan && plan.title) || row.name.split('/').pop()).slice(0, 40),
+            summary: String((plan && plan.summary) || row.note || '').slice(0, 200), manual: true,
+          });
+        }
+        if (!plan) { fail++; continue; }
+        const r = applyPending(db, row, plan, user);
+        if (r.error) fail++; else ok++;
+        continue;
+      }
+      fail++;
+    }
+    return sendJson(res, 200, { ok: true, done: ok, failed: fail, results });
   }
 
   if (/^\/api\/pending\/[^/]+$/.test(p) && req.method === 'DELETE') {

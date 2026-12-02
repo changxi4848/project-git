@@ -6002,152 +6002,250 @@ function renderProfilePage(box) {
 }
 
 /* ================= 待处理库 ================= */
+/* ================= 待处理库（勾选 + 批量） ================= */
+const pendingSel = new Set();
+
 async function renderPending(panelBody, panelMeta) {
   const body = panelBody || document.getElementById('pending-body');
   const meta = panelMeta || document.getElementById('pending-meta');
   if (!body) return;
-  body.innerHTML = '';
-  body.appendChild(div('pg-tip', '加载中…'));
+  body.innerHTML = '<div class="pg-tip">加载中…</div>';
   const d = await fetch('/api/pending', { credentials: 'same-origin' }).then((r) => r.json()).catch(() => ({}));
   body.innerHTML = '';
   const items = d.items || [];
+  const live = items.filter((x) => x.status !== 'applied');
+  pendingSel.forEach((id) => { if (!items.some((x) => x.id === id)) pendingSel.delete(id); });
   if (meta) meta.textContent = items.length ? ('共 ' + items.length + ' 个待处理文件') : '还没有待处理文件';
+
   if (!items.length) {
-    body.appendChild(emptyState('待处理库是空的', '把文件拖到左下角的框里，或点它选择文件'));
+    body.appendChild(emptyState('待处理库是空的', '把文件或整个文件夹拖进窗口，或点上面的「选择文件上传」'));
     return;
   }
+
+  /* 批量工具条 */
+  const bar = document.createElement('div');
+  bar.className = 'pd-bar';
+  const all = document.createElement('label');
+  all.className = 'pd-all';
+  const chk = document.createElement('input');
+  chk.type = 'checkbox';
+  chk.checked = live.length > 0 && pendingSel.size === live.length;
+  chk.onchange = () => {
+    pendingSel.clear();
+    if (chk.checked) live.forEach((x) => pendingSel.add(x.id));
+    renderPending(panelBody, panelMeta);
+  };
+  all.appendChild(chk);
+  all.appendChild(document.createTextNode('全选'));
+  bar.appendChild(all);
+
+  const noteAll = document.createElement('input');
+  noteAll.className = 'pd-note-all';
+  noteAll.placeholder = '统一备注（会一起交给 AI，帮它判断这些文件）';
+  bar.appendChild(noteAll);
+
+  const act = async (op, extra) => {
+    const ids = Array.from(pendingSel);
+    if (!ids.length) return toast('先勾选文件');
+    const note = noteAll.value.trim();
+    const btnText = { analyze: '交给 AI 处理中…', apply: '批量归档中…', delete: '删除中…' }[op];
+    toast(btnText);
+    const r = await fetch('/api/pending/batch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify(Object.assign({ ids, op, note }, extra || {})),
+    }).then((x) => x.json());
+    if (r.error) return toast(r.error);
+    pendingSel.clear();
+    toast(op === 'analyze' ? ('已交给 AI：' + r.done + ' 个' + (r.failed ? '，失败 ' + r.failed : ''))
+      : op === 'apply' ? ('已归档 ' + r.done + ' 个' + (r.failed ? '，失败 ' + r.failed : ''))
+      : ('已删除 ' + r.done + ' 个'));
+    refreshDock();
+    renderPending(panelBody, panelMeta);
+  };
+
+  const bAI = document.createElement('button');
+  bAI.className = 'btn primary small';
+  bAI.textContent = '全部交给 AI';
+  bAI.onclick = () => act('analyze');
+  const bApply = document.createElement('button');
+  bApply.className = 'btn ghost small';
+  bApply.textContent = '批量归档…';
+  bApply.onclick = () => {
+    if (!pendingSel.size) return toast('先勾选文件');
+    showBatchApplyDialog(panelBody, panelMeta, noteAll.value.trim());
+  };
+  const bDel = document.createElement('button');
+  bDel.className = 'btn ghost small danger';
+  bDel.textContent = '删除所选';
+  bDel.onclick = () => {
+    if (!pendingSel.size) return toast('先勾选文件');
+    if (!confirm('从待处理库删除选中的 ' + pendingSel.size + ' 个文件？（不会动已归档的文件）')) return;
+    act('delete');
+  };
+  bar.appendChild(bAI);
+  bar.appendChild(bApply);
+  bar.appendChild(bDel);
+  body.appendChild(bar);
+
+  /* 每条：勾选 + 名称 + 状态 + 备注 + 省略号 */
   items.forEach((it) => {
-    const card = document.createElement('div');
-    card.className = 'pending-card pc-' + it.status;
+    const row = document.createElement('div');
+    row.className = 'pd-row' + (it.status === 'applied' ? ' applied' : '') + (pendingSel.has(it.id) ? ' sel' : '');
+
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.className = 'pd-chk';
+    box.checked = pendingSel.has(it.id);
+    box.disabled = it.status === 'applied';
+    box.onchange = () => {
+      if (box.checked) pendingSel.add(it.id); else pendingSel.delete(it.id);
+      row.classList.toggle('sel', box.checked);
+    };
+
+    const main = document.createElement('div');
+    main.className = 'pd-main';
     const statusText = { new: '待分析', analyzing: '分析中', analyzed: '已分析', applied: '已归档', error: '需要处理' }[it.status] || it.status;
-    card.innerHTML = '<div class="pc-head"><b>' + esc2(it.name) + '</b>'
+    main.innerHTML = '<div class="pd-l1"><b title="' + esc2(it.name) + '">' + esc2(it.name) + '</b>'
       + '<span class="pc-badge">' + esc2(statusText) + '</span>'
       + '<span class="pc-size">' + fsize(it.size) + '</span></div>'
-      + (it.analysis ? ('<div class="pc-plan">建议：' + esc2(it.analysis.title || '') + ' · ' + esc2(it.analysis.summary || '') + '</div>') : '')
-      + (it.error ? ('<div class="pc-err">' + esc2(it.error) + '</div>') : '');
-    const acts = document.createElement('div');
-    acts.className = 'pc-acts';
+      + (it.analysis ? '<div class="pd-plan">建议：' + esc2(it.analysis.title || '') + (it.analysis.summary ? (' · ' + esc2(it.analysis.summary)) : '') + '</div>' : '')
+      + (it.error ? '<div class="pc-err">' + esc2(it.error) + '</div>' : '');
 
-    if (it.status !== 'applied') {
-      const proj = document.createElement('select');
-      proj.className = 'pg-mini';
-      (S.projects || []).forEach((p) => {
-        const o = document.createElement('option'); o.value = p.id; o.textContent = p.name;
-        if ((it.analysis && it.analysis.project) === p.id) o.selected = true;
-        proj.appendChild(o);
+    const note = document.createElement('input');
+    note.className = 'pd-note';
+    note.placeholder = '备注：这是什么？想放哪个项目？（会帮 AI 判断）';
+    note.value = it.note || '';
+    note.onchange = async () => {
+      await fetch('/api/pending/' + encodeURIComponent(it.id), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ note: note.value }),
       });
-      const type = document.createElement('select');
-      type.className = 'pg-mini';
-      [['decision', '决策'], ['plan', '方案'], ['retro', '复盘'], ['doc', '资料'], ['data', '数据'], ['code', '代码'], ['output', '产出']].forEach(([v, l]) => {
-        const o = document.createElement('option'); o.value = v; o.textContent = l;
-        if ((it.analysis && it.analysis.type) === v) o.selected = true;
-        type.appendChild(o);
-      });
-      const title = document.createElement('input');
-      title.className = 'pg-mini';
-      title.placeholder = '卡片标题';
-      title.value = (it.analysis && it.analysis.title) || it.name.replace(/\.[^.]+$/, '');
-      const analyze = document.createElement('button');
-      analyze.className = 'btn ghost small';
-      analyze.textContent = '让 AI 判断';
-      analyze.onclick = async () => {
-        analyze.disabled = true; analyze.textContent = '分析中…';
-        const r = await fetch('/api/pending/' + encodeURIComponent(it.id) + '/analyze', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
-        if (r.error) toast(r.error);
-        renderPending();
-      };
-      const apply = document.createElement('button');
-      apply.className = 'btn primary small';
-      apply.textContent = '归档并长卡';
-      apply.onclick = async () => {
-        apply.disabled = true;
-        const r = await fetch('/api/pending/' + encodeURIComponent(it.id) + '/apply', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-          body: JSON.stringify({ project: proj.value, type: type.value, title: title.value }),
-        }).then((x) => x.json());
-        if (r.error) { toast(r.error); apply.disabled = false; return; }
-        toast('已生成卡片：' + (r.attached && r.attached.name ? r.attached.name : ''));
-        await refreshState();
-        refreshDock();
-        renderPending();
-      };
-      acts.appendChild(proj); acts.appendChild(type); acts.appendChild(title);
-      acts.appendChild(analyze); acts.appendChild(apply);
-    } else {
-      const go = document.createElement('button');
-      go.className = 'btn ghost small';
-      go.textContent = '打开卡片';
-      go.onclick = () => gotoNode(it.nodeId);
-      acts.appendChild(go);
-    }
-
-    const del = document.createElement('button');
-    del.className = 'btn ghost small';
-    del.textContent = '移出待处理';
-    del.onclick = async () => {
-      await fetch('/api/pending/' + encodeURIComponent(it.id), { method: 'DELETE', credentials: 'same-origin' });
-      refreshDock();
-      renderPending();
     };
-    acts.appendChild(del);
-    card.appendChild(acts);
-    body.appendChild(card);
+
+    const dots = document.createElement('button');
+    dots.className = 'pd-dots';
+    dots.textContent = '⋯';
+    dots.title = '单独设置';
+    dots.onclick = () => showPendingDialog(it, panelBody, panelMeta);
+
+    row.appendChild(box);
+    row.appendChild(main);
+    row.appendChild(note);
+    row.appendChild(dots);
+    body.appendChild(row);
   });
 }
 
-function initDropZone() {
-  if (document.getElementById('pg-drop')) return;
-  const z = document.createElement('div');
-  z.id = 'pg-drop';
-  z.innerHTML = '<div class="dz-line">拖文件到这里</div><div class="dz-sub">或点击选择 · 进待处理库</div>';
-  document.body.appendChild(z);
-  const input = document.createElement('input');
-  input.type = 'file'; input.multiple = true; input.style.display = 'none';
-  document.body.appendChild(input);
-  z.onclick = () => input.click();
-  input.onchange = () => uploadToPending(Array.prototype.slice.call(input.files || []));
-  ['dragenter', 'dragover'].forEach((ev) => z.addEventListener(ev, (e) => { e.preventDefault(); z.classList.add('over'); }));
-  ['dragleave', 'drop'].forEach((ev) => z.addEventListener(ev, (e) => { e.preventDefault(); z.classList.remove('over'); }));
-  z.addEventListener('drop', (e) => {
-    const files = Array.prototype.slice.call((e.dataTransfer && e.dataTransfer.files) || []);
-    uploadToPending(files);
+/* 单条：详细设置弹窗 */
+function showPendingDialog(it, panelBody, panelMeta) {
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg';
+  box.innerHTML = '<h3>' + esc2(it.name) + '</h3>'
+    + '<div class="pg-dlg-sub">' + fsize(it.size) + ' · 状态：' + esc2(it.status) + '</div>'
+    + '<div class="pg-dlg-body">'
+    + '<label class="pd-f"><span>项目</span><select id="pd-d-project" class="pg-mini"></select></label>'
+    + '<label class="pd-f"><span>卡片类型</span><select id="pd-d-type" class="pg-mini"></select></label>'
+    + '<label class="pd-f"><span>标题</span><input id="pd-d-title" class="pg-mini"></label>'
+    + '<label class="pd-f"><span>摘要</span><input id="pd-d-sum" class="pg-mini"></label>'
+    + '<label class="pd-f"><span>备注</span><input id="pd-d-note" class="pg-mini" value="' + esc2(it.note || '') + '"></label>'
+    + '</div>'
+    + '<div class="pg-dlg-actions">'
+    + '<button class="btn ghost small" data-a="ai">让 AI 判断</button>'
+    + '<button class="btn primary small" data-a="apply">归档并长卡</button>'
+    + '<button class="btn ghost small" data-a="del">移除</button>'
+    + '<button class="btn ghost small" data-a="close">关闭</button>'
+    + '</div>';
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  const proj = box.querySelector('#pd-d-project');
+  (S.projects || []).forEach((p) => {
+    const o = document.createElement('option');
+    o.value = p.id; o.textContent = p.name;
+    if ((it.analysis && it.analysis.project) === p.id) o.selected = true;
+    proj.appendChild(o);
   });
+  const type = box.querySelector('#pd-d-type');
+  [['decision', '决策'], ['plan', '方案'], ['retro', '复盘'], ['doc', '资料'], ['data', '数据'], ['code', '代码'], ['output', '产出']].forEach(([v, l]) => {
+    const o = document.createElement('option'); o.value = v; o.textContent = l;
+    if ((it.analysis && it.analysis.type) === v) o.selected = true;
+    type.appendChild(o);
+  });
+  const t = box.querySelector('#pd-d-title');
+  t.value = (it.analysis && it.analysis.title) || String(it.name).split('/').pop().replace(/\.[^.]+$/, '');
+  const s = box.querySelector('#pd-d-sum');
+  s.value = (it.analysis && it.analysis.summary) || '';
+  const nt = box.querySelector('#pd-d-note');
+
+  const close = () => { mask.remove(); renderPending(panelBody, panelMeta); refreshDock(); };
+  box.querySelector('[data-a="close"]').onclick = close;
+  box.querySelector('[data-a="del"]').onclick = async () => {
+    await fetch('/api/pending/' + encodeURIComponent(it.id), { method: 'DELETE', credentials: 'same-origin' });
+    close();
+  };
+  box.querySelector('[data-a="ai"]').onclick = async () => {
+    const btn = box.querySelector('[data-a="ai"]');
+    btn.disabled = true; btn.textContent = '分析中…';
+    await fetch('/api/pending/' + encodeURIComponent(it.id), {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin', body: JSON.stringify({ note: nt.value }),
+    });
+    const r = await fetch('/api/pending/' + encodeURIComponent(it.id) + '/analyze', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
+    if (r.error) toast(r.error);
+    else toast(r.autoApplied ? 'AI 已自动归档' : 'AI 已判断，请确认后归档');
+    close();
+  };
+  box.querySelector('[data-a="apply"]').onclick = async () => {
+    const r = await fetch('/api/pending/' + encodeURIComponent(it.id) + '/apply', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({ project: proj.value, type: type.value, title: t.value, summary: s.value }),
+    }).then((x) => x.json());
+    if (r.error) return toast(r.error);
+    toast('已生成卡片');
+    close();
+    try { await refreshState(); rebuild(true); } catch (e) {}
+  };
 }
 
-let pendingBusy = false;
-async function uploadToPending(files) {
-  if (!files.length || pendingBusy) return;
-  if (!curProject) {
-    const first = (S.projects && S.projects[0]) || null;
-    if (!first) return toast('还没有项目，先建一个项目');
-  }
-  pendingBusy = true;
-  let ok = 0, fail = 0, i = 0, firstErr = '';
-  for (const f of files) {
-    i++;
-    try {
-      const r = await fetch('/api/pending/upload', {
-        method: 'POST', credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/octet-stream',
-          'X-File-Name': encodeURIComponent(f.name),
-          'X-File-Path': encodeURIComponent(f.__relPath || f.name),
-        },
-        body: f,
-      }).then((x) => x.json());
-      if (r && r.error) { fail++; if (!firstErr) firstErr = r.error; }
-      else ok++;
-    } catch (e) {
-      fail++;
-      if (!firstErr) firstErr = String((e && e.message) || e);
-    }
-  }
-  pendingBusy = false;
-  reportClient('upload', { ok, fail, firstErr });
-  if (fail && !ok) toast('上传失败：' + (firstErr || '原因不明'));
-  toast('已收进待处理库：' + ok + (fail ? '，失败 ' + fail : ''));
-  refreshDock();
-  openPageTab('pending');
+/* 批量归档：统一项目/类型 + 统一备注 */
+function showBatchApplyDialog(panelBody, panelMeta, note) {
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg';
+  const n = pendingSel.size;
+  box.innerHTML = '<h3>批量归档 ' + n + ' 个文件</h3>'
+    + '<div class="pg-dlg-sub">留空表示沿用 AI 各自判断的结果</div>'
+    + '<div class="pg-dlg-body">'
+    + '<label class="pd-f"><span>统一项目</span><select id="pb-project" class="pg-mini"><option value="">（不设置）</option></select></label>'
+    + '<label class="pd-f"><span>统一类型</span><select id="pb-type" class="pg-mini"><option value="">（不设置）</option>'
+    + '<option value="decision">决策</option><option value="plan">方案</option><option value="retro">复盘</option>'
+    + '<option value="doc">资料</option><option value="data">数据</option><option value="code">代码</option><option value="output">产出</option></select></label>'
+    + '</div>'
+    + '<div class="pg-dlg-actions"><button class="btn primary small" data-a="go">开始归档</button>'
+    + '<button class="btn ghost small" data-a="close">取消</button></div>';
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  const proj = box.querySelector('#pb-project');
+  (S.projects || []).forEach((p) => {
+    const o = document.createElement('option'); o.value = p.id; o.textContent = p.name; proj.appendChild(o);
+  });
+  box.querySelector('[data-a="close"]').onclick = () => mask.remove();
+  box.querySelector('[data-a="go"]').onclick = async () => {
+    const ids = Array.from(pendingSel);
+    const r = await fetch('/api/pending/batch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({ ids, op: 'apply', note: note || '', project: proj.value || null, type: box.querySelector('#pb-type').value || null }),
+    }).then((x) => x.json());
+    mask.remove();
+    if (r.error) return toast(r.error);
+    pendingSel.clear();
+    toast('已归档 ' + r.done + ' 个' + (r.failed ? '，失败 ' + r.failed : ''));
+    refreshDock();
+    renderPending(panelBody, panelMeta);
+    try { await refreshState(); rebuild(true); } catch (e) {}
+  };
 }
 
 /* 文件右键菜单：下载 / 改名 / 历史 / 删除 */
