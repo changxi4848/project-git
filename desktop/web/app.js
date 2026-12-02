@@ -986,16 +986,22 @@ async function openSettings() {
     const saved = Array.isArray(c.models) ? c.models.map((x) => (typeof x === 'string' ? { id: x } : x)) : [];
     renderModelList(saved.length ? saved : (c.model ? [{ id: c.model, name: c.model }] : []),
       saved.map((x) => x.id));
-    if (c.hasKey && !window.__PG_MODELS_LOADED__) {
+    if (c.hasKey && !window.__PG_WEB__ && !window.__PG_MODELS_LOADED__) {
       setTimeout(() => {
         const b = document.getElementById('set-models');
         if (b) b.click();
         window.__PG_MODELS_LOADED__ = true;
       }, 120);
     }
-    $('#set-tip').textContent = c.hasKey
-      ? '已配置模型：' + c.model + '。保存后立即生效。'
-      : '未配置时使用本地规划器（离线可用，准确率较低）';
+    if (window.__PG_WEB__) {
+      $('#set-tip').textContent = c.hasKey
+        ? ('服务端已配置模型：' + String(c.model || '').replace(/^opencode-go\//, ''))
+        : '服务端尚未配置模型 Key（见 server/data/qa_config.json）';
+    } else {
+      $('#set-tip').textContent = c.hasKey
+        ? '已配置模型：' + c.model + '。保存后立即生效。'
+        : '未配置时使用本地规划器（离线可用，准确率较低）';
+    }
   } catch (e) {}
 }
 async function saveSettings() {
@@ -4083,3 +4089,40 @@ function prettyBackupName(file) {
   if (/^app-\d{8}\.db$/.test(String(file))) kind = '每日';
   return { stamp, kind, full: String(file) };
 }
+
+
+/* 团队版设置：隐藏桌面版专有项，改成只读说明 */
+function applyWebSettings() {
+  if (!window.__PG_WEB__) return;
+  const set = document.getElementById('set');
+  if (!set || set.dataset.web) return;
+  set.dataset.web = '1';
+
+  // 桌面版专有：拉取模型、清空数据、重置演示、导出 PNG、保存
+  [['set-models'], ['set-clear'], ['set-reset'], ['set-export'], ['set-delproj']].forEach(([id]) => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
+  });
+  const save = document.querySelector('#set .row .btn.primary');
+  if (save) { save.style.display = 'none'; }
+
+  // 模型与 Key 只读：团队版由服务端配置
+  ['set-base', 'set-model', 'set-key', 'set-vendor'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.setAttribute('readonly', 'readonly');
+    if (el.tagName === 'SELECT') el.setAttribute('disabled', 'disabled');
+  });
+  const list = document.getElementById('set-model-list');
+  if (list) list.style.pointerEvents = 'none';
+  const errEl2 = document.getElementById('set-err');
+  if (errEl2) { errEl2.textContent = ''; errEl2.style.display = 'none'; }
+
+  const tip = document.getElementById('set-tip');
+  if (tip) {
+    tip.textContent = '团队版的模型与 Key 由服务端统一配置（server/data/qa_config.json），这里仅作展示；'
+      + '需要切换模型请到聊天窗口的「模型」下拉。';
+    tip.style.color = '#8A97A5';
+  }
+}
+window.addEventListener('DOMContentLoaded', function () { setTimeout(applyWebSettings, 500); });

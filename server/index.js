@@ -154,19 +154,24 @@ button{width:100%;height:40px;margin-top:18px;border:0;border-radius:9px;backgro
 font-size:14px;cursor:pointer}
 button:disabled{opacity:.6;cursor:default}
 .err{color:#B42318;font-size:12px;min-height:16px;margin-top:10px}
+  .notice{display:none; margin:0 0 14px; padding:8px 10px; border-radius:8px;
+    background:#FFF7E6; border:1px solid #F3DFB6; color:#8A5A00; font-size:12px}
+  .notice.on{display:block}
 </style></head><body>
 <form class="card" id="f">
   <h1>项目Git · 团队版</h1>
   <p class="s">用你的邮箱登录；没有账号找管理员开</p>
+  <div class="notice" id="hint"></div>
   <label>邮箱</label><input id="email" type="email" autocomplete="username" required>
   <label>密码</label><input id="pwd" type="password" autocomplete="current-password" required>
   <button id="go">登录</button>
   <div class="err" id="err"></div>
-  <div class="err" id="hint" style="color:#8A97A5"></div>
 </form>
 <script>
 if (new URLSearchParams(location.search).get('expired')) {
-    document.getElementById('hint').textContent = '登录已过期，请重新登录。';
+    const h2 = document.getElementById('hint');
+    h2.textContent = '登录已过期，请重新登录。';
+    h2.classList.add('on');
   }
 document.getElementById('f').onsubmit = async (e) => {
   e.preventDefault();
@@ -349,6 +354,10 @@ const SHIM = `
 
   if (location.search.indexOf('inbox=1') >= 0) {
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
+  }
+
+  if (location.search.indexOf('settings=1') >= 0) {
+    setTimeout(function () { try { var b = document.getElementById('btn-set'); if (b) b.click(); } catch (e) {} }, 2200);
   }
 
   if (location.search.indexOf('members=1') >= 0) {
