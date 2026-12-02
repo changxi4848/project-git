@@ -2298,7 +2298,8 @@ function webEditor(n) {
       }
       return;
     }
-    tip.textContent = '已保存（版本 ' + (r.version || '?') + '）'; tip.className = 'pg-tip ok';
+    tip.textContent = '已保存（版本 ' + (r.version || '?') + '）' + (r.warning ? ' · ' + r.warning : '');
+    tip.className = r.warning ? 'pg-tip warn' : 'pg-tip ok';
     await refreshState();
     setTimeout(function () { if (selected) select(selected); }, 30);
   };

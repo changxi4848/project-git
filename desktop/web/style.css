@@ -682,3 +682,5 @@ textarea:focus, input:focus{border-color:#B9C4D6}
   justify-content:center; gap:12px; background:#B42318; color:#fff; font-size:12.5px; padding:7px 14px}
 .pg-offline button{border:1px solid rgba(255,255,255,.5); background:transparent; color:#fff;
   font-size:12px; padding:3px 10px; border-radius:6px; cursor:pointer}
+
+.pg-tip.warn{color:#B26A00}

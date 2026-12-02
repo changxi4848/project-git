@@ -433,6 +433,18 @@ async function handleApi(req, res, url, user) {
   }
 
   /* 节点写操作 */
+  /* 父节点比子节点晚：允许，但提示（图上连线会往回折，容易看错） */
+  function parentWarning(node) {
+    const pid = node.parent || (node.parents && node.parents[0]);
+    if (!pid) return null;
+    const pn = DB.getNode(db, pid);
+    if (!pn) return null;
+    const a = String(pn.content_at || '').slice(0, 10);
+    const b = String(node.content_at || '').slice(0, 10);
+    if (a && b && a > b) return '父节点「' + (pn.title || pid) + '」的日期（' + a + '）晚于这条（' + b + '），图上连线会往回折';
+    return null;
+  }
+
   if (p === '/api/nodes' && req.method === 'POST') {
     if (!need(AUTH.can.write(user), '只读账号不能改')) return;
     const b = await readJson(req);
@@ -444,7 +456,7 @@ async function handleApi(req, res, url, user) {
     }
     const version = DB.upsertNode(db, node, user);
     DB.writeAudit(db, { user, action: before ? 'node.update' : 'node.create', projectId: node.project, nodeId: node.id, before, after: node });
-    return sendJson(res, 200, { ok: true, version });
+    return sendJson(res, 200, { ok: true, version, warning: parentWarning(node) });
   }
 
   if (p.startsWith('/api/nodes/') && req.method === 'PATCH') {
@@ -461,7 +473,7 @@ async function handleApi(req, res, url, user) {
     delete after._version; delete after._project;
     const version = DB.upsertNode(db, after, user);
     DB.writeAudit(db, { user, action: 'node.update', projectId: after.project, nodeId: id, before, after });
-    return sendJson(res, 200, { ok: true, version, node: after });
+    return sendJson(res, 200, { ok: true, version, node: after, warning: parentWarning(after) });
   }
 
   if (p.startsWith('/api/nodes/') && req.method === 'DELETE') {
