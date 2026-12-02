@@ -67,6 +67,31 @@ function verifyBackup(dataDir, file) {
   }
 }
 
+/* 只读打开备份，取一份"梗概"用于恢复前预演 */
+function readBackupBrief(dataDir, file) {
+  const { DatabaseSync } = require('node:sqlite');
+  const p = path.join(backupDir(dataDir), path.basename(String(file)));
+  if (!fs.existsSync(p)) return { ok: false, error: '备份不存在' };
+  let db = null;
+  try {
+    db = new DatabaseSync(p, { readOnly: true });
+    const projects = db.prepare('SELECT COUNT(*) AS c FROM projects').get().c;
+    const rows = db.prepare('SELECT id, project_id, json FROM nodes').all();
+    const nodes = rows.map((r) => {
+      let j = {};
+      try { j = JSON.parse(r.json); } catch (e) {}
+      return { id: r.id, project: r.project_id, title: j.title || r.id, status: j.status || '', summary: j.summary || '' };
+    });
+    const refs = db.prepare('SELECT COUNT(*) AS c FROM refs').get().c;
+    const at = (function () {
+      try { return db.prepare('SELECT MAX(updated_at) AS t FROM nodes').get().t || null; } catch (e) { return null; }
+    })();
+    return { ok: true, projects, refs, nodes, updatedAt: at };
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) };
+  } finally { try { if (db) db.close(); } catch (e) {} }
+}
+
 function today() {
   const d = new Date();
   return String(d.getFullYear()) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
@@ -117,4 +142,4 @@ function prune(dataDir, keep) {
   return drop.map((x) => x.f);
 }
 
-module.exports = { backupDir, listBackups, listFileBackups, backupFiles, createBackup, dailyBackup, prune, verifyBackup };
+module.exports = { backupDir, listBackups, listFileBackups, backupFiles, readBackupBrief, createBackup, dailyBackup, prune, verifyBackup };

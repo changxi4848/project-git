@@ -2909,7 +2909,9 @@ async function renderMembers() {
       rb.id = 'pg-bk-restore';
       rb.textContent = '恢复';
       rb.onclick = async () => {
-        if (!confirm('用「' + x.file + '」恢复？\n\n会在下次重启服务时生效；当前数据会先另存一份。')) return;
+        const pv = await fetch('/api/admin/restore/preview?file=' + encodeURIComponent(x.file), { credentials: 'same-origin' }).then((y) => y.json());
+        if (pv.error) return toast(pv.error);
+        showRestorePreview(pv, async () => {
         const r = await fetch('/api/admin/restore', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin', body: JSON.stringify({ file: x.file }),
@@ -2918,6 +2920,7 @@ async function renderMembers() {
         toast('已标记恢复，重启服务后生效（' + r.pending + '）');
         res.textContent = '待重启生效';
         res.className = 'pg-tip warn';
+        });
       };
       row.appendChild(vb);
       row.appendChild(rb);
@@ -3924,4 +3927,37 @@ function diffAudit(it) {
     rows.push({ label: '字段·' + k, before: show(eb[k]), after: show(ea[k]) });
   });
   return rows;
+}
+
+
+/* 恢复预演：先看会丢什么、改什么 */
+function showRestorePreview(pv, onConfirm) {
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg';
+  const c = pv.changes || {};
+  const line = (k, n, cls) => '<div class="pg-sync-row ' + (cls || '') + '">' + k + '：<b>' + n + '</b></div>';
+  box.innerHTML = '<h3>恢复预演</h3>'
+    + '<div class="pg-dlg-sub">备份「' + esc2(pv.file) + '」· ' + esc2(String(pv.backup.updatedAt || '').replace('T', ' ').slice(0, 19))
+    + ' · ' + pv.backup.projects + ' 个项目 / ' + pv.backup.nodes + ' 条记录 / ' + pv.backup.refs + ' 条引用</div>'
+    + '<div class="pg-sync-list">'
+    + line('会丢失（当前有、备份没有）', c.lost, c.lost ? 'chg' : '')
+    + line('会找回（备份有、当前没有）', c.restoredOnly, c.restoredOnly ? 'add' : '')
+    + line('会被改回旧版', c.changed, c.changed ? 'chg' : '')
+    + '</div>'
+    + '<div class="pg-dlg-sub" style="margin-top:8px">当前：' + pv.current.projects + ' 个项目 / ' + pv.current.nodes + ' 条记录</div>'
+    + (c.lost ? '<div class="pg-tip err">恢复后，上面 ' + c.lost + ' 条记录会消失（会先另存当前库，可再恢复回来）</div>' : '')
+    + '<div class="pg-dlg-actions"><button class="btn ghost small" data-a="cancel">取消</button>'
+    + '<button class="btn primary small" data-a="ok">确认恢复（重启后生效）</button></div>';
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  box.querySelector('[data-a="cancel"]').onclick = () => mask.remove();
+  mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
+  box.querySelector('[data-a="ok"]').onclick = async () => {
+    const b = box.querySelector('[data-a="ok"]');
+    b.disabled = true; b.textContent = '标记中…';
+    await onConfirm();
+    mask.remove();
+  };
 }

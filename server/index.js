@@ -1359,6 +1359,30 @@ async function handleApi(req, res, url, user) {
     return sendJson(res, 200, { dir: BACKUP.backupDir(DB.DATA_DIR), items: BACKUP.listBackups(DB.DATA_DIR), fileSets: BACKUP.listFileBackups(DB.DATA_DIR) });
   }
 
+  if (p === '/api/admin/restore/preview') {
+    if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能预演恢复' });
+    const f = path.basename(String(url.searchParams.get('file') || ''));
+    if (!f) return sendJson(res, 400, { error: '缺少 file' });
+    const brief = BACKUP.readBackupBrief(DB.DATA_DIR, f);
+    if (!brief.ok) return sendJson(res, 422, { error: brief.error });
+    const cur = DB.loadState(db);
+    const curById = new Map(cur.nodes.map((n) => [n.id, n]));
+    const bakIds = new Set(brief.nodes.map((n) => n.id));
+    const lost = cur.nodes.filter((n) => !bakIds.has(n.id)).map((n) => ({ id: n.id, title: n.title }));
+    const back = brief.nodes.filter((n) => !curById.has(n.id)).map((n) => ({ id: n.id, title: n.title }));
+    const changed = brief.nodes.filter((n) => {
+      const c = curById.get(n.id);
+      return c && (c.title !== n.title || c.status !== n.status || String(c.summary || '') !== String(n.summary || ''));
+    }).map((n) => ({ id: n.id, title: n.title, nowTitle: (curById.get(n.id) || {}).title }));
+    return sendJson(res, 200, {
+      ok: true, file: f,
+      backup: { projects: brief.projects, nodes: brief.nodes.length, refs: brief.refs, updatedAt: brief.updatedAt },
+      current: { projects: cur.projects.length, nodes: cur.nodes.length },
+      changes: { lost: lost.length, restoredOnly: back.length, changed: changed.length },
+      samples: { lost: lost.slice(0, 5), restoredOnly: back.slice(0, 5), changed: changed.slice(0, 5) },
+    });
+  }
+
   if (p === '/api/admin/restore' && req.method === 'POST') {
     if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能恢复备份' });
     const b = await readJson(req);

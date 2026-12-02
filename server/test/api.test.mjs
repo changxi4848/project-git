@@ -331,6 +331,14 @@ test('备份：管理员可立即备份并列出，只读 403', async () => {
   assert.equal(marked.status, 200);
   assert.equal(marked.json.pending, bk.json.file);
 
+  const pv = await api('/api/admin/restore/preview?file=' + encodeURIComponent(bk.json.file), { cookie: a.cookie });
+  assert.equal(pv.status, 200);
+  assert.equal(typeof pv.json.changes.lost, 'number');
+  assert.equal(typeof pv.json.changes.changed, 'number');
+  assert.ok(pv.json.backup.nodes >= 1);
+  assert.ok(pv.json.current.nodes >= 1);
+  assert.ok(pv.json.samples && Array.isArray(pv.json.samples.changed));
+
   const badFile = await api('/api/admin/restore', { method: 'POST', cookie: a.cookie, body: { file: 'nope.db' } });
   assert.equal(badFile.status, 422);
 
