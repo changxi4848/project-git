@@ -270,6 +270,10 @@ const SHIM = `
     };
   }
 
+  if (location.search.indexOf('res=1') >= 0) {
+    setTimeout(function () { try { var b = document.getElementById('rail-res'); if (b) b.click(); } catch (e) {} }, 2400);
+  }
+
   if (location.search.indexOf('paste=1') >= 0) {
     setTimeout(function () {
       try {

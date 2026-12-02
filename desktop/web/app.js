@@ -2038,31 +2038,58 @@ async function renderResources() {
     scanRow.appendChild(scanBtn); scanRow.appendChild(verifyBtn);
     body.appendChild(scanRow);
 
+    const selNode = S.nodes.find((x) => x.id === selected);
+    const orphanTitle = document.createElement('div');
+    orphanTitle.className = 'pg-tip';
+    orphanTitle.textContent = '未被引用（孤儿）' + (selNode ? ' · 当前选中：' + selNode.title : ' · 先选一个条目，或在下拉里挑');
     body.appendChild(h4('未被引用（孤儿）'));
+    body.appendChild(orphanTitle);
     if (!cov.orphans.length) {
       body.appendChild(div('summary', '没有孤儿文件。'));
     } else {
+      const projNodes = S.nodes.filter((x) => x.project === curProject && x.status !== 'deleted');
       cov.orphans.slice(0, 40).forEach((o) => {
         const row = document.createElement('div');
-        row.className = 'res-row';
+        row.className = 'res-row orphan-row';
         row.innerHTML = '<span class="res-name" title="' + esc2(o.relPath) + '">' + esc2(o.name) + '</span>'
           + '<span class="res-size">' + Math.max(1, Math.round(o.size / 1024)) + ' KB</span>';
+
+        const view = document.createElement('button');
+        view.className = 'btn ghost small';
+        view.textContent = '预览';
+        view.onclick = () => window.open('/viewer.html?id=' + encodeURIComponent(o.id), '_blank');
+
+        const sel = document.createElement('select');
+        sel.className = 'pg-mini';
+        sel.title = '挂到哪个条目';
+        projNodes.forEach((n) => {
+          const opt = document.createElement('option');
+          opt.value = n.id;
+          opt.textContent = n.title;
+          if (n.id === selected) opt.selected = true;
+          sel.appendChild(opt);
+        });
+
         const btn = document.createElement('button');
-        btn.className = 'btn ghost small';
-        btn.textContent = '挂到选中节点';
+        btn.className = 'btn primary small';
+        btn.textContent = '挂载';
         btn.onclick = async () => {
-          if (!selected) return toast('先在画布上选一个节点');
-          const rr = await window.api.resourceAttach({ projectId: curProject, resourceId: o.id, nodeId: selected, locator: { kind: 'whole' } });
-          if (rr.error) return toast(rr.error);
-          const n = S.nodes.find((x) => x.id === selected);
+          const nodeId = sel.value;
+          if (!nodeId) return toast('这个项目还没有可挂载的条目');
+          const rr = await window.api.resourceAttach({ projectId: curProject, resourceId: o.id, nodeId: nodeId, locator: { kind: 'whole' } });
+          if (rr && rr.error) return toast(rr.error);
+          const n = S.nodes.find((x) => x.id === nodeId);
           if (n) {
             n.resourceIds = Array.from(new Set([].concat(n.resourceIds || [], [o.id])));
             if (!n.source) n.source = { file: o.name, locator: { kind: 'file' } };
           }
           rebuild(true);
-          toast('已挂到：' + (n ? n.title : selected));
+          toast('已挂到：' + (n ? n.title : nodeId));
           renderResources();
         };
+
+        row.appendChild(view);
+        row.appendChild(sel);
         row.appendChild(btn);
         body.appendChild(row);
       });
