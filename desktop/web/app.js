@@ -68,6 +68,10 @@ function renderTabs() {
 }
 
 function setProject(id) {
+  if (window.__PG_WEB__ && editorState.dirty && id !== curProject) {
+    if (!window.confirm('这条还有未保存的修改，切换项目就丢了。仍要切换吗？')) return;
+    editorState = { id: editorState.id, dirty: false };
+  }
   try {
     const st = document.querySelector('.stage');
     if (st && window.__PG_WEB__) {
@@ -3235,3 +3239,13 @@ function showSyncReceipt(title, summary, rows) {
   box.querySelector('[data-a="ok"]').onclick = () => mask.remove();
   mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
 }
+
+
+/* 页面关闭/刷新：有未保存修改时让浏览器弹确认 */
+window.addEventListener('beforeunload', function (e) {
+  if (window.__PG_WEB__ && editorState && editorState.dirty) {
+    e.preventDefault();
+    e.returnValue = '';
+    return '';
+  }
+});
