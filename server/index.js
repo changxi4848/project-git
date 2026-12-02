@@ -868,6 +868,55 @@ async function handleApi(req, res, url, user) {
     });
   }
 
+  if (p === '/api/sync/resources/plan' && req.method === 'POST') {
+    if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能预演同步' });
+    const b = await readJson(req);
+    const ids = Array.isArray(b.ids) ? b.ids : [];
+    const strategy = ['skip', 'replace', 'keep-both'].includes(b.onConflict) ? b.onConflict : 'skip';
+    if (!ids.length) return sendJson(res, 400, { error: '没有选中任何文件' });
+    const file = path.join(DESKTOP_DIR, 'resources.json');
+    let desk = { items: [], refs: [] };
+    try { desk = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {}
+    const srvItems = DB.listResources(db, null);
+    const srvRefs = DB.listRefs(db, null);
+
+    const steps = [];
+    let affectedTotal = 0;
+    ids.forEach((rid) => {
+      const it = (desk.items || []).find((x) => x.id === rid);
+      if (!it) { steps.push({ id: rid, action: 'skip', reason: '桌面版没有这个资源' }); return; }
+      const conflict = srvItems.find((r) => r.name === it.name && r.sha256 !== it.sha256);
+      const oldRefs = conflict ? srvRefs.filter((r) => r.resourceId === conflict.id) : [];
+      const nodeTitle = (nid) => {
+        const n = DB.getNode(db, nid);
+        return n ? n.title : nid;
+      };
+      const affected = oldRefs.map((r) => ({ nodeId: r.nodeId, title: nodeTitle(r.nodeId), effect: strategy === 'replace' ? '引用迁到新文件' : '不受影响' }));
+      let action = 'import';
+      if (conflict && strategy === 'skip') action = 'blocked';
+      if (conflict && strategy === 'replace') action = 'replace';
+      if (conflict && strategy === 'keep-both') action = 'keep-both';
+      if (action === 'replace') affectedTotal += affected.length;
+      steps.push({
+        id: rid, name: it.name, size: it.size || 0, action,
+        conflict: conflict ? { serverId: conflict.id, serverName: conflict.name } : null,
+        affectedNodes: action === 'replace' ? affected : [],
+      });
+    });
+
+    return sendJson(res, 200, {
+      ok: true, strategy,
+      counts: {
+        import: steps.filter((x) => x.action === 'import').length,
+        replace: steps.filter((x) => x.action === 'replace').length,
+        keepBoth: steps.filter((x) => x.action === 'keep-both').length,
+        blocked: steps.filter((x) => x.action === 'blocked').length,
+        affectedRefs: affectedTotal,
+      },
+      steps,
+    });
+  }
+
   if (p === '/api/sync/resources/import' && req.method === 'POST') {
     if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能导入' });
     const b = await readJson(req);

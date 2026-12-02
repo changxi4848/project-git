@@ -163,6 +163,30 @@ test('同名冲突：默认跳过，keep-both 会改名并存', async () => {
   assert.match(both.json.items[0].name, /（桌面版）/);
 });
 
+test('导入前预演影响：replace 会列出将被迁移引用的节点', async () => {
+  const a = await login('admin@sync', 'sync-admin-pass');
+
+  const buf4 = Buffer.from('桌面版第四版：预演影响用', 'utf8');
+  fs.writeFileSync(path.join(DESK, 'files', 'a.md'), buf4);
+  const res = JSON.parse(fs.readFileSync(path.join(DESK, 'resources.json'), 'utf8'));
+  res.items[0].sha256 = sha(buf4);
+  res.items[0].size = buf4.length;
+  fs.writeFileSync(path.join(DESK, 'resources.json'), JSON.stringify(res, null, 1));
+
+  const skipPlan = await api('/api/sync/resources/plan', { method: 'POST', cookie: a.cookie, body: { ids: ['r_desk_a'] } });
+  assert.equal(skipPlan.status, 200);
+  assert.equal(skipPlan.json.strategy, 'skip');
+  assert.equal(skipPlan.json.counts.blocked, 1, '默认策略下应显示"会被拦下"');
+  assert.equal(skipPlan.json.counts.affectedRefs, 0);
+
+  const replacePlan = await api('/api/sync/resources/plan', { method: 'POST', cookie: a.cookie, body: { ids: ['r_desk_a'], onConflict: 'replace' } });
+  assert.equal(replacePlan.json.counts.replace, 1);
+  assert.ok(replacePlan.json.counts.affectedRefs >= 1, '替换会迁移引用，应当报出影响数');
+  const step = replacePlan.json.steps[0];
+  assert.ok(Array.isArray(step.affectedNodes));
+  step.affectedNodes.forEach((x) => assert.ok(x.title, '应当带节点标题，方便用户判断'));
+});
+
 test('替换策略：旧资源的引用会迁到新资源，不会掉档', async () => {
   const a = await login('admin@sync', 'sync-admin-pass');
 

@@ -693,3 +693,5 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 
 .pg-sync-row{display:flex; align-items:center; gap:6px}
 .pg-sync-row input{margin:0; flex:0 0 auto}
+
+.pg-sync-plan-list{max-height:220px; overflow:auto; margin:6px 0 2px}

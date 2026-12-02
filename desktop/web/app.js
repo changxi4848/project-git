@@ -2515,13 +2515,33 @@ async function renderMembers() {
     resBox.querySelector('#pg-res-import').onclick = async () => {
       const ids = Array.from(picked);
       if (!ids.length) return toast('先勾选要导入的文件');
-      const r = await fetch('/api/sync/resources/import', {
+      const strategy = (resBox.querySelector('#pg-res-strategy') || {}).value || 'skip';
+
+      // 先预演：让用户看到会影响哪些节点
+      const plan = await fetch('/api/sync/resources/plan', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin', body: JSON.stringify({ ids }),
+        credentials: 'same-origin', body: JSON.stringify({ ids, onConflict: strategy }),
       }).then((x) => x.json());
-      if (r.error) return toast(r.error);
-      toast('已导入 ' + r.imported + ' 个文件' + (r.skipped ? '，跳过 ' + r.skipped : ''));
-      refreshRes();
+      if (plan.error) return toast(plan.error);
+
+      const lines = (plan.steps || []).map((st) => {
+        const act = { import: '导入', replace: '替换', 'keep-both': '并存', blocked: '被拦下（同名冲突）', skip: '跳过' }[st.action] || st.action;
+        const aff = (st.affectedNodes || []).length
+          ? ' · 影响 ' + st.affectedNodes.length + ' 个节点：' + st.affectedNodes.map((x) => x.title).join('、')
+          : '';
+        return act + '：' + (st.name || st.id) + aff;
+      });
+      const summary = '将导入 ' + plan.counts.import + ' 个、替换 ' + plan.counts.replace + ' 个、并存 ' + plan.counts.keepBoth
+        + ' 个、拦下 ' + plan.counts.blocked + ' 个' + (plan.counts.affectedRefs ? '，涉及 ' + plan.counts.affectedRefs + ' 条引用' : '');
+      showSyncPlan(summary, lines, async () => {
+        const r = await fetch('/api/sync/resources/import', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin', body: JSON.stringify({ ids, onConflict: strategy }),
+        }).then((x) => x.json());
+        if (r.error) return toast(r.error);
+        toast('已导入 ' + r.imported + ' 个文件' + (r.skipped ? '，跳过 ' + r.skipped : ''));
+        refreshRes();
+      });
     };
   }
   resBox.querySelector('#pg-res-check').onclick = refreshRes;
@@ -3050,3 +3070,26 @@ window.__PG_BENCH__ = function (n, opts) {
     drawMaxMs: +times[times.length - 1].toFixed(2),
   };
 };
+
+
+/* 同步预演弹窗 */
+function showSyncPlan(summary, lines, onConfirm) {
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg';
+  box.innerHTML = '<h3>导入前预演</h3><div class="pg-dlg-sub">' + esc2(summary) + '</div>'
+    + '<div class="pg-sync-plan-list">' + (lines || []).map((l) => '<div class="pg-sync-row">' + esc2(l) + '</div>').join('') + '</div>'
+    + '<div class="pg-dlg-actions"><button class="btn ghost small" data-a="cancel">取消</button>'
+    + '<button class="btn primary small" data-a="ok">确认执行</button></div>';
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  box.querySelector('[data-a="cancel"]').onclick = () => mask.remove();
+  mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
+  box.querySelector('[data-a="ok"]').onclick = async () => {
+    const b = box.querySelector('[data-a="ok"]');
+    b.disabled = true; b.textContent = '执行中…';
+    await onConfirm();
+    mask.remove();
+  };
+}
