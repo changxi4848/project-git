@@ -203,10 +203,14 @@ test('资源对账：管理员可看，只读 403；导入不存在的 id 会被
   assert.ok(r.json.counts && typeof r.json.counts.onlyDesktop === 'number');
   assert.ok(r.json.desktop && r.json.server);
 
-  const imp = await api('/api/sync/resources/import', { method: 'POST', cookie: a.cookie, body: { ids: ['r_not_exist'] } });
+  const bad = await api('/api/sync/resources/import', { method: 'POST', cookie: a.cookie, body: { ids: [] } });
+  assert.equal(bad.status, 400);
+
+  const imp = await api('/api/sync/resources/import', { method: 'POST', cookie: a.cookie, body: { ids: ['r_not_exist'], onConflict: 'keep-both' } });
   assert.equal(imp.status, 200);
   assert.equal(imp.json.imported, 0);
   assert.equal(imp.json.skipped, 1);
+  assert.equal(imp.json.strategy, 'keep-both', '策略应被接受并回显');
 
   const v = await login('v@test', 'viewer-pass');
   const r2 = await api('/api/sync/resources', { cookie: v.cookie });

@@ -2458,7 +2458,7 @@ async function renderMembers() {
       applyBtn.disabled = true; applyBtn.textContent = '应用中…';
       const r = await fetch('/api/sync/apply', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin', body: JSON.stringify({ ids }),
+        credentials: 'same-origin', body: JSON.stringify({ ids, onConflict: (resBox.querySelector('#pg-res-strategy') || {}).value || 'skip' }),
       }).then((x) => x.json());
       applyBtn.disabled = false; applyBtn.textContent = '应用选中（用桌面版覆盖）';
       if (r.error) return toast(r.error);
@@ -2476,6 +2476,7 @@ async function renderMembers() {
     + '<div class="pg-tip" id="pg-res-counts">正在比对…</div>'
     + '<div id="pg-res-list" class="pg-sync-list"></div>'
     + '<div class="pg-row"><button class="btn ghost small" id="pg-res-check">重新比对</button>'
+    + '<select id="pg-res-strategy" class="pg-mini"><option value="skip">同名冲突：跳过</option><option value="keep-both">同名冲突：并存</option><option value="replace">同名冲突：替换</option></select>'
     + '<button class="btn primary small" id="pg-res-import">导入桌面版新增的文件</button></div>'
     + '<div class="pg-tip" id="pg-res-tip"></div>';
   imp.parentNode.insertBefore(resBox, imp.nextSibling);
@@ -2496,7 +2497,7 @@ async function renderMembers() {
       cb.type = 'checkbox';
       cb.onchange = () => { if (cb.checked) picked.add(x.id); else picked.delete(x.id); };
       el.appendChild(cb);
-      el.appendChild(document.createTextNode('＋ ' + x.name + '（' + Math.max(1, Math.round(x.size / 1024)) + ' KB）'));
+      el.appendChild(document.createTextNode('＋ ' + x.name + '（' + Math.max(1, Math.round(x.size / 1024)) + ' KB）' + (x.conflict ? '  ⚠ ' + x.conflict.reason : '')));
       list.appendChild(el);
     });
     (d.onlyServer || []).slice(0, 10).forEach((x) => {

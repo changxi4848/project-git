@@ -817,9 +817,15 @@ async function handleApi(req, res, url, user) {
     const bySha = new Map(srvItems.filter((x) => x.sha256).map((x) => [x.sha256, x]));
     const deskShas = new Set((desk.items || []).map((x) => x.sha256).filter(Boolean));
 
+    const srvByName = new Map(srvItems.map((x) => [x.name, x]));
     const onlyDesktop = (desk.items || []).filter((x) => !bySha.has(x.sha256)).map((x) => ({
       id: x.id, name: x.name, size: x.size || 0, sha256: (x.sha256 || '').slice(0, 12),
       refs: (desk.refs || []).filter((r) => r.resourceId === x.id).length,
+      conflict: (function () {
+        const hit = srvByName.get(x.name);
+        if (!hit) return null;
+        return { serverId: hit.id, serverSize: hit.size || 0, reason: '同名不同内容' };
+      })(),
     }));
     const onlyServer = srvItems.filter((x) => x.sha256 && !deskShas.has(x.sha256)).map((x) => ({
       id: x.id, name: x.name, size: x.size || 0, sha256: (x.sha256 || '').slice(0, 12),
@@ -866,6 +872,7 @@ async function handleApi(req, res, url, user) {
     const b = await readJson(req);
     const ids = Array.isArray(b.ids) ? b.ids : [];
     if (!ids.length) return sendJson(res, 400, { error: '没有选中任何文件' });
+    const strategy = ['skip', 'replace', 'keep-both'].includes(b.onConflict) ? b.onConflict : 'skip';
     const file = path.join(REPO_ROOT, 'data', 'resources.json');
     let desk = { items: [], refs: [] };
     try { desk = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {}
@@ -873,13 +880,27 @@ async function handleApi(req, res, url, user) {
     ids.forEach((rid) => {
       const it = (desk.items || []).find((x) => x.id === rid);
       if (!it) { skipped.push({ id: rid, reason: '桌面版没有这个资源' }); return; }
+      const conflict = db.prepare('SELECT id, json FROM resources WHERE json LIKE ?').all('%"name":' + JSON.stringify(it.name || '') + '%')
+        .map((r) => JSON.parse(r.json)).find((r) => r.name === it.name && r.sha256 !== it.sha256);
+      if (conflict && strategy === 'skip') {
+        skipped.push({ id: rid, reason: '团队版已有同名但内容不同的文件（' + (it.name || '') + '），按当前策略跳过' });
+        return;
+      }
+      if (conflict && strategy === 'replace') {
+        db.prepare('DELETE FROM refs WHERE resource_id = ?').run(conflict.id);
+        db.prepare('DELETE FROM resources WHERE id = ?').run(conflict.id);
+        try { if (conflict.absPath && fs.existsSync(conflict.absPath)) fs.unlinkSync(conflict.absPath); } catch (e) {}
+      }
       const src = it.absPath && fs.existsSync(it.absPath) ? it.absPath : path.join(REPO_ROOT, 'data', 'files', it.name || '');
       if (!fs.existsSync(src)) { skipped.push({ id: rid, reason: '找不到文件：' + (it.name || rid) }); return; }
       const sha = it.sha256 || crypto.createHash('sha256').update(fs.readFileSync(src)).digest('hex');
       const newId = 'r_' + crypto.createHash('sha1').update((it.project || '') + '|' + sha).digest('hex').slice(0, 12);
-      const stored = newId + '_' + (it.name || 'file.bin');
+      const finalName = (conflict && strategy === 'keep-both')
+        ? (it.name || 'file.bin').replace(/(\.[^.]+)$/, '（桌面版）$1')
+        : (it.name || 'file.bin');
+      const stored = newId + '_' + finalName;
       fs.copyFileSync(src, path.join(FILES_DIR, stored));
-      const row = Object.assign({}, it, { id: newId, sha256: sha, absPath: path.join(FILES_DIR, stored), origin: 'copied' });
+      const row = Object.assign({}, it, { id: newId, name: finalName, sha256: sha, absPath: path.join(FILES_DIR, stored), origin: 'copied' });
       db.prepare('INSERT OR REPLACE INTO resources (id, project_id, json) VALUES (?, ?, ?)')
         .run(newId, row.project || '', JSON.stringify(row));
       // 一并搬引用（把桌面版 resourceId 换成新 id）
@@ -892,7 +913,7 @@ async function handleApi(req, res, url, user) {
       DB.writeAudit(db, { user, action: 'resource.import', projectId: row.project, after: { id: newId, name: row.name } });
       imported.push({ id: newId, name: row.name });
     });
-    return sendJson(res, 200, { ok: true, imported: imported.length, skipped: skipped.length, items: imported, skippedItems: skipped });
+    return sendJson(res, 200, { ok: true, strategy, imported: imported.length, skipped: skipped.length, items: imported, skippedItems: skipped });
   }
 
   if (p === '/api/sync/apply' && req.method === 'POST') {
