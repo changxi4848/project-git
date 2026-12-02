@@ -396,6 +396,41 @@ async function handleApi(req, res, url, user) {
   }
 
   /* 审计 */
+  if (p === '/api/rollback/preview') {
+    const row = DB.getAudit(db, Number(url.searchParams.get('auditId')));
+    if (!row) return sendJson(res, 404, { error: '找不到这条历史记录' });
+    if (!row.before_json) return sendJson(res, 400, { error: '这条历史没有可回滚的内容' });
+    const cur = DB.getNode(db, row.node_id);
+    if (!cur) return sendJson(res, 404, { error: '条目已不存在' });
+    let before;
+    try { before = JSON.parse(row.before_json); } catch (e) { return sendJson(res, 400, { error: '历史内容已损坏' }); }
+    const FIELDS = [
+      ['title', '标题'], ['type', '类型'], ['status', '状态'],
+      ['summary', '简介'], ['parent', '父节点'], ['content_at', '日期'],
+    ];
+    const fmt = (k, v) => {
+      if (v == null || v === '') return '（空）';
+      if (k === 'parent') {
+        const n = DB.getNode(db, String(v));
+        return n ? n.title : String(v);
+      }
+      return String(v).replace(/\s+/g, ' ').slice(0, 80);
+    };
+    const diffs = [];
+    FIELDS.forEach(([k, label]) => {
+      const a = cur[k] == null ? '' : cur[k];
+      const b = before[k] == null ? '' : before[k];
+      if (JSON.stringify(a) !== JSON.stringify(b)) {
+        diffs.push({ field: k, label, now: fmt(k, a), target: fmt(k, b) });
+      }
+    });
+    return sendJson(res, 200, {
+      ok: true, nodeId: row.node_id, title: cur.title,
+      when: String(row.at || '').replace('T', ' ').slice(0, 16),
+      user: row.user_name || '-', action: row.action, diffs,
+    });
+  }
+
   if (p === '/api/rollback' && req.method === 'POST') {
     if (!need(AUTH.can.write(user), '只读账号不能回滚')) return;
     const b = await readJson(req);
@@ -651,6 +686,8 @@ function servePublic(res, rel) {
 function serveStatic(req, res, url, user) {
   let rel = decodeURIComponent(url.pathname);
   if (rel === '/viewer.html') return servePublic(res, 'viewer.html');
+  // 公开目录里的其它静态页（目前用于样式预览页）
+  if (/\.html$/i.test(rel) && fs.existsSync(path.join(PUBLIC_DIR, rel))) return servePublic(res, rel.slice(1));
   if (rel === '/' || rel === '') {
     if (!user) return send(res, 200, LOGIN_HTML, MIME['.html']);
     rel = '/index.html';

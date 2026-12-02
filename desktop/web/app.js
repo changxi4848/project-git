@@ -2192,15 +2192,18 @@ function webEditor(n) {
         back.textContent = '回到这一步';
         back.onclick = async (ev) => {
           ev.stopPropagation();
-          if (!confirm('把这条记录恢复到这次修改之前的状态？')) return;
-          const r = await fetch('/api/rollback', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin', body: JSON.stringify({ auditId: it.id }),
-          }).then((x) => x.json());
-          if (r.error) return toast(r.error);
-          await refreshState();
-          select(n.id);
-          toast('已回滚（版本 ' + r.version + '）');
+          const pv = await fetch('/api/rollback/preview?auditId=' + it.id, { credentials: 'same-origin' }).then((x) => x.json());
+          if (pv.error) return toast(pv.error);
+          showRollbackDialog(pv, async () => {
+            const r = await fetch('/api/rollback', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              credentials: 'same-origin', body: JSON.stringify({ auditId: it.id }),
+            }).then((x) => x.json());
+            if (r.error) return toast(r.error);
+            await refreshState();
+            select(n.id);
+            toast('已回滚（版本 ' + r.version + '）');
+          });
         };
         row.appendChild(back);
       }
@@ -2743,4 +2746,35 @@ async function askStream(q, onEvent) {
   }
   if (!result) throw new Error('没有拿到结果');
   return result;
+}
+
+
+/* ================= 回滚差异预览 ================= */
+function showRollbackDialog(data, onConfirm) {
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg';
+  const rows = (data.diffs || []).map((d) =>
+    '<tr><td class="f">' + esc2(d.label) + '</td>'
+    + '<td class="now">' + esc2(d.now) + '</td>'
+    + '<td class="to">' + esc2(d.target) + '</td></tr>').join('');
+  box.innerHTML = ''
+    + '<h3>回滚预览</h3>'
+    + '<div class="pg-dlg-sub">' + esc2(data.title || '') + ' · 恢复到 ' + esc2(data.when || '') + ' 之前</div>'
+    + (rows
+      ? '<table class="pg-diff"><thead><tr><th>字段</th><th>现在</th><th>将恢复为</th></tr></thead><tbody>' + rows + '</tbody></table>'
+      : '<div class="pg-dlg-sub">没有任何差异（内容已经和那时一致）。</div>')
+    + '<div class="pg-dlg-actions"><button class="btn ghost small" data-a="cancel">取消</button>'
+    + '<button class="btn primary small" data-a="ok"' + (rows ? '' : ' disabled') + '>确认回滚</button></div>';
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  box.querySelector('[data-a="cancel"]').onclick = () => mask.remove();
+  mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
+  box.querySelector('[data-a="ok"]').onclick = async () => {
+    const btn = box.querySelector('[data-a="ok"]');
+    btn.disabled = true; btn.textContent = '回滚中…';
+    await onConfirm();
+    mask.remove();
+  };
 }
