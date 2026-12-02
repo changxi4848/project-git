@@ -817,7 +817,7 @@ function select(id) {
   body.appendChild(h4('出处'));
   if (src.file) {
     const box = div('src', '');
-    box.innerHTML = `<div class="src-file">${src.file}</div>`;
+    box.innerHTML = `<div class="src-file">${src.file}</div>` + (src.manual ? '<span class="pg-manual-badge" id="pg-manual-badge">手工摘录</span>' : '');
     const pathEl = document.createElement('div');
     pathEl.className = 'src-path';
     pathEl.textContent = src.path || ('data/files/' + src.file);
@@ -3434,7 +3434,28 @@ async function renderInbox() {
     if (body) body.appendChild(row);
   };
 
-  section('没有出处', d.buckets.noSource || [], (x) => rowOf(x, '无原文'));
+  if (body) body.appendChild(h4('没有出处（' + (d.buckets.noSource || []).length + '）'));
+  if (!(d.buckets.noSource || []).length) {
+    if (body) body.appendChild(div('summary', '没有。'));
+  } else {
+    (d.buckets.noSource || []).forEach((x) => {
+      const row = document.createElement('div');
+      row.className = 'res-row paste-row';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'res-name';
+      nameEl.style.cursor = 'pointer';
+      nameEl.textContent = x.title || x.id;
+      nameEl.title = '点击定位';
+      nameEl.onclick = () => gotoNode(x.id);
+      const paste = document.createElement('button');
+      paste.className = 'btn ghost small';
+      paste.textContent = '粘贴原文';
+      paste.onclick = () => openPaste(row, x);
+      row.appendChild(nameEl);
+      row.appendChild(paste);
+      if (body) body.appendChild(row);
+    });
+  }
   if (body) body.appendChild(h4('出处失效（' + (d.buckets.brokenSource || []).length + '）'));
   if (!(d.buckets.brokenSource || []).length) {
     if (body) body.appendChild(div('summary', '没有。'));
@@ -3528,4 +3549,56 @@ async function renderInbox() {
   if (badge) badge.textContent = d.counts && d.counts.total ? String(d.counts.total) : '';
   const panel = document.getElementById('panel');
   if (panel) panel.classList.remove('hidden');
+}
+
+
+/* 没有出处：就地粘贴一段原文，标为手工摘录 */
+function openPaste(row, item) {
+  const old = row.innerHTML;
+  row.innerHTML = '';
+  row.classList.add('stack');
+
+  const ta = document.createElement('textarea');
+  ta.className = 'pg-paste-area';
+  ta.rows = 3;
+  ta.placeholder = '把原文粘到这里（这段将作为这条的出处）';
+
+  const file = document.createElement('input');
+  file.className = 'pg-paste-file';
+  file.placeholder = '来源说明，可留空（默认"手工摘录"）';
+
+  const bar = document.createElement('div');
+  bar.className = 'pg-row';
+  const ok = document.createElement('button');
+  ok.className = 'btn primary small';
+  ok.textContent = '保存为出处';
+  const cancel = document.createElement('button');
+  cancel.className = 'btn ghost small';
+  cancel.textContent = '取消';
+  bar.appendChild(ok);
+  bar.appendChild(cancel);
+
+  row.appendChild(ta);
+  row.appendChild(file);
+  row.appendChild(bar);
+
+  cancel.onclick = () => { row.innerHTML = old; row.classList.remove('stack'); };
+
+  ok.onclick = async () => {
+    const text = (ta.value || '').trim();
+    if (!text) return toast('先把原文粘进来');
+    const name = (file.value || '').trim() || '手工摘录';
+    const node = S.nodes.find((n) => n.id === item.id);
+    const source = {
+      file: name,
+      locator: { kind: 'text', start: 0, end: text.length },
+      excerpt: text.slice(0, 400),
+      manual: true,
+    };
+    const r = await window.api.edit({ id: item.id, patch: { source: source }, version: node ? node._version : undefined });
+    if (r && r.error) return toast(r.error);
+    toast('已记为出处（手工摘录）');
+    await refreshState();
+    renderInbox();
+  };
 }

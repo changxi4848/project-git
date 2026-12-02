@@ -270,6 +270,19 @@ const SHIM = `
     };
   }
 
+  if (location.search.indexOf('paste=1') >= 0) {
+    setTimeout(function () {
+      try {
+        var b = document.getElementById('rail-inbox');
+        if (b) b.click();
+        setTimeout(function () {
+          var btn = Array.prototype.find.call(document.querySelectorAll('.paste-row button'), function (x) { return x.textContent === '粘贴原文'; });
+          if (btn) btn.click();
+        }, 1200);
+      } catch (e) {}
+    }, 2400);
+  }
+
   if (location.search.indexOf('inbox=1') >= 0) {
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
   }

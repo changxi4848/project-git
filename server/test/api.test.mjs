@@ -184,6 +184,27 @@ test('未读：别人改过之后我的未读数 +1，读掉归零', async () =>
   assert.equal(afterRead.json.count, 0);
 });
 
+test('手工摘录：粘贴的原文可作为出处，并让「没有出处」计数下降', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const before = await api('/api/inbox', { cookie: a.cookie });
+  const target = before.json.buckets.noSource[0];
+  assert.ok(target, '应当有至少一条没有出处的记录');
+
+  const st = await api('/api/state', { cookie: a.cookie });
+  const node = st.json.nodes.find((x) => x.id === target.id);
+  const text = '这是手工粘贴进来的原文片段';
+  const r = await api('/api/nodes/' + target.id, {
+    method: 'PATCH', cookie: a.cookie,
+    body: { version: node._version, patch: { source: { file: '手工摘录', locator: { kind: 'text', start: 0, end: text.length }, excerpt: text, manual: true } } },
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.node.source.manual, true);
+  assert.equal(r.json.node.source.excerpt, text);
+
+  const after = await api('/api/inbox', { cookie: a.cookie });
+  assert.ok(after.json.counts.noSource < before.json.counts.noSource, '补了出处后计数应下降');
+});
+
 test('清除引用：只读 403，管理员可删且计数正确', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   const v = await login('v@test', 'viewer-pass');
