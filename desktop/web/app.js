@@ -534,10 +534,10 @@ function drawBody() {
   (model.labels || []).forEach((L0) => {
     const r = L0.rect;
     roundRect(r.x, r.y, r.w, r.h, 6);
-    ctx.fillStyle = '#F6F8FB'; ctx.fill();
-    ctx.strokeStyle = '#E2E8F0'; ctx.lineWidth = 0.8; ctx.stroke();
-    ctx.fillStyle = '#4E5A67';
-    ctx.font = '600 14px "Microsoft YaHei"';
+    ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.fill();
+    ctx.strokeStyle = '#DCE4EE'; ctx.lineWidth = 0.9; ctx.stroke();
+    ctx.fillStyle = '#33404D';
+    ctx.font = '700 15px "Microsoft YaHei"';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(L0.text, r.x + r.w / 2, r.y + r.h / 2 + 0.5);
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
