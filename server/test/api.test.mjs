@@ -174,6 +174,28 @@ test('同步差异：管理员可看，只读 403，结构完整', async () => {
   assert.equal(r2.status, 403);
 });
 
+test('选择性应用同步：只写入选中的条目并记审计', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const st = await api('/api/state', { cookie: a.cookie });
+  const target = st.json.nodes[0];
+  const before = target._version;
+
+  const r = await api('/api/sync/apply', { method: 'POST', cookie: a.cookie, body: { ids: [target.id] } });
+  assert.equal(r.status, 200);
+  assert.ok(r.json.applied >= 1, '应当至少应用 1 条');
+
+  const st2 = await api('/api/state', { cookie: a.cookie });
+  const after = st2.json.nodes.find((n) => n.id === target.id);
+  assert.ok(after._version > before, '版本应递增');
+
+  const aud = await api('/api/audit?node=' + target.id, { cookie: a.cookie });
+  assert.ok(aud.json.items.some((x) => x.action === 'sync.apply'), '应记一条 sync.apply');
+
+  const v = await login('v@test', 'viewer-pass');
+  const r2 = await api('/api/sync/apply', { method: 'POST', cookie: v.cookie, body: { ids: [target.id] } });
+  assert.equal(r2.status, 403);
+});
+
 test('导出返回 Markdown 且带固定模板标题', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   const st = await api('/api/state', { cookie: a.cookie });

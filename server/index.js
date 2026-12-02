@@ -779,10 +779,15 @@ async function handleApi(req, res, url, user) {
       const cur = dbById.get(n.id);
       if (!cur) { added.push({ id: n.id, title: n.title, project: n.project }); return; }
       const diffs = FIELDS.filter((f) => JSON.stringify(norm(n, f)) !== JSON.stringify(norm(cur, f)));
+      if (JSON.stringify(n.extra || {}) !== JSON.stringify(cur.extra || {})) diffs.push('extra');
       if (diffs.length) {
         changed.push({
           id: n.id, title: n.title, project: n.project,
-          fields: diffs.map((f) => ({ field: f, desktop: String(norm(n, f)).slice(0, 60), server: String(norm(cur, f)).slice(0, 60) })),
+          fields: diffs.map((f) => ({
+          field: f,
+          desktop: f === 'extra' ? JSON.stringify(n.extra || {}).slice(0, 60) : String(norm(n, f)).slice(0, 60),
+          server: f === 'extra' ? JSON.stringify(cur.extra || {}).slice(0, 60) : String(norm(cur, f)).slice(0, 60),
+        })),
           desktopVersion: 1, serverVersion: cur._version,
         });
       }
@@ -799,6 +804,31 @@ async function handleApi(req, res, url, user) {
       counts: { added: added.length, changed: changed.length, missing: missing.length },
       added: added.slice(0, 100), changed: changed.slice(0, 100), missing: missing.slice(0, 100),
     });
+  }
+
+  if (p === '/api/sync/apply' && req.method === 'POST') {
+    if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能应用同步' });
+    const b = await readJson(req);
+    const ids = Array.isArray(b.ids) ? b.ids.filter((x) => typeof x === 'string') : [];
+    if (!ids.length) return sendJson(res, 400, { error: '没有选中任何条目' });
+    const file = path.join(REPO_ROOT, 'data', 'state.json');
+    let desk;
+    try { desk = JSON.parse(fs.readFileSync(file, 'utf8')); }
+    catch (e) { return sendJson(res, 400, { error: '桌面版数据无法解析' }); }
+    const byId = new Map((desk.nodes || []).map((n) => [n.id, n]));
+
+    const applied = [], skipped = [];
+    ids.forEach((id) => {
+      const n = byId.get(id);
+      if (!n) { skipped.push({ id, reason: '桌面版没有这条' }); return; }
+      const before = DB.getNode(db, id);
+      const payload = Object.assign({}, n);
+      delete payload._version; delete payload._project;
+      const version = DB.upsertNode(db, payload, user);
+      DB.writeAudit(db, { user, action: 'sync.apply', projectId: payload.project, nodeId: id, before, after: payload });
+      applied.push({ id, version });
+    });
+    return sendJson(res, 200, { ok: true, applied: applied.length, skipped: skipped.length, items: applied, skippedItems: skipped });
   }
 
   if (p === '/api/admin/reimport' && req.method === 'POST') {

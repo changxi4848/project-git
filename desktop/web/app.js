@@ -2424,15 +2424,50 @@ async function renderMembers() {
     box.innerHTML = '桌面版 <b>' + d.desktop.nodes + '</b> 条 · 团队版 <b>' + d.server.nodes + '</b> 条 · '
       + '新增 <b>' + d.counts.added + '</b> · 修改 <b>' + d.counts.changed + '</b> · 仅团队版 <b>' + d.counts.missing + '</b>';
     list.innerHTML = '';
-    const row = (txt, cls) => {
-      const el = document.createElement('div');
+    const picked = new Set();
+    const row = (item, txt, cls) => {
+      const el = document.createElement('label');
       el.className = 'pg-sync-row ' + (cls || '');
-      el.textContent = txt;
+      if (item) {
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.onchange = function () {
+          if (cb.checked) picked.add(item.id); else picked.delete(item.id);
+        };
+        el.appendChild(cb);
+        el.appendChild(document.createTextNode(txt));
+      } else {
+        el.textContent = txt;
+      }
       list.appendChild(el);
+      return el;
     };
-    (d.added || []).slice(0, 8).forEach((x) => row('＋ ' + x.title, 'add'));
-    (d.changed || []).slice(0, 8).forEach((x) => row('≠ ' + x.title + '：' + (x.fields || []).map((f) => f.field).join('、'), 'chg'));
-    (d.missing || []).slice(0, 8).forEach((x) => row('· 仅团队版：' + x.title, 'miss'));
+    (d.added || []).slice(0, 20).forEach((x) => row(x, '＋ ' + x.title, 'add'));
+    (d.changed || []).slice(0, 20).forEach((x) => row(x, '≠ ' + x.title + '：' + (x.fields || []).map((f) => f.field).join('、'), 'chg'));
+    (d.missing || []).slice(0, 8).forEach((x) => row(null, '· 仅团队版：' + x.title, 'miss'));
+
+    const bar = document.createElement('div');
+    bar.className = 'pg-row';
+    const applyBtn = document.createElement('button');
+    applyBtn.className = 'btn primary small';
+    applyBtn.id = 'pg-sync-apply';
+    applyBtn.textContent = '应用选中（用桌面版覆盖）';
+    applyBtn.onclick = async () => {
+      const ids = Array.from(picked);
+      if (!ids.length) return toast('先勾选要应用的条目');
+      applyBtn.disabled = true; applyBtn.textContent = '应用中…';
+      const r = await fetch('/api/sync/apply', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ ids }),
+      }).then((x) => x.json());
+      applyBtn.disabled = false; applyBtn.textContent = '应用选中（用桌面版覆盖）';
+      if (r.error) return toast(r.error);
+      toast('已应用 ' + r.applied + ' 条' + (r.skipped ? '，跳过 ' + r.skipped + ' 条' : ''));
+      await refreshState();
+      refreshDiff();
+    };
+    bar.appendChild(applyBtn);
+    list.appendChild(bar);
   }
   imp.querySelector('#pg-sync-check').onclick = refreshDiff;
   refreshDiff();

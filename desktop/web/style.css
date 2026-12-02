@@ -690,3 +690,6 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .pg-sync-row.add{color:#1E7A4B}
 .pg-sync-row.chg{color:#B26A00}
 .pg-sync-row.miss{color:#8A97A5}
+
+.pg-sync-row{display:flex; align-items:center; gap:6px}
+.pg-sync-row input{margin:0; flex:0 0 auto}
