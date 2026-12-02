@@ -44,6 +44,29 @@ function listFileBackups(dataDir) {
   return fs.readdirSync(dir).filter((f) => f.startsWith('files-')).sort().reverse();
 }
 
+/* 打开备份做完整性校验：integrity_check + 关键表计数 */
+function verifyBackup(dataDir, file) {
+  const { DatabaseSync } = require('node:sqlite');
+  const p = path.join(backupDir(dataDir), file);
+  if (!fs.existsSync(p)) return { ok: false, error: '文件不存在' };
+  let db = null;
+  try {
+    db = new DatabaseSync(p, { readOnly: true });
+    const rows = db.prepare('PRAGMA integrity_check').all();
+    const first = rows[0] || {};
+    const detail = Object.values(first)[0] || '';
+    const count = (t) => {
+      try { return db.prepare('SELECT COUNT(*) AS c FROM ' + t).get().c; } catch (e) { return null; }
+    };
+    const stats = { projects: count('projects'), nodes: count('nodes'), refs: count('refs') };
+    return { ok: String(detail).toLowerCase() === 'ok', detail: String(detail), stats };
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) };
+  } finally {
+    try { if (db) db.close(); } catch (e) {}
+  }
+}
+
 function today() {
   const d = new Date();
   return String(d.getFullYear()) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
@@ -58,7 +81,8 @@ function createBackup(db, dataDir, name) {
   if (fs.existsSync(target)) fs.unlinkSync(target);
   // VACUUM INTO 需要单引号转义路径
   db.exec("VACUUM INTO '" + String(target).replace(/'/g, "''") + "'");
-  return { file, sizeKb: Math.round(fs.statSync(target).size / 1024) };
+  const v = verifyBackup(dataDir, file);
+  return { file, sizeKb: Math.round(fs.statSync(target).size / 1024), verify: v };
 }
 
 function dailyBackup(db, dataDir, keep) {
@@ -93,4 +117,4 @@ function prune(dataDir, keep) {
   return drop.map((x) => x.f);
 }
 
-module.exports = { backupDir, listBackups, listFileBackups, backupFiles, createBackup, dailyBackup, prune };
+module.exports = { backupDir, listBackups, listFileBackups, backupFiles, createBackup, dailyBackup, prune, verifyBackup };

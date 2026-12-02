@@ -2889,7 +2889,23 @@ async function renderMembers() {
     (d.items || []).forEach((x) => {
       const row = document.createElement('div');
       row.className = 'pg-sync-row';
-      row.textContent = x.file + '（' + x.sizeKb + ' KB · ' + String(x.mtime).replace('T', ' ').slice(0, 19) + '）';
+      row.innerHTML = '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
+        + esc2(x.file) + '（' + x.sizeKb + ' KB · ' + esc2(String(x.mtime).replace('T', ' ').slice(0, 19)) + '）</span>';
+      const vb = document.createElement('button');
+      vb.className = 'btn ghost small';
+      vb.id = 'pg-bk-verify';
+      vb.textContent = '校验';
+      const res = document.createElement('span');
+      res.className = 'pg-tip';
+      vb.onclick = async () => {
+        vb.disabled = true;
+        const r = await fetch('/api/admin/backup/verify?file=' + encodeURIComponent(x.file), { credentials: 'same-origin' }).then((y) => y.json());
+        vb.disabled = false;
+        res.textContent = r.ok ? ('✓ ' + (r.stats && r.stats.nodes != null ? r.stats.nodes + ' 节点' : '可用')) : ('✗ ' + (r.detail || r.error || '校验失败'));
+        res.className = 'pg-tip ' + (r.ok ? 'ok' : 'err');
+      };
+      row.appendChild(vb);
+      row.appendChild(res);
       list.appendChild(row);
     });
     if (!(d.items || []).length) list.textContent = '还没有备份。';

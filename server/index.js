@@ -1314,6 +1314,15 @@ async function handleApi(req, res, url, user) {
     return sendJson(res, 200, { dir: BACKUP.backupDir(DB.DATA_DIR), items: BACKUP.listBackups(DB.DATA_DIR), fileSets: BACKUP.listFileBackups(DB.DATA_DIR) });
   }
 
+  if (p === '/api/admin/backup/verify') {
+    if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能校验备份' });
+    const f = String(url.searchParams.get('file') || '');
+    if (!f) return sendJson(res, 400, { error: '缺少 file 参数' });
+    if (f.includes('/') || f.includes('\\')) return sendJson(res, 400, { error: '文件名不合法' });
+    const r = BACKUP.verifyBackup(DB.DATA_DIR, f);
+    return sendJson(res, r.ok ? 200 : 422, Object.assign({ file: f }, r));
+  }
+
   if (p === '/api/admin/backup' && req.method === 'POST') {
     if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能备份' });
     try {

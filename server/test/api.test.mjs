@@ -314,6 +314,17 @@ test('备份：管理员可立即备份并列出，只读 403', async () => {
   assert.ok(r.json.files && typeof r.json.files.copied === 'number', '备份应带文件快照信息');
   assert.ok(Array.isArray(r.json.items));
 
+  // 刚做的备份应当能通过完整性校验
+  const vf = await api('/api/admin/backup/verify?file=' + encodeURIComponent(r.json.file), { cookie: a.cookie });
+  assert.equal(vf.status, 200);
+  assert.equal(vf.json.ok, true);
+  assert.equal(vf.json.detail, 'ok');
+  assert.ok(vf.json.stats.nodes > 0, '校验应顺带读出节点数');
+
+  // 路径穿越被拒绝
+  const bad = await api('/api/admin/backup/verify?file=../app.db', { cookie: a.cookie });
+  assert.equal(bad.status, 400);
+
   const v = await login('v@test', 'viewer-pass');
   assert.equal((await api('/api/admin/backups', { cookie: v.cookie })).status, 403);
   assert.equal((await api('/api/admin/backup', { method: 'POST', cookie: v.cookie })).status, 403);
