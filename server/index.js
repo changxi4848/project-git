@@ -528,6 +528,24 @@ async function handleApi(req, res, url, user) {
   const p = url.pathname;
   const need = (ok, msg) => { if (!ok) { sendJson(res, 403, { error: msg || '没有权限' }); return false; } return true; };
 
+  /* 健康检查：不需要登录，便于启动脚本与监控探测 */
+  if (p === '/api/health') {
+    const st = DB.loadState(db);
+    let dbSize = 0;
+    try { dbSize = fs.statSync(DB.DB_FILE).size; } catch (e) {}
+    const mem = process.memoryUsage();
+    return sendJson(res, 200, {
+      ok: true,
+      version: '1.0.0',
+      pid: process.pid,
+      port: PORT,
+      startedAt: new Date(Date.now() - Math.round(process.uptime() * 1000)).toISOString(),
+      uptimeSec: Math.round(process.uptime()),
+      db: { file: path.basename(DB.DB_FILE), sizeKb: Math.round(dbSize / 1024), projects: st.projects.length, nodes: st.nodes.length },
+      memMb: Math.round(mem.rss / 1048576),
+    });
+  }
+
   /* 认证 */
   if (p === '/api/login' && req.method === 'POST') {
     const b = await readJson(req);

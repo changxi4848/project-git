@@ -61,6 +61,16 @@ after(() => {
   try { fs.rmSync(DATA, { recursive: true, force: true }); } catch (e) {}
 });
 
+test('健康检查不需要登录，返回运行信息', async () => {
+  const r = await api('/api/health');
+  assert.equal(r.status, 200);
+  assert.equal(r.json.ok, true);
+  assert.ok(r.json.pid > 0);
+  assert.ok(r.json.uptimeSec >= 0);
+  assert.ok(r.json.db && typeof r.json.db.nodes === 'number');
+  assert.ok(r.json.memMb > 0);
+});
+
 test('未登录访问受保护接口返回 401', async () => {
   const r = await api('/api/state');
   assert.equal(r.status, 401);
