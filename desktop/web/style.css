@@ -1057,3 +1057,15 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
   .rail-foot{gap:4px; padding:0 6px}
   .rail-foot .btn{padding:0 7px; font-size:11px}
 }
+
+
+/* narrow-sheet-head */
+@media (max-width: 900px){
+  body.pg-sheet .rtabs #ask-mode,
+  body.pg-sheet .rtabs #right-collapse{display:none}
+  body.pg-sheet .rtabs{padding-right:34px}
+  /* 左栏在 1920 这种超宽屏不要拉太宽 */
+}
+@media (min-width: 1600px){
+  .left{max-width:300px}
+}
