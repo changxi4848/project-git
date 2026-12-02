@@ -1089,3 +1089,19 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 #inbox-n{background:#FFF1DF; color:#9A5B12}
 #res-n{background:#EAF2FC; color:#2C5C8F}
 #rail-recent .n{background:#EAF2FC; color:#2C5C8F}
+
+
+/* 待归类：分区标题带语义色 */
+.inbox-head{display:flex; align-items:center; gap:8px; margin:16px 0 6px; font-size:12px; color:#374151}
+.inbox-head .ih-dot{width:7px; height:7px; border-radius:50%; background:#9BB0C9; flex:0 0 7px}
+.inbox-head .ih-t{font-weight:600}
+.inbox-head .ih-n{margin-left:auto; font-size:10.5px; padding:0 6px; line-height:16px; border-radius:8px;
+  background:#F1F4F8; color:#6E7A88}
+.inbox-warn .ih-dot{background:#D9903A}
+.inbox-warn .ih-n{background:#FFF1DF; color:#9A5B12}
+.inbox-danger .ih-dot{background:#C0584E}
+.inbox-danger .ih-n{background:#FDECEA; color:#A23B32}
+.inbox-info .ih-dot{background:#7FA6C9}
+.inbox-info .ih-n{background:#EAF2FC; color:#2C5C8F}
+
+.ih-none{font-size:11.5px; color:#A8B2BD; margin:2px 0 2px 15px}

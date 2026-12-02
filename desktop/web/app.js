@@ -3931,6 +3931,21 @@ async function renderRecent(scopeAll) {
 
 
 /* ================= 待归类（真实孤儿状态） ================= */
+function inboxNone(text) {
+  const d = document.createElement('div');
+  d.className = 'ih-none';
+  d.textContent = text;
+  return d;
+}
+
+function inboxHead(label, n, kind) {
+  const row = document.createElement('div');
+  row.className = 'inbox-head inbox-' + (kind || 'info');
+  row.innerHTML = '<i class="ih-dot"></i><span class="ih-t">' + esc2(label) + '</span>'
+    + '<span class="ih-n">' + n + '</span>';
+  return row;
+}
+
 async function renderInbox() {
   switchRight('detail');
   const title = document.getElementById('p-title');
@@ -3945,8 +3960,8 @@ async function renderInbox() {
   if (body) body.innerHTML = '';
   if (d.error) { if (body) body.appendChild(div('summary', d.error)); return; }
 
-  const section = (label, list, render, emptyText) => {
-    if (body) body.appendChild(h4(label + '（' + list.length + '）'));
+  const section = (label, list, render, emptyText, kind) => {
+    if (body) body.appendChild(inboxHead(label, list.length, kind));
     if (!list.length) {
       if (body) body.appendChild(div('summary', emptyText || '没有这类记录。'));
       return;
@@ -3964,9 +3979,9 @@ async function renderInbox() {
     if (body) body.appendChild(row);
   };
 
-  if (body) body.appendChild(h4('没有出处（' + (d.buckets.noSource || []).length + '）'));
+  if (body) body.appendChild(inboxHead('没有出处', (d.buckets.noSource || []).length, 'warn'));
   if (!(d.buckets.noSource || []).length) {
-    if (body) body.appendChild(emptyState('每条记录都有出处', '没有需要补原文的条目'));
+    if (body) body.appendChild(inboxNone('每条记录都有出处'));
   } else {
     (d.buckets.noSource || []).forEach((x) => {
       const row = document.createElement('div');
@@ -3986,9 +4001,9 @@ async function renderInbox() {
       if (body) body.appendChild(row);
     });
   }
-  if (body) body.appendChild(h4('出处失效（' + (d.buckets.brokenSource || []).length + '）'));
+  if (body) body.appendChild(inboxHead('出处失效', (d.buckets.brokenSource || []).length, 'danger'));
   if (!(d.buckets.brokenSource || []).length) {
-    if (body) body.appendChild(emptyState('没有失效的引用', '所有引用都能在磁盘上找到原文'));
+    if (body) body.appendChild(inboxNone('没有失效的引用'));
   } else {
     (d.buckets.brokenSource || []).forEach((x) => {
       const row = document.createElement('div');
@@ -4037,9 +4052,9 @@ async function renderInbox() {
       if (body) body.appendChild(row);
     });
   }
-  if (body) body.appendChild(h4('没有简介（' + (d.buckets.noSummary || []).length + '）'));
+  if (body) body.appendChild(inboxHead('没有简介', (d.buckets.noSummary || []).length, 'info'));
   if (!(d.buckets.noSummary || []).length) {
-    if (body) body.appendChild(emptyState('每条都有简介', '没有需要补简介的条目'));
+    if (body) body.appendChild(inboxNone('每条都有简介'));
   } else {
     (d.buckets.noSummary || []).forEach((x) => {
       const row = document.createElement('div');
