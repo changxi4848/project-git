@@ -2407,10 +2407,35 @@ async function renderMembers() {
 
   const imp = document.createElement('div');
   imp.className = 'pg-editor';
-  imp.innerHTML = '<h4>数据同步</h4><div class="pg-tip">把桌面版 data/state.json 的内容重新导入（同名条目覆盖，不动成员与记录）</div>'
-    + '<div class="pg-row"><button class="btn ghost small" id="pg-reimport">从桌面版重新导入</button></div>'
+  imp.innerHTML = '<h4>数据同步（桌面版 ⇄ 团队版）</h4>'
+    + '<div class="pg-tip" id="pg-sync-counts">正在比对…</div>'
+    + '<div id="pg-sync-list" class="pg-sync-list"></div>'
+    + '<div class="pg-row"><button class="btn ghost small" id="pg-sync-check">重新比对</button>'
+    + '<button class="btn primary small" id="pg-reimport">把桌面版内容导入团队版</button></div>'
     + '<div class="pg-tip" id="pg-reimport-tip"></div>';
   body.appendChild(imp);
+
+  async function refreshDiff() {
+    const box = imp.querySelector('#pg-sync-counts');
+    const list = imp.querySelector('#pg-sync-list');
+    box.textContent = '正在比对…';
+    const d = await fetch('/api/sync/diff', { credentials: 'same-origin' }).then((x) => x.json());
+    if (d.error) { box.textContent = d.error; return; }
+    box.innerHTML = '桌面版 <b>' + d.desktop.nodes + '</b> 条 · 团队版 <b>' + d.server.nodes + '</b> 条 · '
+      + '新增 <b>' + d.counts.added + '</b> · 修改 <b>' + d.counts.changed + '</b> · 仅团队版 <b>' + d.counts.missing + '</b>';
+    list.innerHTML = '';
+    const row = (txt, cls) => {
+      const el = document.createElement('div');
+      el.className = 'pg-sync-row ' + (cls || '');
+      el.textContent = txt;
+      list.appendChild(el);
+    };
+    (d.added || []).slice(0, 8).forEach((x) => row('＋ ' + x.title, 'add'));
+    (d.changed || []).slice(0, 8).forEach((x) => row('≠ ' + x.title + '：' + (x.fields || []).map((f) => f.field).join('、'), 'chg'));
+    (d.missing || []).slice(0, 8).forEach((x) => row('· 仅团队版：' + x.title, 'miss'));
+  }
+  imp.querySelector('#pg-sync-check').onclick = refreshDiff;
+  refreshDiff();
   imp.querySelector('#pg-reimport').onclick = async () => {
     if (!confirm('用桌面版最新数据覆盖同名条目？')) return;
     const r = await fetch('/api/admin/reimport', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());

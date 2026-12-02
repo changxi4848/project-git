@@ -757,6 +757,50 @@ async function handleApi(req, res, url, user) {
     return send(res, 200, out.md, 'text/markdown; charset=utf-8');
   }
 
+  if (p === '/api/sync/diff') {
+    if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能看同步差异' });
+    const file = path.join(REPO_ROOT, 'data', 'state.json');
+    if (!fs.existsSync(file)) return sendJson(res, 404, { error: '找不到桌面版数据 data/state.json' });
+    let desk;
+    try { desk = JSON.parse(fs.readFileSync(file, 'utf8')); }
+    catch (e) { return sendJson(res, 400, { error: '桌面版数据无法解析：' + e.message }); }
+
+    const st = DB.loadState(db);
+    const dbById = new Map(st.nodes.map((n) => [n.id, n]));
+    const FIELDS = ['title', 'type', 'status', 'summary', 'content_at', 'parent'];
+    const norm = (n, k) => {
+      const v = n[k];
+      if (k === 'parent') return n.parent || (n.parents && n.parents[0]) || null;
+      return v == null ? '' : v;
+    };
+
+    const added = [], changed = [], missing = [];
+    (desk.nodes || []).filter((n) => n.status !== 'deleted').forEach((n) => {
+      const cur = dbById.get(n.id);
+      if (!cur) { added.push({ id: n.id, title: n.title, project: n.project }); return; }
+      const diffs = FIELDS.filter((f) => JSON.stringify(norm(n, f)) !== JSON.stringify(norm(cur, f)));
+      if (diffs.length) {
+        changed.push({
+          id: n.id, title: n.title, project: n.project,
+          fields: diffs.map((f) => ({ field: f, desktop: String(norm(n, f)).slice(0, 60), server: String(norm(cur, f)).slice(0, 60) })),
+          desktopVersion: 1, serverVersion: cur._version,
+        });
+      }
+    });
+    const deskIds = new Set((desk.nodes || []).map((n) => n.id));
+    st.nodes.forEach((n) => {
+      if (!deskIds.has(n.id)) missing.push({ id: n.id, title: n.title, project: n.project, version: n._version });
+    });
+
+    return sendJson(res, 200, {
+      ok: true,
+      desktop: { nodes: (desk.nodes || []).length, mtime: fs.statSync(file).mtime.toISOString() },
+      server: { nodes: st.nodes.length },
+      counts: { added: added.length, changed: changed.length, missing: missing.length },
+      added: added.slice(0, 100), changed: changed.slice(0, 100), missing: missing.slice(0, 100),
+    });
+  }
+
   if (p === '/api/admin/reimport' && req.method === 'POST') {
     if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能导入' });
     const st = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'data', 'state.json'), 'utf8'));

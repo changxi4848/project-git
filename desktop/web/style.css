@@ -684,3 +684,9 @@ textarea:focus, input:focus{border-color:#B9C4D6}
   font-size:12px; padding:3px 10px; border-radius:6px; cursor:pointer}
 
 .pg-tip.warn{color:#B26A00}
+
+.pg-sync-list{margin:6px 0 0; max-height:150px; overflow:auto}
+.pg-sync-row{font-size:11.5px; padding:3px 0; color:#5B6673; border-bottom:1px dotted #F0F4F8}
+.pg-sync-row.add{color:#1E7A4B}
+.pg-sync-row.chg{color:#B26A00}
+.pg-sync-row.miss{color:#8A97A5}

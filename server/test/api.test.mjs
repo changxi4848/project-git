@@ -159,6 +159,21 @@ test('未读：别人改过之后我的未读数 +1，读掉归零', async () =>
   assert.equal(afterRead.json.count, 0);
 });
 
+test('同步差异：管理员可看，只读 403，结构完整', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const r = await api('/api/sync/diff', { cookie: a.cookie });
+  assert.equal(r.status, 200);
+  assert.ok(r.json.counts, '应返回 counts');
+  assert.equal(typeof r.json.counts.added, 'number');
+  assert.equal(typeof r.json.counts.changed, 'number');
+  assert.equal(typeof r.json.counts.missing, 'number');
+  assert.ok(r.json.desktop && r.json.server);
+
+  const v = await login('v@test', 'viewer-pass');
+  const r2 = await api('/api/sync/diff', { cookie: v.cookie });
+  assert.equal(r2.status, 403);
+});
+
 test('导出返回 Markdown 且带固定模板标题', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   const st = await api('/api/state', { cookie: a.cookie });
