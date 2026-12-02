@@ -236,7 +236,7 @@ async function askWithModel(cfg, question) {
   const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: question }];
   const used = [];
   const citations = [];
-  for (let step = 0; step < 6; step++) {
+  for (let step = 0; step < 8; step++) {
     const res = await chat(cfg, messages, TOOLS);
     const msg = res.choices && res.choices[0] && res.choices[0].message;
     if (!msg) throw new Error('空响应');
@@ -255,7 +255,23 @@ async function askWithModel(cfg, question) {
       messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(out).slice(0, 6000) });
     }
   }
-  return { answer: '（达到工具调用上限，未得出结论）', citations: dedupeCitations(citations), trace: used, mode: 'model' };
+  // 到上限还没答：最后一次禁用工具，让它用已有证据总结
+  try {
+    messages.push({
+      role: 'user',
+      content: '不要再调用工具。请只用上面已经拿到的信息，按「结论 / 依据 / 引用」三段回答；信息不足就直接说缺什么。',
+    });
+    const fin = await chat(Object.assign({}, cfg, { noTools: true }), messages, []);
+    const fm = fin.choices && fin.choices[0] && fin.choices[0].message;
+    return {
+      answer: (fm && fm.content) || '（模型没有给出结论）',
+      citations: dedupeCitations(citations),
+      trace: used,
+      mode: 'model:' + cfg.model + '（工具轮数用尽后收敛）',
+    };
+  } catch (e) {
+    return { answer: '（达到工具调用上限，且收敛失败：' + e.message + '）', citations: dedupeCitations(citations), trace: used, mode: 'model' };
+  }
 }
 
 function dedupeCitations(list) {

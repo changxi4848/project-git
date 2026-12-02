@@ -111,7 +111,13 @@ function importLegacy(db) {
 
 function loadState(db) {
   const projects = db.prepare('SELECT id, name FROM projects ORDER BY rowid').all();
-  const nodes = db.prepare('SELECT json FROM nodes').all().map((r) => JSON.parse(r.json));
+  const nodes = db.prepare('SELECT json, version, updated_at, updated_by FROM nodes').all().map((r) => {
+    const n = JSON.parse(r.json);
+    n._version = r.version;
+    n._updatedAt = r.updated_at;
+    n._updatedBy = r.updated_by;
+    return n;
+  });
   const edges = db.prepare('SELECT json FROM edges').all().map((r) => JSON.parse(r.json));
   return { projects, nodes, edges };
 }
@@ -130,7 +136,7 @@ function upsertNode(db, node, user) {
   const payload = Object.assign({}, node);
   delete payload._version; delete payload._project;
   db.prepare('INSERT OR REPLACE INTO nodes (id, project_id, json, version, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(node.id, node.project, JSON.stringify(payload), version, now, user ? user.id : null);
+    .run(node.id, node.project, JSON.stringify(payload), version, now, user ? (user.name || user.email) : null);
   return version;
 }
 

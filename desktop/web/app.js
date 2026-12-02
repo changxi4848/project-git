@@ -57,6 +57,22 @@ function renderTabs() {
 }
 
 function setProject(id) {
+  try {
+    const st = document.querySelector('.stage');
+    if (st && window.__PG_WEB__) {
+      let el = document.getElementById('pg-loading');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'pg-loading';
+        el.className = 'pg-loading';
+        el.textContent = '加载中…';
+        st.appendChild(el);
+      }
+      el.style.display = 'flex';
+      setTimeout(function () { if (el) el.style.display = 'none'; }, 700);
+    }
+  } catch (e) {}
+
   curProject = id; selected = null; hovered = null;
   $('#panel').classList.add('hidden');
   renderTabs(); rebuild();
@@ -693,6 +709,19 @@ function relation(id) {
   return { prev, next };
 }
 
+window.addEventListener('DOMContentLoaded', function () {
+  if (!window.__PG_WEB__ || window.__PG_CLICK_BOUND__) return;
+  window.__PG_CLICK_BOUND__ = true;
+  canvas.addEventListener('click', function (e) {
+    const it = pick(e.offsetX, e.offsetY);
+    if (it) { select(it.id); switchRight('detail'); }
+  });
+  canvas.addEventListener('dblclick', function (e) {
+    const it = pick(e.offsetX, e.offsetY);
+    if (it && it.id) window.open('/api/view?node=' + encodeURIComponent(it.id), '_blank');
+  });
+});
+
 function select(id) {
   const _selEl0 = document.getElementById('st-sel'); if (_selEl0 && !id) _selEl0.textContent = '';
   if (window.showPanel) showPanel(true);
@@ -858,6 +887,15 @@ function openAsk(preset) {
 }
 
 function closeAsk() { const el = $('#ask'); if (el) el.classList.add('hidden'); }
+
+function askAppend(block) {
+  const body = $('#ask-body');
+  if (!body) return;
+  const empty = body.querySelector('.ask-empty');
+  if (empty && empty.textContent.indexOf('正在查') < 0) empty.remove();
+  body.appendChild(block);
+  body.scrollTop = body.scrollHeight;
+}
 
 async function submitAsk() {
   const q = ($('#ask-input').value || '').trim();
@@ -2042,9 +2080,17 @@ function webEditor(n) {
     + '<div class="pg-row">'
     + '<button class="btn primary small" id="pg-e-save">保存修改</button>'
     + '<button class="btn ghost small" id="pg-e-upload">上传材料并挂载</button>'
+    + '<button class="btn ghost small" id="pg-e-addchild">＋ 子节点</button>'
     + '<button class="btn ghost small" id="pg-e-del">删除</button>'
     + '</div>'
     + '<div class="pg-tip" id="pg-e-tip"></div>';
+
+  const lastLine = document.createElement('div');
+  lastLine.className = 'pg-tip';
+  lastLine.textContent = n._updatedAt
+    ? ('最后修改：' + (n._updatedBy || '-') + ' · ' + String(n._updatedAt).replace('T', ' ').slice(0, 16))
+    : '还没有被修改过';
+  box.appendChild(lastLine);
 
   box.querySelector('#pg-e-save').onclick = async () => {
     const patch = {
@@ -2052,11 +2098,49 @@ function webEditor(n) {
       type: box.querySelector('#pg-e-type').value,
       status: box.querySelector('#pg-e-status').value,
     };
+    const btn = box.querySelector('#pg-e-save');
+    btn.disabled = true; btn.textContent = '保存中…';
     const r = await window.api.edit({ id: n.id, patch: patch, version: n._version });
     const tip = box.querySelector('#pg-e-tip');
-    if (r && r.error) { tip.textContent = r.error; tip.className = 'pg-tip err'; return; }
+    btn.disabled = false; btn.textContent = '保存修改';
+    if (r && r.error) {
+      tip.className = 'pg-tip err';
+      tip.textContent = r.error;
+      if (r.error.indexOf('已被别人修改') >= 0) {
+        const re = document.createElement('button');
+        re.className = 'btn ghost small'; re.textContent = '重新载入最新';
+        re.style.marginLeft = '6px';
+        re.onclick = async () => { await refreshState(); if (selected) select(selected); };
+        tip.appendChild(re);
+      }
+      return;
+    }
     tip.textContent = '已保存（版本 ' + (r.version || '?') + '）'; tip.className = 'pg-tip ok';
     await refreshState();
+    setTimeout(function () { if (selected) select(selected); }, 30);
+  };
+
+  box.querySelector('#pg-e-addchild').onclick = async () => {
+    const title = (prompt('新节点的标题：') || '').trim();
+    if (!title) return;
+    const node = {
+      id: 'n_' + Date.now().toString(36),
+      project: n.project,
+      type: 'decision',
+      title: title,
+      summary: '',
+      content_at: new Date().toISOString().slice(0, 10),
+      status: 'active',
+      branch: 'main',
+      parents: [n.id],
+      parent: n.id,
+      extra: {},
+    };
+    const r = await window.api.saveNode({ node: node });
+    if (r && r.error) return toast(r.error);
+    await refreshState();
+    select(node.id);
+    toast('已新增：' + title);
   };
 
   box.querySelector('#pg-e-upload').onclick = () => {
@@ -2065,6 +2149,7 @@ function webEditor(n) {
     inp.onchange = async () => {
       const f = inp.files && inp.files[0];
       if (!f) return;
+      if (f.size > 30 * 1024 * 1024) { toast('文件超过 30MB，先压缩或拆分'); return; }
       const tip = box.querySelector('#pg-e-tip');
       tip.textContent = '上传中…'; tip.className = 'pg-tip';
       const up = await window.api.upload(f.name, f);
@@ -2211,6 +2296,12 @@ async function renderAudit() {
 
 window.addEventListener('DOMContentLoaded', () => {
   if (!window.__PG_WEB__) return;
+  const rx = document.getElementById('rail-export');
+  if (rx) rx.onclick = () => {
+    if (!curProject) return toast('先选一个项目');
+    window.open('/api/export/' + encodeURIComponent(curProject) + '?download=1', '_blank');
+  };
+
   const ra = document.getElementById('rail-audit');
   if (ra) ra.onclick = renderAudit;
   const rm = document.getElementById('rail-members');
@@ -2262,6 +2353,17 @@ const PGPerm = {
   },
 };
 
+/* 调试/截图用：选中最先出现的主干节点并打开详情 */
+window.__PG_SELECT_FIRST__ = function () {
+  try {
+    const it = (model.items || []).find(function (x) { return x.kind === 'commit'; });
+    if (!it) return null;
+    select(it.id);
+    switchRight('detail');
+    return it.id;
+  } catch (e) { return null; }
+};
+
 /* 按权限隐藏左栏入口与编辑区 */
 function applyPermissions() {
   if (!window.__PG_WEB__) return;
@@ -2279,4 +2381,53 @@ window.addEventListener('DOMContentLoaded', () => {
   if (!window.__PG_WEB__) return;
   setTimeout(applyPermissions, 900);
   document.addEventListener('pg:me', applyPermissions);
+});
+
+
+/* ================= 键盘 ================= */
+window.addEventListener('DOMContentLoaded', function () {
+  if (!window.__PG_WEB__ || window.__PG_KEYS__) return;
+  window.__PG_KEYS__ = true;
+  window.addEventListener('keydown', function (e) {
+    const tag = (e.target && e.target.tagName || '').toLowerCase();
+    const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
+    if (e.key === 'Escape') {
+      const p = document.getElementById('panel');
+      if (p && !p.classList.contains('hidden')) { showPanel(false); selected = null; draw(); }
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && (e.key === 's' || e.key === 'S')) {
+      const btn = document.querySelector('#pg-e-save');
+      if (btn) { e.preventDefault(); btn.click(); }
+      return;
+    }
+    if (!typing && e.key === 'Enter' && selected) { switchRight('detail'); }
+  });
+});
+
+
+/* ================= 设置：删除项目（管理员，Web） ================= */
+window.addEventListener('DOMContentLoaded', function () {
+  if (!window.__PG_WEB__) return;
+  const box = document.querySelector('#set .box');
+  if (!box || box.dataset.danger) return;
+  box.dataset.danger = '1';
+  const row = document.createElement('div');
+  row.className = 'set-actions pg-danger';
+  row.innerHTML = '<button class="btn ghost small" id="pg-del-project">删除当前项目（不可恢复）</button>';
+  const rowEl = box.querySelector('.row');
+  if (rowEl) box.insertBefore(row, rowEl);
+  row.querySelector('#pg-del-project').onclick = async () => {
+    if (!(window.PGPerm ? PGPerm.can('project.delete') : false)) return toast('只有管理员能删项目');
+    const p = S.projects.find(function (x) { return x.id === curProject; });
+    if (!p) return toast('没有选中的项目');
+    if (!confirm('删除项目「' + p.name + '」及其全部条目？此操作不可恢复。')) return;
+    const r = await window.api.deleteProject({ id: curProject });
+    if (r && r.error) return toast(r.error);
+    await refreshState();
+    curProject = (S.projects[0] || {}).id || null;
+    renderTabs(); rebuild();
+    document.getElementById('set').classList.add('hidden');
+    toast('已删除项目');
+  };
 });

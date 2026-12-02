@@ -605,3 +605,10 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .rail-foot .pg-user{overflow:hidden; text-overflow:ellipsis; max-width:96px}
 .rail-foot .btn{flex:0 0 auto; padding:2px 8px}
 .rail-foot #ver{flex:0 0 auto}
+
+
+/* 切项目加载中 */
+.pg-loading{position:absolute;inset:0;z-index:15;display:flex;align-items:center;justify-content:center;
+  background:rgba(237,241,247,.72);color:#5B6673;font-size:13px;backdrop-filter:blur(1px)}
+
+.ask-a.err{background:#FDECEA;border-color:#F5C2C0;color:#B42318}

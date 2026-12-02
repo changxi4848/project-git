@@ -203,6 +203,10 @@ const SHIM = `
   }, 800);
 
   window.api.me().catch(function () {});
+
+  if (location.search.indexOf('sel=1') >= 0) {
+    setTimeout(function () { try { window.__PG_SELECT_FIRST__ && window.__PG_SELECT_FIRST__(); } catch (e) {} }, 1200);
+  }
 })();
 `;
 
