@@ -2198,9 +2198,12 @@ function webEditor(n) {
     + '<div class="pg-row">'
     + '<button class="btn primary small" id="pg-e-save">保存修改</button>'
     + '<button class="btn ghost small" id="pg-diff-btn">看看改了啥</button>'
-    + '<button class="btn ghost small" id="pg-e-upload">上传材料并挂载</button>'
-    + '<button class="btn ghost small" id="pg-e-addchild">＋ 子节点</button>'
-    + '<button class="btn ghost small" id="pg-e-del">删除</button>'
+    + '<span class="pg-more"><button class="btn ghost small" id="pg-e-more">更多 ⋯</button>'
+    + '<span class="pg-menu inline hidden" id="pg-e-menu">'
+    + '<button class="pg-mi" id="pg-e-upload">上传材料</button>'
+    + '<button class="pg-mi" id="pg-e-addchild">＋ 子节点</button>'
+    + '<button class="pg-mi danger" id="pg-e-del">删除这条</button>'
+    + '</span></span>'
     + '</div>'
     + '<div class="pg-tip" id="pg-e-tip"></div>';
 
@@ -2383,6 +2386,14 @@ function webEditor(n) {
     });
     return rows;
   }
+
+  const moreBtn = box.querySelector('#pg-e-more');
+  const moreMenu = box.querySelector('#pg-e-menu');
+  moreBtn.onclick = (ev) => {
+    ev.stopPropagation();
+    moreMenu.classList.toggle('hidden');
+  };
+  document.addEventListener('click', function closeMenu() { moreMenu.classList.add('hidden'); }, { once: true });
 
   box.querySelector('#pg-diff-btn').onclick = () => {
     const rows = diffDraft();

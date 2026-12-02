@@ -722,3 +722,12 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 #pg-e-summary{width:100%; border:1px solid #DCE4EE; border-radius:7px; padding:6px 8px;
   font:400 12.5px/1.6 "Microsoft YaHei"; color:#273448; background:#fff; resize:vertical}
 #pg-e-summary:focus{outline:none; border-color:#9BB0C9}
+
+/* 编辑区「更多」菜单 */
+.pg-more{position:relative; display:inline-block}
+.pg-more .pg-menu.inline{position:absolute; top:30px; right:0; min-width:132px; display:flex; flex-direction:column; gap:2px}
+.pg-more .pg-menu.inline.hidden{display:none}
+.pg-mi{display:block; width:100%; text-align:left; border:0; background:transparent; padding:6px 10px;
+  border-radius:6px; font:400 12.5px "Microsoft YaHei"; color:#273448; cursor:pointer}
+.pg-mi:hover{background:#F2F6FB}
+.pg-mi.danger{color:#B42318}
