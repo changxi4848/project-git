@@ -721,6 +721,20 @@ const SHIM = `
     }, 2200);
   }
 
+  if (location.search.indexOf('setcam=1') >= 0) {
+    setTimeout(function () {
+      try {
+        if (window.__PG_CAM_SET__) window.__PG_CAM_SET__(140, 90, 0.78);
+        document.title = 'CAMSET ' + (window.__PG_CAM_GET__ ? window.__PG_CAM_GET__() : '?');
+      } catch (e) { document.title = 'ERR ' + e.message; }
+    }, 2600);
+  }
+  if (location.search.indexOf('probecam=1') >= 0) {
+    setTimeout(function () {
+      try { document.title = 'CAMNOW ' + (window.__PG_CAM_GET__ ? window.__PG_CAM_GET__() : '?'); } catch (e) { document.title = 'ERR ' + e.message; }
+    }, 2600);
+  }
+
   if (location.search.indexOf('probechat=1') >= 0) {
     setTimeout(function () {
       try {

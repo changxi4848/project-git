@@ -109,6 +109,7 @@ function setProject(id) {
   curProject = id; selected = null; hovered = null;
   $('#panel').classList.add('hidden');
   renderTabs(); rebuild();
+  try { if (restoreCam()) draw(); } catch (e) {}
   try { onProjectSwitched(); } catch (e) {}
 }
 
@@ -285,8 +286,36 @@ function glideToCenter(ms) {
   animateCam(target, ms || 300);
 }
 
-function fit(animate) {
+/* 相机按项目记忆（位置 + 倍率） */
+function camKey() { return 'pg.cam.' + (curProject || '_'); }
+function saveCam() {
+  try {
+    if (!curProject) return;
+    localStorage.setItem(camKey(), JSON.stringify({ x: cam.x, y: cam.y, k: cam.k }));
+  } catch (e) {}
+}
+function restoreCam() {
+  try {
+    const raw = localStorage.getItem(camKey());
+    if (!raw) return false;
+    const c = JSON.parse(raw);
+    if (!c || !isFinite(c.x) || !isFinite(c.y) || !isFinite(c.k)) return false;
+    if (c.k < 0.2 || c.k > 2.2) return false;
+    cam.x = c.x; cam.y = c.y; cam.k = c.k;
+    return true;
+  } catch (e) { return false; }
+}
+
+const camRestoredOnce = new Set();
+function tryRestoreCam() {
+  if (!curProject || camRestoredOnce.has(curProject)) return false;
+  camRestoredOnce.add(curProject);
+  return restoreCam();
+}
+
+function fit(animate, force) {
   if (!model.items.length) return;
+  if (!force && tryRestoreCam()) { draw(); return; }
   const b = bounds();
   const padX = 70, padY = 90;
   const k = clamp(Math.min(W / (b.x1 - b.x0 + padX * 2), H / (b.y1 - b.y0 + padY * 2)), 0.32, 1.25);
@@ -813,6 +842,8 @@ function pick(sx, sy) {
 
 function bindUI() {
   canvas.addEventListener('wheel', (e) => {
+    clearTimeout(window.__PG_CAM_T__);
+    window.__PG_CAM_T__ = setTimeout(() => { if (window.__PG_SAVE_CAM__) window.__PG_SAVE_CAM__(); }, 400);
     userMovedCam = true;
     e.preventDefault();
     const k2 = clamp(cam.k * Math.exp(-e.deltaY * 0.0012), 0.2, 3);
@@ -846,7 +877,8 @@ function bindUI() {
     }
   });
 
-  window.addEventListener('mouseup', () => { panning = null; });
+  window.addEventListener('mouseup', () => { panning = null; if (window.__PG_SAVE_CAM__) window.__PG_SAVE_CAM__(); });
+window.addEventListener('blur', () => { if (window.__PG_SAVE_CAM__) window.__PG_SAVE_CAM__(); });
 
   canvas.addEventListener('contextmenu', (e) => {
     const it = pick(e.offsetX, e.offsetY);
@@ -858,7 +890,7 @@ function bindUI() {
   canvas.addEventListener('dblclick', (e) => {
     const it = pick(e.offsetX, e.offsetY);
     if (it) { openNodeFiles(it.id); return; }
-    // 空白处双击：回到整棵树（和「复位」同义）
+    // 空白处双击：回到整棵树（强制，忽略记忆）
     userMovedCam = false;
     fit(true);
     toast('已回到全图');
@@ -963,7 +995,7 @@ function bindUI() {
     if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
     if (e.key === '/') { e.preventDefault(); $('#search').focus(); }
     if (e.key === 'Escape') { $('#panel').classList.add('hidden'); $('#preview').classList.add('hidden'); selected = null; draw(); }
-    if (e.key === 'f' || e.key === 'F') fit();
+    if (e.key === 'f' || e.key === 'F') fit(true, true);
   });
 }
 
@@ -1556,7 +1588,7 @@ const AI_COMMANDS = {
 
   project: ({ id }) => { setProject(id); return { ok: true, project: id }; },
 
-  fit: () => { fit(); return { ok: true, k: cam.k }; },
+  fit: () => { fit(true, true); return { ok: true, k: cam.k }; },
 
   capture: async ({ text, date }) => {
     const r = await window.api.capture({ text, date: date || null });
@@ -2091,7 +2123,7 @@ window.addEventListener('DOMContentLoaded', () => {
   initSplitters();
   applyRails();
   const resetBtn = document.getElementById('btn-reset-view');
-  if (resetBtn) resetBtn.onclick = () => { userMovedCam = false; fit(true); };
+  if (resetBtn) resetBtn.onclick = () => { userMovedCam = false; fit(true, true); };
   // 关闭详情 → 回到聊天
   const pc = document.getElementById('p-close');
   if (pc) pc.onclick = () => {
@@ -6075,9 +6107,13 @@ async function renderPending(panelBody, panelMeta) {
   all.appendChild(document.createTextNode('全选'));
   bar.appendChild(all);
 
-  const noteAll = document.createElement('input');
+  const noteAll = document.createElement('textarea');
   noteAll.className = 'pd-note-all';
+  noteAll.rows = 1;
   noteAll.placeholder = '统一备注（会一起交给 AI，帮它判断这些文件）';
+  const growAll = () => { noteAll.style.height = 'auto'; noteAll.style.height = Math.min(72, Math.max(26, noteAll.scrollHeight)) + 'px'; };
+  noteAll.addEventListener('input', growAll);
+  setTimeout(growAll, 30);
   bar.appendChild(noteAll);
 
   const act = async (op, extra) => {
@@ -6111,17 +6147,17 @@ async function renderPending(panelBody, panelMeta) {
     showBatchSetDialog(panelBody, panelMeta, noteAll.value.trim());
   };
   const bDel = document.createElement('button');
-  bDel.className = 'btn ghost small danger';
+  bDel.className = 'btn ghost small danger pd-del';
   bDel.textContent = '删除所选';
-  bDel.onclick = () => {
+  bDel.onclick = async () => {
     if (!pendingSel.size) return toast('先勾选文件');
-    if (!confirm('从待处理库删除选中的 ' + pendingSel.size + ' 个文件？（不会动已归档的文件）')) return;
+    if (!(await pgConfirm('从待处理库删除选中的 ' + pendingSel.size + ' 个文件？（不会动已归档的文件）', true))) return;
     act('delete');
   };
   bar.appendChild(bAI);
   bar.appendChild(bApply);
-  bar.appendChild(bDel);
   body.appendChild(bar);
+  body.appendChild(bDel);
 
   /* 每条：勾选 + 名称 + 状态 + 备注 + 省略号 */
   items.forEach((it) => {
@@ -6141,11 +6177,27 @@ async function renderPending(panelBody, panelMeta) {
     const main = document.createElement('div');
     main.className = 'pd-main';
     const statusText = { new: '待分析', analyzing: '分析中', analyzed: '已分析', applied: '已归档', error: '需要处理' }[it.status] || it.status;
-    main.innerHTML = '<div class="pd-l1"><b title="' + esc2(it.name) + '">' + esc2(it.name) + '</b>'
-      + '<span class="pc-badge">' + esc2(statusText) + '</span>'
-      + '<span class="pc-size">' + fsize(it.size) + '</span></div>'
-      + (it.analysis ? '<div class="pd-plan">建议：' + esc2(it.analysis.title || '') + (it.analysis.summary ? (' · ' + esc2(it.analysis.summary)) : '') + '</div>' : '')
-      + (it.error ? '<div class="pc-err">' + esc2(it.error) + '</div>' : '');
+    main.innerHTML = '<div class="pd-name" title="' + esc2(it.name) + '">' + esc2(it.name) + '</div>';
+
+    const sub = document.createElement('div');
+    sub.className = 'pd-sub';
+    const badge = document.createElement('span');
+    badge.className = 'pc-badge';
+    badge.textContent = statusText;
+    const size = document.createElement('span');
+    size.className = 'pc-size';
+    size.textContent = fsize(it.size);
+    sub.appendChild(badge);
+    sub.appendChild(size);
+
+    const dots = document.createElement('button');
+    dots.className = 'pd-dots';
+    dots.textContent = '⋯';
+    dots.title = '单独设置';
+    dots.onclick = () => showPendingDialog(it, panelBody, panelMeta);
+    sub.appendChild(dots);
+    main.appendChild(sub);
+    if (it.error) main.appendChild(div('pc-err', it.error));
 
     const note = document.createElement('textarea');
     note.className = 'pd-note';
@@ -6162,16 +6214,9 @@ async function renderPending(panelBody, panelMeta) {
       });
     };
 
-    const dots = document.createElement('button');
-    dots.className = 'pd-dots';
-    dots.textContent = '⋯';
-    dots.title = '单独设置';
-    dots.onclick = () => showPendingDialog(it, panelBody, panelMeta);
-
     row.appendChild(box);
     row.appendChild(main);
     row.appendChild(note);
-    row.appendChild(dots);
     body.appendChild(row);
   });
 }
@@ -6922,3 +6967,14 @@ async function editNodeDialog(n) {
 }
 window.__PG_DETAIL_V2__ = renderDetailV2;
 window.__PG_NODE_FILES__ = new Map();
+
+window.__PG_CAM_SET__ = function (dx, dy, k) {
+  cam.x += dx || 0; cam.y += dy || 0;
+  if (k) cam.k = k;
+  saveCam();
+  draw();
+  return window.__PG_CAM_GET__();
+};
+window.__PG_CAM_GET__ = function () {
+  return 'x=' + Math.round(cam.x) + ' y=' + Math.round(cam.y) + ' k=' + cam.k.toFixed(3) + ' saved=' + (localStorage.getItem('pg.cam.' + curProject) || 'none');
+};

@@ -1521,3 +1521,18 @@ body.files-open .rtabs .rt{font-size:12px; padding:4px 8px}
 /* 待处理行：备注可增高，行内容顶部对齐 */
 .pd-row{align-items:start !important}
 .pd-row .pd-dots{margin-top:0}
+
+
+/* 待处理行 v2：名称一行、元信息一行（含 ⋯）、备注在后 */
+.pd-row{grid-template-columns:auto minmax(0,1.15fr) minmax(0,1fr) !important; align-items:start !important}
+.pd-main{min-width:0; display:flex; flex-direction:column; gap:1px}
+.pd-name{font-size:12.5px; color:#172033; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.pd-sub{display:flex; align-items:center; gap:6px; min-width:0}
+.pd-sub .pc-size{flex:0 0 auto}
+.pd-sub .pd-dots{margin-left:auto; flex:0 0 auto}
+.pd-note-all{min-height:26px; max-height:72px; resize:none; overflow-y:auto; line-height:1.5; padding:5px 8px;
+  border:1px solid #DCE4EE; border-radius:7px; background:#fff}
+.pd-bar{align-items:flex-start}
+.pd-del{position:absolute; right:14px; bottom:12px}
+.pending-list{position:relative; padding-bottom:44px}
+@media (max-width: 900px){ .pd-row{grid-template-columns:auto minmax(0,1fr) !important} .pd-note{grid-column:1 / -1} }
