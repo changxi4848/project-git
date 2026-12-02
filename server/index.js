@@ -431,6 +431,23 @@ const SHIM = `
     }, 3000);
   }
 
+  if (location.search.indexOf('link=1') >= 0) {
+    setTimeout(async function () {
+      try {
+        var t = Array.prototype.find.call(document.querySelectorAll('.rtabs .rt'), function (x) { return x.dataset.rt === 'files'; });
+        if (t) t.click();
+        await new Promise(function (r) { setTimeout(r, 900); });
+        if (window.__PG_LINK__) window.__PG_LINK__.onCardClick('tb3');
+      } catch (e) { document.title = 'ERR ' + e.message; }
+    }, 2600);
+  }
+
+  if (location.search.indexOf('openpick=1') >= 0) {
+    setTimeout(function () {
+      try { if (window.__PG_LINK__) window.__PG_LINK__.openNodeFiles('tb3'); } catch (e) {}
+    }, 3000);
+  }
+
   if (location.search.indexOf('files=1') >= 0) {
     setTimeout(function () {
       try {
@@ -1257,6 +1274,34 @@ async function handleApi(req, res, url, user) {
   const isOwner = (f) => !!f && !!f.ownerId && f.ownerId === user.id;
   const canTouchFile = (f) => isAdminUser || isOwner(f);
   const clientIp = (req.socket && req.socket.remoteAddress) || null;
+
+  /* 节点 ↔ 文件 的双向查询（单选高亮、双击打开都用它） */
+  if (/^\/api\/nodes\/[^/]+\/files$/.test(p) && req.method === 'GET') {
+    if (!PERMS.can(user, 'file.download')) return sendJson(res, 403, { error: '没有权限' });
+    const nodeId = decodeURIComponent(p.split('/')[3]);
+    const rows = db.prepare(`
+      SELECT DISTINCT f.id, f.name, f.path, f.size, f.mime, f.sha256, f.updated_at, f.owner_name
+      FROM refs r JOIN resources s ON s.id = r.resource_id JOIN files f ON f.id = s.file_id
+      WHERE r.node_id = ? AND f.deleted_at IS NULL`).all(nodeId);
+    return sendJson(res, 200, {
+      files: rows.map((r) => ({
+        id: r.id, name: r.name, path: r.path, size: r.size, mime: r.mime, sha256: r.sha256,
+        updatedAt: r.updated_at, ownerName: r.owner_name,
+      })),
+    });
+  }
+
+  if (/^\/api\/files\/[^/]+\/nodes$/.test(p) && req.method === 'GET') {
+    const fileId = decodeURIComponent(p.split('/')[3]);
+    const rows = db.prepare(`
+      SELECT DISTINCT r.node_id AS id
+      FROM refs r JOIN resources s ON s.id = r.resource_id
+      WHERE s.file_id = ?`).all(fileId);
+    const byId = new Map(DB.loadState(db).nodes.map((n) => [n.id, n]));
+    return sendJson(res, 200, {
+      nodes: rows.map((r) => byId.get(r.id)).filter(Boolean).map((n) => ({ id: n.id, title: n.title, project: n.project })),
+    });
+  }
 
   if (p === '/api/files/tree') {
     const pid = String(url.searchParams.get('project') || '');

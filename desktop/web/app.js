@@ -430,6 +430,10 @@ function drawCard(it, hot) {
     ctx.fill();
     ctx.restore();
   }
+  if (linkedHighlight && linkedHighlight.has(n.id)) {
+    roundRect(x0 - 3, y0 - 3, w + 6, h + 6, r + 3);
+    ctx.strokeStyle = 'rgba(47,125,107,.45)'; ctx.lineWidth = 2.4; ctx.stroke();
+  }
   if (isSel) {
     // 选中：外扩一圈淡蓝底 + 左上角实心小点
     roundRect(x0 - 2, y0 - 2, w + 4, h + 4, r + 2);
@@ -815,7 +819,7 @@ function bindUI() {
 
   canvas.addEventListener('dblclick', (e) => {
     const it = pick(e.offsetX, e.offsetY);
-    if (it) { openPreview(S.nodes.find((n) => n.id === it.id)); return; }
+    if (it) { openNodeFiles(it.id); return; }
     // 空白处双击：回到整棵树（和「复位」同义）
     userMovedCam = false;
     fit(true);
@@ -931,18 +935,13 @@ window.addEventListener('DOMContentLoaded', function () {
   window.__PG_CLICK_BOUND__ = true;
   canvas.addEventListener('click', function (e) {
     const it = pick(e.offsetX, e.offsetY);
-    if (it) { lastSearchTerm = ''; select(it.id); switchRight('detail'); }
+    if (it) { onCardClick(it.id); }
   });
   // 双击行为统一由主处理器负责（打开应用内预览 / 空白处复位），这里不再重复绑定
 });
 
 function select(id) {
   if (id !== editorState.id) editorOpen = false;
-  if (window.__PG_WEB__ && id && window.matchMedia && window.matchMedia('(max-width: 900px)').matches) {
-    setTimeout(function () {
-      try { openSheet(); if (typeof switchRight === 'function') switchRight('detail'); } catch (e) {}
-    }, 30);
-  }
   if (window.__PG_WEB__ && editorState.dirty && editorState.id && editorState.id !== id) {
     const ok = window.confirm('这条还有未保存的修改，离开就丢了。仍要打开另一条吗？');
     if (!ok) return;
@@ -1067,7 +1066,7 @@ function select(id) {
     const row = document.createElement('div'); row.className = 'btn-row';
     const b1 = document.createElement('button');
     b1.className = 'btn primary small'; b1.textContent = '在应用内打开';
-    b1.onclick = () => openPreview(n);
+    b1.onclick = () => { if (window.__PG_WEB__) openNodeFiles(n.id); else openPreview(n); };
     const b2 = document.createElement('button');
     b2.className = 'btn ghost small'; b2.textContent = '在文件夹中显示';
     b2.onclick = async () => {
@@ -1873,7 +1872,7 @@ function switchRight(which) {
   if (filesEl) filesEl.classList.toggle('hidden', which !== 'files');
   if (which === 'detail' && !selected) showDetailEmpty();
   document.body.classList.toggle('files-open', which === 'files');
-  if (which === 'files') { renderFiles(); try { setTimeout(function(){ resize(); draw(); }, 80); } catch (e) {} }
+  if (which === 'files') { renderFiles().then(function () { if (selected) filesOfNode(selected).then(function (fs2) { if (fs2.length) highlightFileRows(fs2.map(function (x) { return x.id; })); }); }); try { setTimeout(function(){ resize(); draw(); }, 80); } catch (e) {} }
   if (ask) ask.style.display = which === 'chat' ? 'flex' : 'none';
   document.querySelectorAll('.rtabs .rt').forEach((el) => {
     el.classList.toggle('on', el.dataset.rt === which);
@@ -5141,6 +5140,10 @@ async function renderFiles() {
     };
     acts.appendChild(del);
 
+    row.dataset.file = f.id;
+    row.onclick = (e) => { if (e.target.closest('a,button')) return; onFileClick(f); };
+    row.ondblclick = (e) => { if (e.target.closest('a,button')) return; openFileById(f); };
+    row.title = '单击：高亮对应卡片；双击：打开文件';
     row.appendChild(acts);
     body.appendChild(row);
   });
@@ -5239,3 +5242,150 @@ window.addEventListener('DOMContentLoaded', function () {
   const c = document.getElementById('files-close');
   if (c) c.onclick = function () { switchRight('chat'); };
 });
+
+/* ================= 卡片 ↔ 文件 联动 ================= */
+let linkedHighlight = new Set();      // 需要高亮的卡片（由文件反查得到）
+const nodeFilesCache = new Map();     // nodeId → files[]
+
+function rightTab() {
+  const el = document.querySelector('.rtabs .rt.on');
+  return el ? el.dataset.rt : 'chat';
+}
+
+async function filesOfNode(nodeId) {
+  if (nodeFilesCache.has(nodeId)) return nodeFilesCache.get(nodeId);
+  const d = await fetch('/api/nodes/' + encodeURIComponent(nodeId) + '/files', { credentials: 'same-origin' })
+    .then((r) => r.json()).catch(() => ({}));
+  const files = d.files || [];
+  nodeFilesCache.set(nodeId, files);
+  return files;
+}
+
+function fileUrl(id, download) {
+  return '/api/files/' + encodeURIComponent(id) + '/raw' + (download ? '?download=1' : '');
+}
+
+function openFileById(f) {
+  if (!f) return;
+  const w = window.open(fileUrl(f.id, false), '_blank');
+  if (!w) toast('浏览器拦截了新窗口，请允许弹窗');
+}
+
+/* 单击卡片：只做选中 +（按当前标签页）联动，不强行切到详情 */
+async function onCardClick(id) {
+  lastSearchTerm = '';
+  const node = S.nodes.find((x) => x.id === id);
+  if (!node) return;
+
+  // 选中态 + 未读消除（复用 detail 的副作用，但不渲染面板）
+  selected = id;
+  linkedHighlight = new Set();
+  try {
+    if (node._unread) {
+      node._unread = false;
+      const it = model && model.items && model.items.find((x) => x.id === id);
+      if (it) it.unread = false;
+      if (window.api && window.api.read) window.api.read({ nodeId: id });
+    }
+  } catch (e) {}
+  const selEl = document.getElementById('st-sel');
+  if (selEl) selEl.textContent = '已选中：' + node.title;
+  draw();
+
+  const tab = rightTab();
+  const files = await filesOfNode(id);
+
+  if (tab === 'detail') {
+    select(id);
+    return;
+  }
+  if (tab === 'chat') {
+    mentionFilesIntoAsk(files);
+    return;
+  }
+  if (tab === 'files') {
+    highlightFileRows(files.map((f) => f.id));
+  }
+}
+
+function mentionFilesIntoAsk(files) {
+  const inp = document.getElementById('ask-input');
+  if (!inp) return;
+  if (!files.length) { toast('这条还没有挂文件'); return; }
+  const add = files.map((f) => '@' + f.name).filter((t) => inp.value.indexOf(t) < 0);
+  if (!add.length) { inp.focus(); return; }
+  inp.value = (inp.value ? inp.value.replace(/\s+$/, '') + ' ' : '') + add.join(' ') + ' ';
+  inp.focus();
+  try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}
+  toast('已在输入框 @ 了 ' + add.length + ' 个文件');
+}
+
+/* 双击卡片：打开它挂的文件；多个则弹选择 */
+async function openNodeFiles(id) {
+  const node = S.nodes.find((x) => x.id === id);
+  if (!node) return;
+  const files = await filesOfNode(id);
+  if (!files.length) { toast('这条没有挂文件'); return; }
+  if (files.length === 1) { openFileById(files[0]); return; }
+
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg';
+  box.innerHTML = '<h3>这条挂了 ' + files.length + ' 个文件</h3>'
+    + '<div class="pg-dlg-sub">要打开哪一个？</div>'
+    + '<div class="pg-dlg-body">' + files.map((f, i) =>
+      '<div class="pg-sync-row file-pick" data-i="' + i + '"><b>' + esc2(f.name) + '</b>'
+      + '<span class="pg-tip">' + Math.max(1, Math.round((f.size || 0) / 1024)) + ' KB</span></div>').join('')
+    + '</div><div class="pg-dlg-actions"><button class="btn ghost small" data-a="close">取消</button></div>';
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  box.querySelector('[data-a="close"]').onclick = () => mask.remove();
+  mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
+  box.querySelectorAll('.file-pick').forEach((row) => {
+    row.onclick = () => {
+      const f = files[Number(row.dataset.i)];
+      mask.remove();
+      openFileById(f);
+    };
+  });
+}
+
+/* 文件夹页面：单击文件 → 高亮对应卡片；双击 → 打开 */
+async function onFileClick(f) {
+  const nodes = await fetch('/api/files/' + encodeURIComponent(f.id) + '/nodes', { credentials: 'same-origin' })
+    .then((r) => r.json()).catch(() => ({}));
+  const ids = (nodes.nodes || []).map((n) => n.id);
+  linkedHighlight = new Set(ids);
+  if (ids.length) {
+    selected = ids[0];
+    const selEl = document.getElementById('st-sel');
+    const first = (nodes.nodes || [])[0];
+    if (selEl && first) selEl.textContent = '已选中：' + first.title + (ids.length > 1 ? '（等 ' + ids.length + ' 条）' : '');
+  }
+  draw();
+  document.querySelectorAll('.fb-row').forEach((r) => r.classList.remove('hl'));
+  const row = document.querySelector('.fb-row[data-file="' + f.id + '"]');
+  if (row) row.classList.add('hl');
+  if (!ids.length) toast('这个文件还没被任何记录引用');
+}
+
+/* 在文件夹页面里，把选中卡片对应的文件高亮出来 */
+function highlightFileRows(ids) {
+  const set = new Set(ids);
+  let first = null;
+  document.querySelectorAll('.fb-row[data-file]').forEach((row) => {
+    const hit = set.has(row.dataset.file);
+    row.classList.toggle('hl', hit);
+    if (hit && !first) first = row;
+  });
+  if (!first) {
+    if (ids.length) toast(ids.length + ' 个文件在别的文件夹里（点「全部文件」或在目录里找）');
+    return;
+  }
+  const shown = document.querySelectorAll('.fb-row.hl').length;
+  if (ids.length > shown) toast('还有 ' + (ids.length - shown) + ' 个文件在其它文件夹');
+  try { first.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+}
+
+window.__PG_LINK__ = { onCardClick, openNodeFiles, onFileClick, highlightFileRows };
