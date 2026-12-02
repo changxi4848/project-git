@@ -830,3 +830,5 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .pg-editor .pg-tip{word-break:keep-all; overflow-wrap:anywhere; line-height:1.7}
 
 .nowrap{white-space:nowrap}
+
+.search-proj{color:#98A5B1; margin-left:6px; font-size:10.5px}

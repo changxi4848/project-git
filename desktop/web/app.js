@@ -3291,7 +3291,7 @@ async function runSearch(q, scopeAll, onlyActive) {
       + '<span class="res-size">' + (FIELD_CN[h.field] || h.field) + '</span>';
     const sub = document.createElement('div');
     sub.className = 'search-snippet';
-    sub.innerHTML = esc(h.snippet || '') + (scopeAll ? '<span class="search-proj">' + esc2(h.projectName || '') + '</span>' : '');
+    sub.innerHTML = esc(h.snippet || '') + (scopeAll && h.projectName ? '<span class="search-proj">· ' + esc2(h.projectName) + '</span>' : '');
     const wrap = document.createElement('div');
     wrap.className = 'search-item';
     wrap.appendChild(row);
@@ -3753,10 +3753,10 @@ async function renderInbox() {
   if (body) body.innerHTML = '';
   if (d.error) { if (body) body.appendChild(div('summary', d.error)); return; }
 
-  const section = (label, list, render) => {
+  const section = (label, list, render, emptyText) => {
     if (body) body.appendChild(h4(label + '（' + list.length + '）'));
     if (!list.length) {
-      if (body) body.appendChild(div('summary', '没有。'));
+      if (body) body.appendChild(div('summary', emptyText || '没有这类记录。'));
       return;
     }
     list.forEach(render);
@@ -3774,7 +3774,7 @@ async function renderInbox() {
 
   if (body) body.appendChild(h4('没有出处（' + (d.buckets.noSource || []).length + '）'));
   if (!(d.buckets.noSource || []).length) {
-    if (body) body.appendChild(div('summary', '没有。'));
+    if (body) body.appendChild(div('summary', '每条记录都有出处，很好。'));
   } else {
     (d.buckets.noSource || []).forEach((x) => {
       const row = document.createElement('div');
@@ -3796,7 +3796,7 @@ async function renderInbox() {
   }
   if (body) body.appendChild(h4('出处失效（' + (d.buckets.brokenSource || []).length + '）'));
   if (!(d.buckets.brokenSource || []).length) {
-    if (body) body.appendChild(div('summary', '没有。'));
+    if (body) body.appendChild(div('summary', '没有失效的引用。'));
   } else {
     (d.buckets.brokenSource || []).forEach((x) => {
       const row = document.createElement('div');
@@ -3847,7 +3847,7 @@ async function renderInbox() {
   }
   if (body) body.appendChild(h4('没有简介（' + (d.buckets.noSummary || []).length + '）'));
   if (!(d.buckets.noSummary || []).length) {
-    if (body) body.appendChild(div('summary', '没有。'));
+    if (body) body.appendChild(div('summary', '每条都有简介。'));
   } else {
     (d.buckets.noSummary || []).forEach((x) => {
       const row = document.createElement('div');
