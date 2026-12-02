@@ -1077,3 +1077,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
   .floating-composer select{flex:0 1 auto !important; max-width:150px !important}
   #composer-model{max-width:200px !important; min-width:130px !important}
 }
+
+
+/* 导出菜单入口的小箭头 */
+.rn-caret{margin-left:auto; color:#B7C1CB; font-weight:400; font-size:11px}
+.rn:hover .rn-caret{color:#5B6673}

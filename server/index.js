@@ -356,6 +356,12 @@ const SHIM = `
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
   }
 
+  if (location.search.indexOf('exportmenu=1') >= 0) {
+    setTimeout(function () {
+      try { var b = document.getElementById('rail-export'); if (b) b.click(); } catch (e) {}
+    }, 2400);
+  }
+
   if (location.search.indexOf('tab=detail') >= 0) {
     setTimeout(function () {
       try {
@@ -1342,10 +1348,11 @@ async function handleApi(req, res, url, user) {
     if (!project) return sendJson(res, 404, { error: '项目不存在' });
     const nodes = st.nodes.filter((n) => n.project === pid);
     const out = TPL.render(buildExportModel(project, nodes, DB.listResources(db, pid)), null);
-    if (url.searchParams.get('format') === 'json') return send(res, 200, out.json, 'application/json; charset=utf-8');
     if (url.searchParams.get('download') === '1') {
-      res.setHeader('Content-Disposition', 'attachment; filename="' + encodeURIComponent(project.name) + '.md"');
+      const ext = url.searchParams.get('format') === 'json' ? '.json' : '.md';
+      res.setHeader('Content-Disposition', 'attachment; filename*=UTF-8\'\'' + encodeURIComponent(project.name + ext));
     }
+    if (url.searchParams.get('format') === 'json') return send(res, 200, out.json, 'application/json; charset=utf-8');
     return send(res, 200, out.md, 'text/markdown; charset=utf-8');
   }
 

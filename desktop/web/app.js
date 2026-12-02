@@ -3230,23 +3230,31 @@ async function renderAudit() {
 
 window.addEventListener('DOMContentLoaded', () => {
   if (!window.__PG_WEB__) return;
-  const rb2 = document.getElementById('rail-bundle');
-  if (rb2) rb2.onclick = async () => {
+async function bundleExport(mode) {
     if (!curProject) return toast('先选一个项目');
     const chk = await fetch('/api/export-check?project=' + encodeURIComponent(curProject), { credentials: 'same-origin' }).then((x) => x.json()).catch(() => null);
     if (chk && chk.missing > 0) {
       const names = (chk.items || []).slice(0, 5).map((x) => x.name).join('、');
       if (!confirm('有 ' + chk.missing + ' 个原文文件在服务器上找不到：\n' + names + (chk.missing > 5 ? ' 等' : '') + '\n\n包会缺这些文件（清单里会标注），仍要导出吗？')) return;
     }
-    bundleModeDialog((mode) => {
-      toast('正在打包…');
-      window.open('/api/export/' + encodeURIComponent(curProject) + '?bundle=1' + (mode === 'referenced' ? '&referenced=1' : ''), '_blank');
-    });
-  };
+    if (!mode) {
+      bundleModeDialog((pick) => {
+        toast('正在打包…');
+        window.open('/api/export/' + encodeURIComponent(curProject) + '?bundle=1' + (pick === 'referenced' ? '&referenced=1' : ''), '_blank');
+      });
+      return;
+    }
+    toast('正在打包…');
+    window.open('/api/export/' + encodeURIComponent(curProject) + '?bundle=1' + (mode === 'referenced' ? '&referenced=1' : ''), '_blank');
+}
 
   const rx = document.getElementById('rail-export');
   if (rx) rx.onclick = () => {
     if (!curProject) return toast('先选一个项目');
+    showExportMenu(rx);
+  };
+  const rxOld = null;
+  if (rxOld) {
     window.open('/api/export/' + encodeURIComponent(curProject) + '?download=1', '_blank');
   };
 
@@ -4588,4 +4596,29 @@ function closeSheet() {
   document.body.classList.remove('pg-sheet');
   const btn = document.getElementById('pg-sheet-btn');
   if (btn) btn.textContent = '对话 / 详情';
+}
+
+/* 导出菜单：Markdown / JSON / 打包（含文件） */
+function showExportMenu(anchor) {
+  document.querySelectorAll('.pg-menu').forEach(function (n) { n.remove(); });
+  const r = anchor.getBoundingClientRect();
+  const m = document.createElement('div');
+  m.className = 'pg-menu';
+  m.style.left = (r.right + 8) + 'px';
+  m.style.top = Math.min(r.top, window.innerHeight - 140) + 'px';
+  m.innerHTML = '<div data-a="md">Markdown（给人读）</div>'
+    + '<div data-a="json">JSON（给程序读）</div>'
+    + '<div class="sep"></div>'
+    + '<div data-a="zip">打包 zip（含原文文件）</div>'
+    + '<div data-a="zipref">打包 zip（只含已引用文件）</div>';
+  document.body.appendChild(m);
+  m.onclick = function (e) {
+    const a = e.target.dataset.a;
+    if (!a) return;
+    m.remove();
+    if (a === 'md') window.open('/api/export/' + encodeURIComponent(curProject) + '?download=1', '_blank');
+    if (a === 'json') window.open('/api/export/' + encodeURIComponent(curProject) + '?format=json&download=1', '_blank');
+    if (a === 'zip') bundleExport('all');
+    if (a === 'zipref') bundleExport('referenced');
+  };
 }
