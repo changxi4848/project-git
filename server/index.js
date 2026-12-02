@@ -19,6 +19,7 @@ const PORT = Number(process.env.PG_WEB_PORT || 8787);
 const HOST = process.env.PG_WEB_HOST || '127.0.0.1';
 const WEB_DIR = path.resolve(__dirname, '..', 'desktop', 'web');
 const REPO_ROOT = path.resolve(__dirname, '..');
+const DESKTOP_DIR = process.env.PG_DESKTOP_DIR ? path.resolve(process.env.PG_DESKTOP_DIR) : path.join(REPO_ROOT, 'data');
 const FILES_DIR = path.join(process.env.PG_DATA_DIR ? path.resolve(process.env.PG_DATA_DIR) : path.join(__dirname, 'data'), 'files');
 fs.mkdirSync(FILES_DIR, { recursive: true });
 
@@ -759,7 +760,7 @@ async function handleApi(req, res, url, user) {
 
   if (p === '/api/sync/diff') {
     if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能看同步差异' });
-    const file = path.join(REPO_ROOT, 'data', 'state.json');
+    const file = path.join(DESKTOP_DIR, 'state.json');
     if (!fs.existsSync(file)) return sendJson(res, 404, { error: '找不到桌面版数据 data/state.json' });
     let desk;
     try { desk = JSON.parse(fs.readFileSync(file, 'utf8')); }
@@ -808,7 +809,7 @@ async function handleApi(req, res, url, user) {
 
   if (p === '/api/sync/resources') {
     if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能看资源差异' });
-    const file = path.join(REPO_ROOT, 'data', 'resources.json');
+    const file = path.join(DESKTOP_DIR, 'resources.json');
     let desk = { items: [], refs: [] };
     try { if (fs.existsSync(file)) desk = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {}
 
@@ -873,7 +874,7 @@ async function handleApi(req, res, url, user) {
     const ids = Array.isArray(b.ids) ? b.ids : [];
     if (!ids.length) return sendJson(res, 400, { error: '没有选中任何文件' });
     const strategy = ['skip', 'replace', 'keep-both'].includes(b.onConflict) ? b.onConflict : 'skip';
-    const file = path.join(REPO_ROOT, 'data', 'resources.json');
+    const file = path.join(DESKTOP_DIR, 'resources.json');
     let desk = { items: [], refs: [] };
     try { desk = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {}
     const imported = [], skipped = [];
@@ -886,12 +887,12 @@ async function handleApi(req, res, url, user) {
         skipped.push({ id: rid, reason: '团队版已有同名但内容不同的文件（' + (it.name || '') + '），按当前策略跳过' });
         return;
       }
+      let oldRefs = [];
       if (conflict && strategy === 'replace') {
-        db.prepare('DELETE FROM refs WHERE resource_id = ?').run(conflict.id);
-        db.prepare('DELETE FROM resources WHERE id = ?').run(conflict.id);
-        try { if (conflict.absPath && fs.existsSync(conflict.absPath)) fs.unlinkSync(conflict.absPath); } catch (e) {}
+        // 记下旧资源的引用，稍后迁到新资源上（不能直接删，否则引用会掉档）
+        oldRefs = DB.listRefs(db, null).filter((r) => r.resourceId === conflict.id);
       }
-      const src = it.absPath && fs.existsSync(it.absPath) ? it.absPath : path.join(REPO_ROOT, 'data', 'files', it.name || '');
+      const src = it.absPath && fs.existsSync(it.absPath) ? it.absPath : path.join(DESKTOP_DIR, 'files', it.name || '');
       if (!fs.existsSync(src)) { skipped.push({ id: rid, reason: '找不到文件：' + (it.name || rid) }); return; }
       const sha = it.sha256 || crypto.createHash('sha256').update(fs.readFileSync(src)).digest('hex');
       const newId = 'r_' + crypto.createHash('sha1').update((it.project || '') + '|' + sha).digest('hex').slice(0, 12);
@@ -910,6 +911,17 @@ async function handleApi(req, res, url, user) {
         db.prepare('INSERT OR REPLACE INTO refs (id, project_id, node_id, resource_id, json) VALUES (?, ?, ?, ?, ?)')
           .run(nid, ref.projectId || row.project || '', ref.nodeId, newId, JSON.stringify(ref));
       });
+      oldRefs.forEach((r) => {
+        const nid = 'rf_' + crypto.createHash('sha1').update(newId + '|' + r.nodeId).digest('hex').slice(0, 12);
+        const ref = Object.assign({}, r, { id: nid, resourceId: newId });
+        db.prepare('INSERT OR REPLACE INTO refs (id, project_id, node_id, resource_id, json) VALUES (?, ?, ?, ?, ?)')
+          .run(nid, ref.projectId || row.project || '', ref.nodeId, newId, JSON.stringify(ref));
+      });
+      if (conflict && strategy === 'replace') {
+        db.prepare('DELETE FROM refs WHERE resource_id = ?').run(conflict.id);
+        db.prepare('DELETE FROM resources WHERE id = ?').run(conflict.id);
+        try { if (conflict.absPath && fs.existsSync(conflict.absPath)) fs.unlinkSync(conflict.absPath); } catch (e) {}
+      }
       DB.writeAudit(db, { user, action: 'resource.import', projectId: row.project, after: { id: newId, name: row.name } });
       imported.push({ id: newId, name: row.name });
     });
@@ -921,7 +933,7 @@ async function handleApi(req, res, url, user) {
     const b = await readJson(req);
     const ids = Array.isArray(b.ids) ? b.ids.filter((x) => typeof x === 'string') : [];
     if (!ids.length) return sendJson(res, 400, { error: '没有选中任何条目' });
-    const file = path.join(REPO_ROOT, 'data', 'state.json');
+    const file = path.join(DESKTOP_DIR, 'state.json');
     let desk;
     try { desk = JSON.parse(fs.readFileSync(file, 'utf8')); }
     catch (e) { return sendJson(res, 400, { error: '桌面版数据无法解析' }); }
@@ -943,7 +955,7 @@ async function handleApi(req, res, url, user) {
 
   if (p === '/api/admin/reimport' && req.method === 'POST') {
     if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能导入' });
-    const st = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'data', 'state.json'), 'utf8'));
+    const st = JSON.parse(fs.readFileSync(path.join(DESKTOP_DIR, 'state.json'), 'utf8'));
     const now = new Date().toISOString();
     let n = 0, pj = 0;
     (st.projects || []).forEach((pr) => {
