@@ -71,6 +71,8 @@ function renderTabs() {
 }
 
 function setProject(id) {
+  // 切换项目后把该项目的对话历史带回来
+  setTimeout(function () { if (window.__PG_WEB__) restoreChat(id); }, 60);
   if (window.__PG_WEB__ && editorState.dirty && id !== curProject) {
     if (!window.confirm('这条还有未保存的修改，切换项目就丢了。仍要切换吗？')) return;
     editorState = { id: editorState.id, dirty: false };
@@ -1167,6 +1169,7 @@ async function submitAsk() {
   const out = box.firstChild;
   waitEl.replaceWith(out);
   body.scrollTop = body.scrollHeight;
+  if (window.__PG_WEB__) saveChat(curProject, q, out.outerHTML);
 
   out.querySelectorAll('.cite, .cite-focus').forEach((el) => {
     el.onclick = () => {
@@ -4343,3 +4346,40 @@ window.__PG_ERR_DEMO__ = function () {
   body.scrollTop = body.scrollHeight;
   return true;
 };
+
+
+/* ---------- 对话历史：按项目存本地，最多 20 轮 ---------- */
+const CHAT_KEEP = 20;
+function chatKey(pid) { return 'pg.chat.' + (pid || 'none'); }
+function loadChat(pid) {
+  try { return JSON.parse(localStorage.getItem(chatKey(pid)) || '[]'); } catch (e) { return []; }
+}
+function saveChat(pid, q, html) {
+  try {
+    const list = loadChat(pid);
+    list.push({ q: q, html: html, at: new Date().toISOString() });
+    localStorage.setItem(chatKey(pid), JSON.stringify(list.slice(-CHAT_KEEP)));
+  } catch (e) {}
+}
+function restoreChat(pid) {
+  const body = document.getElementById('ask-body');
+  if (!body) return;
+  const list = loadChat(pid);
+  body.querySelectorAll('.ask-q, .ask-a, .ask-cites, .ask-meta').forEach(function (n) { n.remove(); });
+  if (!list.length) return;
+  const empty = body.querySelector('.ask-empty');
+  if (empty) empty.remove();
+  list.forEach(function (it) {
+    const q = document.createElement('div');
+    q.className = 'ask-q';
+    q.textContent = it.q;
+    body.appendChild(q);
+    const wrap = document.createElement('div');
+    wrap.innerHTML = it.html;
+    Array.prototype.slice.call(wrap.childNodes).forEach(function (n) { body.appendChild(n); });
+  });
+  body.scrollTop = body.scrollHeight;
+}
+
+window.__PG_RESTORE_CHAT__ = function (pid) { restoreChat(pid || curProject); return true; };
+window.__PG_CUR_PROJECT__ = function () { return curProject; };

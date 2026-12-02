@@ -938,3 +938,13 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 .ask-err-h{font-size:12px; color:#7A5A56; line-height:1.7; margin-bottom:6px}
 .ask-err-raw{font-size:10.5px; color:#A08B88; background:#FDF1EF; border:1px solid #F5E2DE;
   border-radius:6px; padding:6px 8px; white-space:pre-wrap; word-break:break-word; max-height:96px; overflow:auto}
+
+
+/* 字段值过长时换行，不撑破面板 */
+.kv{min-width:0}
+.kv > div:nth-child(2){min-width:0; word-break:break-word; overflow-wrap:anywhere}
+/* 成员表单输入框统一整宽 */
+.pg-editor label.pg-l{display:block; margin-top:10px}
+.pg-editor label.pg-l input{display:block; width:100%; margin-top:4px; box-sizing:border-box; height:30px;
+  border:1px solid #DDE5EE; border-radius:7px; padding:0 9px; font:400 12.5px "Microsoft YaHei"; color:#273448}
+.pg-editor label.pg-l input:focus{outline:none; border-color:#9BB0C9}

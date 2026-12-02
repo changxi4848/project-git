@@ -356,6 +356,18 @@ const SHIM = `
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
   }
 
+  if (location.search.indexOf('chatdemo=1') >= 0) {
+    setTimeout(function () {
+      try {
+        var pid = window.__PG_CUR_PROJECT__ ? window.__PG_CUR_PROJECT__() : 'p_tourbox';
+        var html = '<div class="ask-a">这条路线<strong>已被放弃</strong>，原因是改为让另一台设备读 NEO 再做对外模拟。'
+          + '<div class="ask-cites"><span class="cite">TourBox-协议抓取.md · 第 273–290 字</span></div></div>';
+        localStorage.setItem('pg.chat.' + pid, JSON.stringify([{ q: '为什么放弃 PCB 这条路线？', html: html, at: new Date().toISOString() }]));
+        if (window.__PG_RESTORE_CHAT__) window.__PG_RESTORE_CHAT__(pid);
+      } catch (e) {}
+    }, 2600);
+  }
+
   if (location.search.indexOf('errdemo=1') >= 0) {
     setTimeout(function () { try { if (window.__PG_ERR_DEMO__) window.__PG_ERR_DEMO__(); } catch (e) {} }, 2600);
   }
