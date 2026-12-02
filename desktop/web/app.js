@@ -3823,6 +3823,19 @@ function diffAudit(it) {
     if (JSON.stringify(x) === JSON.stringify(y)) return;
     rows.push({ label: LABEL[k], before: show(x), after: show(y) });
   });
+  // 出处（文件 / 区间 / 手工摘录）
+  const sb = (b && b.source) || null, sa = (af && af.source) || null;
+  const fmtLoc = (s) => {
+    if (!s) return '无';
+    const loc = s.locator || {};
+    const at = loc.kind === 'pdf' ? ('第 ' + loc.page + ' 页')
+      : (loc.start != null ? ('第 ' + loc.start + '–' + loc.end + ' 字') : '');
+    return (s.file || '（无文件名）') + (at ? ' · ' + at : '') + (s.manual ? '（手工摘录）' : '');
+  };
+  if (JSON.stringify(sb) !== JSON.stringify(sa)) {
+    rows.push({ label: '出处', before: fmtLoc(sb), after: fmtLoc(sa) });
+  }
+
   const eb = (b && b.extra) || {}, ea = (af && af.extra) || {};
   const keys = new Set([].concat(Object.keys(eb), Object.keys(ea)));
   keys.forEach((k) => {
