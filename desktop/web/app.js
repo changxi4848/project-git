@@ -3067,8 +3067,10 @@ window.addEventListener('DOMContentLoaded', () => {
       const names = (chk.items || []).slice(0, 5).map((x) => x.name).join('、');
       if (!confirm('有 ' + chk.missing + ' 个原文文件在服务器上找不到：\n' + names + (chk.missing > 5 ? ' 等' : '') + '\n\n包会缺这些文件（清单里会标注），仍要导出吗？')) return;
     }
-    toast('正在打包…');
-    window.open('/api/export/' + encodeURIComponent(curProject) + '?bundle=1', '_blank');
+    bundleModeDialog((mode) => {
+      toast('正在打包…');
+      window.open('/api/export/' + encodeURIComponent(curProject) + '?bundle=1' + (mode === 'referenced' ? '&referenced=1' : ''), '_blank');
+    });
   };
 
   const rx = document.getElementById('rail-export');
@@ -4007,4 +4009,26 @@ function showRestorePreview(pv, onConfirm) {
     await onConfirm();
     mask.remove();
   };
+}
+
+
+/* 打包范围选择：全部文件 / 仅已引用 */
+function bundleModeDialog(onPick) {
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg';
+  box.innerHTML = '<h3>打包范围</h3>'
+    + '<div class="pg-dlg-sub">已引用的文件一定包含；未引用的孤儿文件是否一起打包？</div>'
+    + '<div class="pg-dlg-actions" style="justify-content:flex-start">'
+    + '<button class="btn ghost small" data-a="cancel">取消</button>'
+    + '<button class="btn ghost small" data-a="ref">仅已引用</button>'
+    + '<button class="btn primary small" data-a="all">全部文件</button></div>';
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  const close = () => mask.remove();
+  box.querySelector('[data-a="cancel"]').onclick = close;
+  mask.onclick = (e) => { if (e.target === mask) close(); };
+  box.querySelector('[data-a="ref"]').onclick = () => { close(); onPick('referenced'); };
+  box.querySelector('[data-a="all"]').onclick = () => { close(); onPick('all'); };
 }

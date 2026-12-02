@@ -1113,6 +1113,7 @@ async function handleApi(req, res, url, user) {
     const resources = DB.listResources(db, pid);
     const out = TPL.render(buildExportModel(project, nodes, resources), null);
 
+    const referencedOnly = url.searchParams.get('referenced') === '1';
     const safe = (s2) => String(s2).replace(/[\\/:*?"<>|]/g, '_');
     const entries = [];
     entries.push({ name: safe(project.name) + '.md', data: Buffer.from(out.md, 'utf8') });
@@ -1123,7 +1124,7 @@ async function handleApi(req, res, url, user) {
     const usedIds = new Set(refs.map((r) => r.resourceId));
     let included = 0;
     const missing = [];
-    resources.forEach((r) => {
+    resources.filter((r) => (referencedOnly ? usedIds.has(r.id) : true)).forEach((r) => {
       const used = usedIds.has(r.id);
       lines.push('- ' + r.name + '（' + Math.max(1, Math.round((r.size || 0) / 1024)) + ' KB）' + (used ? ' · 已引用' : ' · 未引用'));
       if (r.absPath && fs.existsSync(r.absPath)) {
@@ -1133,6 +1134,10 @@ async function handleApi(req, res, url, user) {
         missing.push(r.name);
       }
     });
+    if (referencedOnly) {
+      lines.push('');
+      lines.push('> 本包只包含「已被引用」的文件（未引用的孤儿文件未打包）。');
+    }
     if (missing.length) {
       lines.push('');
       lines.push('## ⚠ 缺失文件（' + missing.length + '）');
@@ -1185,6 +1190,7 @@ async function handleApi(req, res, url, user) {
     const zip = ZIP.buildZip(entries);
     res.setHeader('Content-Disposition', 'attachment; filename="' + encodeURIComponent(safe(project.name)) + '.zip"');
     res.setHeader('X-Missing-Count', String(missing.length));
+    res.setHeader('X-Bundle-Mode', referencedOnly ? 'referenced' : 'all');
     return send(res, 200, zip, 'application/zip');
   }
 

@@ -467,6 +467,15 @@ test('打包导出返回标准 zip，含说明文档与原文文件', async () =
   }
   assert.ok(names.includes('README.md'), '包里应有 README.md，实际：' + names.join(','));
   assert.ok(names.some((n) => n.startsWith('files/')), '包里应有 files/ 目录内容');
+
+  // 仅已引用模式：条目数不应多于全部模式，且响应头标记模式
+  const r2 = await fetch(BASE + '/api/export/' + pid + '?bundle=1&referenced=1', { headers: { Cookie: a.cookie } });
+  assert.equal(r2.status, 200);
+  assert.equal(r2.headers.get('x-bundle-mode'), 'referenced');
+  const b2 = Buffer.from(await r2.arrayBuffer());
+  const tail2 = b2.slice(-22);
+  const n2 = tail2.readUInt16LE(10);
+  assert.ok(n2 <= entries, '仅已引用模式的条目数应不多于全部模式：' + n2 + ' vs ' + entries);
 });
 
 test('导出带数据完整性摘要，且数字自洽', async () => {
