@@ -2871,6 +2871,38 @@ async function renderMembers() {
     if (!r.error) await refreshState();
   };
 
+  const bk = document.createElement('div');
+  bk.className = 'pg-editor';
+  bk.innerHTML = '<h4>数据备份</h4><div class="pg-tip" id="pg-bk-info">加载中…</div>'
+    + '<div id="pg-bk-list" class="pg-sync-list"></div>'
+    + '<div class="pg-row"><button class="btn ghost small" id="pg-bk-refresh">刷新</button>'
+    + '<button class="btn primary small" id="pg-backup-now">立即备份</button></div>';
+  body.appendChild(bk);
+
+  async function refreshBackups() {
+    const info = bk.querySelector('#pg-bk-info');
+    const list = bk.querySelector('#pg-bk-list');
+    const d = await fetch('/api/admin/backups', { credentials: 'same-origin' }).then((x) => x.json());
+    if (d.error) { info.textContent = d.error; return; }
+    info.textContent = '共 ' + (d.items || []).length + ' 份备份 · 目录 ' + d.dir;
+    list.innerHTML = '';
+    (d.items || []).forEach((x) => {
+      const row = document.createElement('div');
+      row.className = 'pg-sync-row';
+      row.textContent = x.file + '（' + x.sizeKb + ' KB · ' + String(x.mtime).replace('T', ' ').slice(0, 19) + '）';
+      list.appendChild(row);
+    });
+    if (!(d.items || []).length) list.textContent = '还没有备份。';
+  }
+  bk.querySelector('#pg-bk-refresh').onclick = refreshBackups;
+  bk.querySelector('#pg-backup-now').onclick = async () => {
+    const r = await fetch('/api/admin/backup', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
+    if (r.error) return toast(r.error);
+    toast('已备份：' + r.file);
+    refreshBackups();
+  };
+  refreshBackups();
+
   body.appendChild(h4('现有成员'));
   (r.users || []).forEach((u) => {
     const row = document.createElement('div');

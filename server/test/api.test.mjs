@@ -300,6 +300,23 @@ test('检索：标题命中排在前并带片段，支持按项目过滤', async
   assert.equal(empty.json.hits.length, 0, '空关键词返回空');
 });
 
+test('备份：管理员可立即备份并列出，只读 403', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const before = await api('/api/admin/backups', { cookie: a.cookie });
+  assert.equal(before.status, 200);
+  assert.ok(Array.isArray(before.json.items));
+
+  const r = await api('/api/admin/backup', { method: 'POST', cookie: a.cookie });
+  assert.equal(r.status, 200);
+  assert.ok(r.json.file.startsWith('manual-'));
+  assert.ok(r.json.sizeKb > 0);
+  assert.ok(r.json.items.some((x) => x.file === r.json.file), '列表里应出现刚做的备份');
+
+  const v = await login('v@test', 'viewer-pass');
+  assert.equal((await api('/api/admin/backups', { cookie: v.cookie })).status, 403);
+  assert.equal((await api('/api/admin/backup', { method: 'POST', cookie: v.cookie })).status, 403);
+});
+
 test('同步差异：管理员可看，只读 403，结构完整', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   const r = await api('/api/sync/diff', { cookie: a.cookie });

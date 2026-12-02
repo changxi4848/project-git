@@ -11,6 +11,7 @@ const { URL } = require('url');
 
 const DB = require('./db');
 const AUTH = require('./auth');
+const BACKUP = require('./backup');
 const qa = require('../desktop/qa');
 const engine = require('../desktop/engine');
 const TPL = require('../desktop/export-template');
@@ -26,6 +27,9 @@ fs.mkdirSync(FILES_DIR, { recursive: true });
 const db = DB.open();
 const imported = DB.importLegacy(db);
 const seeded = AUTH.seedAdmin(db);
+const backupInfo = (function () {
+  try { return BACKUP.dailyBackup(db, DB.DATA_DIR, 7); } catch (e) { return { error: String(e.message || e) }; }
+})();
 
 /* ---------- qa 适配 ---------- */
 const storeAdapter = {
@@ -1303,6 +1307,23 @@ async function handleApi(req, res, url, user) {
       applied.push({ id, title: payload.title || id, version, project: payload.project });
     });
     return sendJson(res, 200, { ok: true, applied: applied.length, skipped: skipped.length, items: applied, skippedItems: skipped });
+  }
+
+  if (p === '/api/admin/backups') {
+    if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能看备份' });
+    return sendJson(res, 200, { dir: BACKUP.backupDir(DB.DATA_DIR), items: BACKUP.listBackups(DB.DATA_DIR) });
+  }
+
+  if (p === '/api/admin/backup' && req.method === 'POST') {
+    if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能备份' });
+    try {
+      const name = 'manual-' + new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19) + '.db';
+      const r = BACKUP.createBackup(db, DB.DATA_DIR, name);
+      DB.writeAudit(db, { user, action: 'admin.backup', after: r });
+      return sendJson(res, 200, { ok: true, ...r, items: BACKUP.listBackups(DB.DATA_DIR) });
+    } catch (e) {
+      return sendJson(res, 500, { error: '备份失败：' + e.message });
+    }
   }
 
   if (p === '/api/admin/reimport' && req.method === 'POST') {
