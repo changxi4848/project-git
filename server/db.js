@@ -8,7 +8,7 @@ const path = require('path');
 
 const SERVER_ROOT = path.resolve(__dirname);
 const REPO_ROOT = path.resolve(SERVER_ROOT, '..');
-const DATA_DIR = path.join(SERVER_ROOT, 'data');
+const DATA_DIR = process.env.PG_DATA_DIR ? path.resolve(process.env.PG_DATA_DIR) : path.join(SERVER_ROOT, 'data');
 const DB_FILE = path.join(DATA_DIR, 'app.db');
 const LEGACY_STATE = path.join(REPO_ROOT, 'data', 'state.json');
 const LEGACY_RES = path.join(REPO_ROOT, 'data', 'resources.json');

@@ -1,0 +1,189 @@
+// 服务端接口测试：起一个独立数据目录 + 独立端口的实例，跑完自动清理
+// 运行：node --test server/test/api.test.mjs
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const PORT = 8791;
+const BASE = `http://127.0.0.1:${PORT}`;
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'pg-test-'));
+let child;
+
+function cookieFrom(res) {
+  const raw = res.headers.getSetCookie ? res.headers.getSetCookie() : (res.headers.get('set-cookie') || '').split(/,(?=[^;]+=)/);
+  const one = Array.isArray(raw) ? raw.find((x) => x.includes('pg_session=')) : raw;
+  return (one || '').split(';')[0];
+}
+
+async function api(p, { method = 'GET', body, cookie } = {}) {
+  const r = await fetch(BASE + p, {
+    method,
+    headers: Object.assign({ 'Content-Type': 'application/json' }, cookie ? { Cookie: cookie } : {}),
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let json = null;
+  try { json = await r.json(); } catch (e) { json = null; }
+  return { status: r.status, json, cookie: cookieFrom(r) };
+}
+
+async function login(email, password) {
+  const r = await api('/api/login', { method: 'POST', body: { email, password } });
+  return r;
+}
+
+before(async () => {
+  child = spawn(process.execPath, ['server/index.js'], {
+    cwd: path.resolve(import.meta.dirname, '..', '..'),
+    env: Object.assign({}, process.env, {
+      PG_DATA_DIR: DATA,
+      PG_WEB_PORT: String(PORT),
+      PG_WEB_HOST: '127.0.0.1',
+      PG_ADMIN_PASSWORD: 'test-admin-pass',
+      PG_ADMIN_EMAIL: 'admin@test',
+    }),
+    stdio: 'ignore',
+  });
+  for (let i = 0; i < 60; i++) {
+    try {
+      const r = await fetch(BASE + '/api/me');
+      if (r.ok) return;
+    } catch (e) { /* 还没起来 */ }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error('服务端没有在 9 秒内启动');
+});
+
+after(() => {
+  if (child) child.kill();
+  try { fs.rmSync(DATA, { recursive: true, force: true }); } catch (e) {}
+});
+
+test('未登录访问受保护接口返回 401', async () => {
+  const r = await api('/api/state');
+  assert.equal(r.status, 401);
+});
+
+test('管理员可以登录并拿到会话', async () => {
+  const r = await login('admin@test', 'test-admin-pass');
+  assert.equal(r.status, 200);
+  assert.equal(r.json.user.role, 'admin');
+  assert.match(r.cookie, /pg_session=/);
+});
+
+test('错误密码被拒绝', async () => {
+  const r = await login('admin@test', 'wrong');
+  assert.equal(r.status, 401);
+  assert.ok(r.json.error);
+});
+
+test('建项目 → 建节点 → 改节点（版本 +1）', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const p = await api('/api/projects', { method: 'POST', cookie: a.cookie, body: { name: '测试项目' } });
+  assert.equal(p.status, 200);
+  const pid = p.json.id;
+
+  const node = { id: 'n1', project: pid, type: 'decision', title: '第一条', summary: '', content_at: '2026-01-01', status: 'active', branch: 'main', parents: [] };
+  const c1 = await api('/api/nodes', { method: 'POST', cookie: a.cookie, body: { node } });
+  assert.equal(c1.json.version, 1);
+
+  const u1 = await api('/api/nodes/n1', { method: 'PATCH', cookie: a.cookie, body: { version: 1, patch: { title: '改过' } } });
+  assert.equal(u1.status, 200);
+  assert.equal(u1.json.version, 2);
+  assert.equal(u1.json.node.title, '改过');
+});
+
+test('版本冲突返回 409 并带当前内容', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const r = await api('/api/nodes/n1', { method: 'PATCH', cookie: a.cookie, body: { version: 1, patch: { title: '旧版本写' } } });
+  assert.equal(r.status, 409);
+  assert.ok(r.json.current);
+  assert.equal(r.json.yourVersion, 1);
+});
+
+test('只读账号不能改，返回 403', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  await api('/api/users', { method: 'POST', cookie: a.cookie, body: { email: 'v@test', name: '只读', role: 'viewer', password: 'viewer-pass' } });
+  const v = await login('v@test', 'viewer-pass');
+  const r = await api('/api/nodes/n1', { method: 'PATCH', cookie: v.cookie, body: { version: 2, patch: { title: 'x' } } });
+  assert.equal(r.status, 403);
+  const users = await api('/api/users', { cookie: v.cookie });
+  assert.equal(users.status, 403);
+});
+
+test('审计记录包含改动前后值', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const r = await api('/api/audit?node=n1', { cookie: a.cookie });
+  assert.equal(r.status, 200);
+  assert.ok(r.json.items.length >= 1);
+  const upd = r.json.items.find((x) => x.action === 'node.update');
+  assert.ok(upd, '应当有一条 node.update');
+  assert.ok(upd.before_json && upd.after_json);
+});
+
+test('回滚预览给出字段差异，回滚后标题恢复', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const aud = await api('/api/audit?node=n1', { cookie: a.cookie });
+  const upd = aud.json.items.find((x) => x.action === 'node.update');
+  const pv = await api('/api/rollback/preview?auditId=' + upd.id, { cookie: a.cookie });
+  assert.equal(pv.status, 200);
+  assert.ok(pv.json.diffs.length >= 1);
+  assert.equal(pv.json.diffs[0].field, 'title');
+
+  const rb = await api('/api/rollback', { method: 'POST', cookie: a.cookie, body: { auditId: upd.id } });
+  assert.equal(rb.status, 200);
+  const st = await api('/api/state', { cookie: a.cookie });
+  const n1 = st.json.nodes.find((x) => x.id === 'n1');
+  assert.equal(n1.title, '第一条');
+});
+
+test('未读：别人改过之后我的未读数 +1，读掉归零', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  await api('/api/users', { method: 'POST', cookie: a.cookie, body: { email: 'e@test', name: '编辑', role: 'editor', password: 'editor-pass' } });
+  const e = await login('e@test', 'editor-pass');
+
+  const before = await api('/api/unread', { cookie: e.cookie });
+  assert.equal(before.json.count, 0, '首次登录应把现有内容视为已读');
+
+  const st = await api('/api/state', { cookie: a.cookie });
+  const ver = st.json.nodes.find((x) => x.id === 'n1')._version;
+  await api('/api/nodes/n1', { method: 'PATCH', cookie: a.cookie, body: { version: ver, patch: { summary: '又改了' } } });
+
+  const afterEdit = await api('/api/unread', { cookie: e.cookie });
+  assert.equal(afterEdit.json.count, 1);
+
+  await api('/api/read', { method: 'POST', cookie: e.cookie, body: { nodeId: 'n1' } });
+  const afterRead = await api('/api/unread', { cookie: e.cookie });
+  assert.equal(afterRead.json.count, 0);
+});
+
+test('导出返回 Markdown 且带固定模板标题', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const st = await api('/api/state', { cookie: a.cookie });
+  const pid = st.json.projects[0].id;
+  const r = await fetch(BASE + '/api/export/' + pid, { headers: { Cookie: a.cookie } });
+  assert.equal(r.status, 200);
+  const md = await r.text();
+  assert.match(md, /^# /);
+  assert.match(md, /一、/);
+});
+
+test('上传文件后可下载，内容一致', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const st = await api('/api/state', { cookie: a.cookie });
+  const pid = st.json.projects[0].id;
+  const buf = Buffer.from('测试原文：一行中文。', 'utf8');
+  const up = await fetch(BASE + `/api/upload?name=t.md&project=${pid}`, {
+    method: 'POST', headers: { Cookie: a.cookie }, body: buf,
+  });
+  assert.equal(up.status, 200);
+  const j = await up.json();
+  assert.equal(j.resource.size, buf.length);
+
+  const dl = await fetch(BASE + '/api/file/' + j.resource.id, { headers: { Cookie: a.cookie } });
+  assert.equal(dl.status, 200);
+  const got = Buffer.from(await dl.arrayBuffer());
+  assert.equal(got.toString('utf8'), buf.toString('utf8'));
+});

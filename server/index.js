@@ -19,7 +19,7 @@ const PORT = Number(process.env.PG_WEB_PORT || 8787);
 const HOST = process.env.PG_WEB_HOST || '127.0.0.1';
 const WEB_DIR = path.resolve(__dirname, '..', 'desktop', 'web');
 const REPO_ROOT = path.resolve(__dirname, '..');
-const FILES_DIR = path.join(__dirname, 'data', 'files');
+const FILES_DIR = path.join(process.env.PG_DATA_DIR ? path.resolve(process.env.PG_DATA_DIR) : path.join(__dirname, 'data'), 'files');
 fs.mkdirSync(FILES_DIR, { recursive: true });
 
 const db = DB.open();
@@ -241,6 +241,22 @@ const SHIM = `
       send({ kind: 'bootfail', error: String((ev.detail && ev.detail.error) || '').slice(0, 800) });
     });
     setTimeout(function () { if (window.__err) send({ kind: 'bootfail-late', error: String(window.__err).slice(0, 800) }); send({ kind: 'draw', info: window.__DRAW_INFO__ || null }); }, 3000);
+    // 画布自证：直接读像素，判断"没画"还是"画了但没被截图抓到"
+    setTimeout(function () {
+      try {
+        var cv = document.getElementById('c');
+        if (!cv) return;
+        var g = cv.getContext('2d');
+        var w = Math.min(400, cv.width), h = Math.min(300, cv.height);
+        var d = g.getImageData(0, 0, w, h).data;
+        var nonBg = 0, total = 0;
+        for (var i = 0; i < d.length; i += 4 * 7) {
+          total++;
+          if (Math.abs(d[i] - 237) > 6 || Math.abs(d[i + 1] - 241) > 6 || Math.abs(d[i + 2] - 247) > 6) nonBg++;
+        }
+        send({ kind: 'canvas', nonBgRatio: +(nonBg / total).toFixed(3), size: [cv.width, cv.height], pngLen: cv.toDataURL('image/png').length });
+      } catch (e) { send({ kind: 'canvas-err', error: String(e.message) }); }
+    }, 4500);
   }
 
   if (location.search.indexOf('log=1') >= 0) {
