@@ -2299,22 +2299,40 @@ async function renderResources() {
         const row = document.createElement('div');
         row.className = 'res-row orphan-row res-filterable';
         row.dataset.name = String(o.name || '').toLowerCase();
+
+        // 第一行：勾选 + 文件名 + 大小 + 预览
+        const head = document.createElement('label');
+        head.className = 'or-head';
         const cb = document.createElement('input');
         cb.type = 'checkbox';
         cb.onchange = () => {
           if (cb.checked) picked.add(o.id); else picked.delete(o.id);
           updateCount();
         };
-        row.appendChild(cb);
-        row.insertAdjacentHTML('beforeend',
-          '<span class="res-name" title="' + esc2(o.relPath) + '">' + esc2(o.name) + '</span>'
-          + '<span class="res-size">' + Math.max(1, Math.round(o.size / 1024)) + ' KB</span>');
-
+        head.appendChild(cb);
+        const nm = document.createElement('span');
+        nm.className = 'res-name';
+        nm.title = o.relPath || o.name;
+        nm.textContent = o.name;
+        head.appendChild(nm);
+        const sz = document.createElement('span');
+        sz.className = 'res-size';
+        sz.textContent = Math.max(1, Math.round(o.size / 1024)) + ' KB';
+        head.appendChild(sz);
         const view = document.createElement('button');
+        view.type = 'button';
         view.className = 'btn ghost small';
         view.textContent = '预览';
-        view.onclick = () => window.open('/viewer.html?id=' + encodeURIComponent(o.id), '_blank');
+        view.onclick = (e) => {
+          e.preventDefault();
+          window.open('/viewer.html?id=' + encodeURIComponent(o.id), '_blank');
+        };
+        head.appendChild(view);
+        row.appendChild(head);
 
+        // 第二行：挂到哪个条目 + 挂载
+        const acts = document.createElement('div');
+        acts.className = 'or-actions';
         const sel = document.createElement('select');
         sel.className = 'pg-mini';
         sel.title = '挂到哪个条目';
@@ -2325,6 +2343,7 @@ async function renderResources() {
           if (n.id === selected) opt.selected = true;
           sel.appendChild(opt);
         });
+        acts.appendChild(sel);
 
         const btn = document.createElement('button');
         btn.className = 'btn primary small';
@@ -2343,10 +2362,9 @@ async function renderResources() {
           toast('已挂到：' + (n ? n.title : nodeId));
           renderResources();
         };
+        acts.appendChild(btn);
+        row.appendChild(acts);
 
-        row.appendChild(view);
-        row.appendChild(sel);
-        row.appendChild(btn);
         orphanWrap.appendChild(row);
       });
     }

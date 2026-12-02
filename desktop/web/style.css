@@ -1105,3 +1105,15 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 .inbox-info .ih-n{background:#EAF2FC; color:#2C5C8F}
 
 .ih-none{font-size:11.5px; color:#A8B2BD; margin:2px 0 2px 15px}
+
+
+/* 孤儿文件：两行式，窄栏也不挤成四行 */
+.orphan-row{padding:6px 8px}
+.or-head{display:flex; align-items:center; gap:6px; min-width:0}
+.or-head input[type=checkbox]{flex:0 0 auto; margin:0}
+.or-head .res-name{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.or-head .res-size{flex:0 0 auto; color:#98A5B1; font-size:10.5px}
+.or-head .btn{flex:0 0 auto; height:20px; padding:0 7px; font-size:10.5px}
+.or-actions{display:flex; gap:5px; margin-top:4px; min-width:0}
+.or-actions .pg-mini{flex:1 1 auto; width:auto; min-width:0; max-width:100%}
+.or-actions .btn{flex:0 0 auto}
