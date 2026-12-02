@@ -1695,7 +1695,15 @@ window.addEventListener('DOMContentLoaded', () => {
   window.__PG_BURST__ = true;
   [80, 200, 450, 900, 1600].forEach(function (t) { setTimeout(function () { try { resize(); draw(); } catch (e) {} }, t); });
   const dbgBtn = document.getElementById('btn-dbg');
-  if (dbgBtn) dbgBtn.onclick = () => { if (!window.PGDebug) return; PGDebug.build(); const el = document.getElementById('dbg'); if (el) el.classList.toggle('hidden'); };
+  if (dbgBtn) dbgBtn.onclick = () => {
+    if (!window.PGDebug) { toast('这个环境没有调试面板'); return; }
+    PGDebug.build();
+    const el = document.getElementById('dbg');
+    if (!el) return;
+    const hidden = el.classList.toggle('hidden');
+    dbgBtn.classList.toggle('on', !hidden);
+    dbgBtn.setAttribute('aria-pressed', String(!hidden));
+  };
   loadRails();
   initSplitters();
   applyRails();
@@ -3154,7 +3162,7 @@ async function renderAudit() {
           const rows = diffAudit(it);
           const d = document.createElement('div');
           d.className = 'recent-diff';
-          d.innerHTML = diffHtml(rows);
+          d.innerHTML = diffHtml(rows, it.action);
           row.after(d);
         };
         line2.appendChild(b);
@@ -3821,7 +3829,7 @@ async function renderRecent(scopeAll) {
           }
           const d = document.createElement('div');
           d.className = 'recent-diff';
-          d.innerHTML = diffHtml(diffs);
+          d.innerHTML = diffHtml(diffs, it.action);
           row.after(d);
         };
         row.appendChild(more);
@@ -4045,7 +4053,13 @@ function openPaste(row, item) {
 
 
 /* 审计记录的字段级差异 */
-function diffHtml(rows) {
+function diffHtml(rows, action) {
+  if (action === 'node.delete') {
+    const t = (rows || []).find((x) => x.label === '标题');
+    return '<div class="pg-diff2"><div class="dx del"><div class="dx-f">已删除</div>'
+      + '<div class="dx-a">' + esc2(t ? t.before : '这条记录') + '</div>'
+      + '<div class="pg-tip">删除操作可以用「回滚」恢复</div></div></div>';
+  }
   if (!rows || !rows.length) return '<div class="pg-tip">这次改动没有可比对的字段差异</div>';
   return '<div class="pg-diff2">' + rows.map(function (x) {
     return '<div class="dx"><div class="dx-f">' + esc2(x.label) + '</div>'

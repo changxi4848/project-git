@@ -980,3 +980,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 .pg-diff2 i{font-style:normal; font-size:10px; color:#A8B2BD; margin-right:6px; text-decoration:none; display:inline-block}
 .pg-diff2 .dx-b i{color:#C08D87}
 .pg-diff2 .dx-a i{color:#5FA07C}
+
+/* 工具栏按钮的开关态 */
+.btn.on{background:#EAF2FC; border-color:#BBD4EE; color:#1F4B78}
+.pg-diff2 .dx.del{background:#FFF8F7; border-color:#F3E1DD}
+.pg-diff2 .dx.del .dx-a{color:#8A4B45; font-weight:600}
