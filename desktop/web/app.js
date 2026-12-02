@@ -2469,6 +2469,63 @@ async function renderMembers() {
     bar.appendChild(applyBtn);
     list.appendChild(bar);
   }
+  // 资源对账
+  const resBox = document.createElement('div');
+  resBox.className = 'pg-editor';
+  resBox.innerHTML = '<h4>资源对账（按文件内容 sha256 对齐）</h4>'
+    + '<div class="pg-tip" id="pg-res-counts">正在比对…</div>'
+    + '<div id="pg-res-list" class="pg-sync-list"></div>'
+    + '<div class="pg-row"><button class="btn ghost small" id="pg-res-check">重新比对</button>'
+    + '<button class="btn primary small" id="pg-res-import">导入桌面版新增的文件</button></div>'
+    + '<div class="pg-tip" id="pg-res-tip"></div>';
+  imp.parentNode.insertBefore(resBox, imp.nextSibling);
+
+  async function refreshRes() {
+    const c = resBox.querySelector('#pg-res-counts');
+    const list = resBox.querySelector('#pg-res-list');
+    const d = await fetch('/api/sync/resources', { credentials: 'same-origin' }).then((x) => x.json());
+    if (d.error) { c.textContent = d.error; return; }
+    const picked = new Set();
+    c.innerHTML = '桌面版 <b>' + d.desktop.items + '</b> 个文件 · 团队版 <b>' + d.server.items + '</b> 个 · '
+      + '仅桌面版 <b>' + d.counts.onlyDesktop + '</b> · 仅团队版 <b>' + d.counts.onlyServer + '</b> · 引用差异 <b>' + d.counts.refDiff + '</b>';
+    list.innerHTML = '';
+    (d.onlyDesktop || []).slice(0, 20).forEach((x) => {
+      const el = document.createElement('label');
+      el.className = 'pg-sync-row add';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.onchange = () => { if (cb.checked) picked.add(x.id); else picked.delete(x.id); };
+      el.appendChild(cb);
+      el.appendChild(document.createTextNode('＋ ' + x.name + '（' + Math.max(1, Math.round(x.size / 1024)) + ' KB）'));
+      list.appendChild(el);
+    });
+    (d.onlyServer || []).slice(0, 10).forEach((x) => {
+      const el = document.createElement('div');
+      el.className = 'pg-sync-row miss';
+      el.textContent = '· 仅团队版：' + x.name;
+      list.appendChild(el);
+    });
+    (d.refDiff || []).slice(0, 10).forEach((x) => {
+      const el = document.createElement('div');
+      el.className = 'pg-sync-row chg';
+      el.textContent = '≠ ' + x.name + '：桌面版挂了 ' + x.missingRefs.length + ' 个节点，团队版没挂';
+      list.appendChild(el);
+    });
+    resBox.querySelector('#pg-res-import').onclick = async () => {
+      const ids = Array.from(picked);
+      if (!ids.length) return toast('先勾选要导入的文件');
+      const r = await fetch('/api/sync/resources/import', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ ids }),
+      }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+      toast('已导入 ' + r.imported + ' 个文件' + (r.skipped ? '，跳过 ' + r.skipped : ''));
+      refreshRes();
+    };
+  }
+  resBox.querySelector('#pg-res-check').onclick = refreshRes;
+  refreshRes();
+
   imp.querySelector('#pg-sync-check').onclick = refreshDiff;
   refreshDiff();
   imp.querySelector('#pg-reimport').onclick = async () => {

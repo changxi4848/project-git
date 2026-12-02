@@ -806,6 +806,95 @@ async function handleApi(req, res, url, user) {
     });
   }
 
+  if (p === '/api/sync/resources') {
+    if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能看资源差异' });
+    const file = path.join(REPO_ROOT, 'data', 'resources.json');
+    let desk = { items: [], refs: [] };
+    try { if (fs.existsSync(file)) desk = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {}
+
+    const srvItems = DB.listResources(db, null);
+    const srvRefs = DB.listRefs(db, null);
+    const bySha = new Map(srvItems.filter((x) => x.sha256).map((x) => [x.sha256, x]));
+    const deskShas = new Set((desk.items || []).map((x) => x.sha256).filter(Boolean));
+
+    const onlyDesktop = (desk.items || []).filter((x) => !bySha.has(x.sha256)).map((x) => ({
+      id: x.id, name: x.name, size: x.size || 0, sha256: (x.sha256 || '').slice(0, 12),
+      refs: (desk.refs || []).filter((r) => r.resourceId === x.id).length,
+    }));
+    const onlyServer = srvItems.filter((x) => x.sha256 && !deskShas.has(x.sha256)).map((x) => ({
+      id: x.id, name: x.name, size: x.size || 0, sha256: (x.sha256 || '').slice(0, 12),
+      refs: srvRefs.filter((r) => r.resourceId === x.id).length,
+    }));
+
+    // 引用差异：同一 sha 下，桌面版挂了哪些节点、团队版挂了哪些节点
+    const deskIdToSha = new Map((desk.items || []).map((x) => [x.id, x.sha256]));
+    const deskRefMap = new Map();
+    (desk.refs || []).forEach((r) => {
+      const sha = deskIdToSha.get(r.resourceId);
+      if (!sha) return;
+      if (!deskRefMap.has(sha)) deskRefMap.set(sha, new Set());
+      deskRefMap.get(sha).add(r.nodeId);
+    });
+    const srvRefMap = new Map();
+    srvRefs.forEach((r) => {
+      const it = srvItems.find((x) => x.id === r.resourceId);
+      if (!it || !it.sha256) return;
+      if (!srvRefMap.has(it.sha256)) srvRefMap.set(it.sha256, new Set());
+      srvRefMap.get(it.sha256).add(r.nodeId);
+    });
+    const refDiff = [];
+    deskRefMap.forEach((nodes, sha) => {
+      if (!bySha.has(sha)) return;
+      const other = srvRefMap.get(sha) || new Set();
+      const missing = [...nodes].filter((n) => !other.has(n));
+      if (missing.length) refDiff.push({ sha256: sha.slice(0, 12), name: (bySha.get(sha) || {}).name, missingRefs: missing });
+    });
+
+    return sendJson(res, 200, {
+      ok: true,
+      desktop: { items: (desk.items || []).length, refs: (desk.refs || []).length },
+      server: { items: srvItems.length, refs: srvRefs.length },
+      counts: { onlyDesktop: onlyDesktop.length, onlyServer: onlyServer.length, refDiff: refDiff.length },
+      onlyDesktop: onlyDesktop.slice(0, 100),
+      onlyServer: onlyServer.slice(0, 100),
+      refDiff: refDiff.slice(0, 100),
+    });
+  }
+
+  if (p === '/api/sync/resources/import' && req.method === 'POST') {
+    if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能导入' });
+    const b = await readJson(req);
+    const ids = Array.isArray(b.ids) ? b.ids : [];
+    if (!ids.length) return sendJson(res, 400, { error: '没有选中任何文件' });
+    const file = path.join(REPO_ROOT, 'data', 'resources.json');
+    let desk = { items: [], refs: [] };
+    try { desk = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {}
+    const imported = [], skipped = [];
+    ids.forEach((rid) => {
+      const it = (desk.items || []).find((x) => x.id === rid);
+      if (!it) { skipped.push({ id: rid, reason: '桌面版没有这个资源' }); return; }
+      const src = it.absPath && fs.existsSync(it.absPath) ? it.absPath : path.join(REPO_ROOT, 'data', 'files', it.name || '');
+      if (!fs.existsSync(src)) { skipped.push({ id: rid, reason: '找不到文件：' + (it.name || rid) }); return; }
+      const sha = it.sha256 || crypto.createHash('sha256').update(fs.readFileSync(src)).digest('hex');
+      const newId = 'r_' + crypto.createHash('sha1').update((it.project || '') + '|' + sha).digest('hex').slice(0, 12);
+      const stored = newId + '_' + (it.name || 'file.bin');
+      fs.copyFileSync(src, path.join(FILES_DIR, stored));
+      const row = Object.assign({}, it, { id: newId, sha256: sha, absPath: path.join(FILES_DIR, stored), origin: 'copied' });
+      db.prepare('INSERT OR REPLACE INTO resources (id, project_id, json) VALUES (?, ?, ?)')
+        .run(newId, row.project || '', JSON.stringify(row));
+      // 一并搬引用（把桌面版 resourceId 换成新 id）
+      (desk.refs || []).filter((r) => r.resourceId === rid).forEach((r) => {
+        const nid = 'rf_' + crypto.createHash('sha1').update(newId + '|' + r.nodeId).digest('hex').slice(0, 12);
+        const ref = Object.assign({}, r, { id: nid, resourceId: newId });
+        db.prepare('INSERT OR REPLACE INTO refs (id, project_id, node_id, resource_id, json) VALUES (?, ?, ?, ?, ?)')
+          .run(nid, ref.projectId || row.project || '', ref.nodeId, newId, JSON.stringify(ref));
+      });
+      DB.writeAudit(db, { user, action: 'resource.import', projectId: row.project, after: { id: newId, name: row.name } });
+      imported.push({ id: newId, name: row.name });
+    });
+    return sendJson(res, 200, { ok: true, imported: imported.length, skipped: skipped.length, items: imported, skippedItems: skipped });
+  }
+
   if (p === '/api/sync/apply' && req.method === 'POST') {
     if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能应用同步' });
     const b = await readJson(req);

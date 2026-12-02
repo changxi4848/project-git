@@ -196,6 +196,23 @@ test('选择性应用同步：只写入选中的条目并记审计', async () =>
   assert.equal(r2.status, 403);
 });
 
+test('资源对账：管理员可看，只读 403；导入不存在的 id 会被跳过', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const r = await api('/api/sync/resources', { cookie: a.cookie });
+  assert.equal(r.status, 200);
+  assert.ok(r.json.counts && typeof r.json.counts.onlyDesktop === 'number');
+  assert.ok(r.json.desktop && r.json.server);
+
+  const imp = await api('/api/sync/resources/import', { method: 'POST', cookie: a.cookie, body: { ids: ['r_not_exist'] } });
+  assert.equal(imp.status, 200);
+  assert.equal(imp.json.imported, 0);
+  assert.equal(imp.json.skipped, 1);
+
+  const v = await login('v@test', 'viewer-pass');
+  const r2 = await api('/api/sync/resources', { cookie: v.cookie });
+  assert.equal(r2.status, 403);
+});
+
 test('导出返回 Markdown 且带固定模板标题', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   const st = await api('/api/state', { cookie: a.cookie });
