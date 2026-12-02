@@ -1893,7 +1893,7 @@ window.addEventListener('DOMContentLoaded', () => {
   };
 
   const rr = document.getElementById('rail-recent');
-  if (rr) rr.onclick = () => renderRecent(false);
+  if (rr) rr.onclick = () => { renderRecent(false); setTimeout(function () { markRecentSeen(curProject); }, 400); };
 
   const ri = document.getElementById('rail-inbox');
   if (ri) ri.onclick = () => renderInbox();
@@ -2827,6 +2827,7 @@ async function refreshState() {
   S = await window.api.state();
   rebuild(true);
   refreshRailBadges();
+  if (window.__PG_RECENT_BADGE__) window.__PG_RECENT_BADGE__();
   if (selected) select(selected);
 }
 
@@ -4682,5 +4683,37 @@ window.__PG_RAIL_BADGES__ = refreshRailBadges;
 
 /* boot-badges：启动后刷新左栏徽标 */
 window.addEventListener('DOMContentLoaded', function () {
-  setTimeout(function () { if (window.__PG_RAIL_BADGES__) window.__PG_RAIL_BADGES__(); }, 900);
+  setTimeout(function () { if (window.__PG_RAIL_BADGES__) window.__PG_RAIL_BADGES__(); if (window.__PG_RECENT_BADGE__) window.__PG_RECENT_BADGE__(); }, 900);
 });
+
+
+/* 最近改动：显示"上次查看之后"的新增条数 */
+function recentSeenKey(pid) { return 'pg.recent.seen.' + (pid || 'none'); }
+async function refreshRecentBadge() {
+  if (!window.__PG_WEB__ || !curProject) return;
+  const el = document.getElementById('recent-n');
+  if (!el) return;
+  let raw = null;
+  try { raw = localStorage.getItem(recentSeenKey(curProject)); } catch (e) {}
+  if (raw == null) {
+    // 第一次访问：以"现在"为基线，不把历史改动全标成新的
+    try { localStorage.setItem(recentSeenKey(curProject), String(Date.now())); } catch (e) {}
+    el.textContent = '';
+    el.title = '';
+    return;
+  }
+  const seen = Number(raw || 0);
+  try {
+    const d = await fetch('/api/audit?project=' + encodeURIComponent(curProject), { credentials: 'same-origin' }).then((r) => r.json());
+    const items = d.items || [];
+    const fresh = items.filter((x) => Date.parse(x.at || 0) > seen).length;
+    el.textContent = fresh ? String(fresh) : '';
+    el.title = fresh ? (fresh + ' 条新改动') : '';
+  } catch (e) {}
+}
+window.__PG_RECENT_BADGE__ = refreshRecentBadge;
+function markRecentSeen(pid) {
+  try { localStorage.setItem(recentSeenKey(pid), String(Date.now())); } catch (e) {}
+  const el = document.getElementById('recent-n');
+  if (el) { el.textContent = ''; el.title = ''; }
+}

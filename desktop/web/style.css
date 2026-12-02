@@ -1084,3 +1084,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 .rn:hover .rn-caret{color:#5B6673}
 
 .rn .n:empty{display:none}
+
+/* 徽标语义：待归类=待办（琥珀），资源孤儿=待补（蓝） */
+#inbox-n{background:#FFF1DF; color:#9A5B12}
+#res-n{background:#EAF2FC; color:#2C5C8F}
+#rail-recent .n{background:#EAF2FC; color:#2C5C8F}
