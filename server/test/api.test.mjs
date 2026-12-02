@@ -309,6 +309,17 @@ test('资源对账：管理员可看，只读 403；导入不存在的 id 会被
   assert.equal(r2.status, 403);
 });
 
+test('导出含目录锚点，长文档可跳转', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const st = await api('/api/state', { cookie: a.cookie });
+  const pid = st.json.projects[0].id;
+  const r = await fetch(BASE + '/api/export/' + pid, { headers: { Cookie: a.cookie } });
+  const md = await r.text();
+  assert.match(md, /\*\*目录\*\*/);
+  assert.match(md, /\(#n-[A-Za-z0-9_-]+\)/, '目录里应有锚点链接');
+  assert.match(md, /<a id="n-[A-Za-z0-9_-]+"><\/a>/, '正文应有对应锚点');
+});
+
 test('导出统计区分三档出处：文件 / 手工摘录 / 无原文', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   const st = await api('/api/state', { cookie: a.cookie });

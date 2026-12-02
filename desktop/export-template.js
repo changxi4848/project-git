@@ -108,6 +108,16 @@ const FIELD_TEXT = {
   type: (n) => n.typeName && ('类型：' + n.typeName),
 };
 
+function anchorId(n) {
+  const id = String((n && n.id) || '').replace(/[^A-Za-z0-9_-]/g, '');
+  return 'n-' + (id || String(Math.abs(hashCode(String((n && n.title) || '')))));
+}
+function hashCode(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) { h = ((h << 5) - h + str.charCodeAt(i)) | 0; }
+  return h;
+}
+
 function oneLine(s) {
   return String(s).replace(/\s+/g, ' ').trim();
 }
@@ -153,9 +163,24 @@ function render(model, rawTpl) {
   if (m) {
     L.push('## ' + m.title);
     L.push('');
+    // 目录：长文档可直接跳到某一步
+    const toc = [];
+    const collectToc = (n, depth, idx) => {
+      const no = depth === 0 ? (idx + 1) + '. ' : '';
+      toc.push('  '.repeat(depth) + '- ' + no + '[' + n.title + '](#' + anchorId(n) + ')');
+      (n.children || []).forEach((k, i) => collectToc(k, depth + 1, i));
+    };
+    (model.mainline || []).forEach((n, i) => collectToc(n, 0, i));
+    if (toc.length > 1) {
+      L.push('**目录**');
+      L.push('');
+      toc.forEach((t) => L.push(t));
+      L.push('');
+    }
+
     const walk = (n, depth) => {
       const pad = '  '.repeat(depth);
-      L.push(pad + '- ' + n.date + '（' + n.typeName + '）' + n.title + (n.statusMark || ''));
+      L.push(pad + '- <a id="' + anchorId(n) + '"></a>' + n.date + '（' + n.typeName + '）' + n.title + (n.statusMark || ''));
       const fields = m.required.concat(m.optional).filter((f) => f !== 'date' && f !== 'type' && f !== 'title' && f !== 'status');
       fields.forEach((f) => {
         const fn = FIELD_TEXT[f];
