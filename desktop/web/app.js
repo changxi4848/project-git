@@ -903,16 +903,21 @@ function select(id) {
     const pathEl = document.createElement('div');
     pathEl.className = 'src-path';
     pathEl.textContent = src.path || ('data/files/' + src.file);
-    pathEl.title = '点击在文件夹中显示';
-    pathEl.onclick = async () => {
-      const r = await window.api.reveal({ nodeId: n.id });
-      if (r && r.error) toast(r.error);
-      else toast('已在文件夹中选中');
-    };
+    if (window.__PG_WEB__) {
+      pathEl.title = '服务器上的存放路径';
+      pathEl.style.cursor = 'default';
+    } else {
+      pathEl.title = '点击在文件夹中显示';
+      pathEl.onclick = async () => {
+        const r = await window.api.reveal({ nodeId: n.id });
+        if (r && r.error) toast(r.error);
+        else toast('已在文件夹中选中');
+      };
+    }
     box.appendChild(pathEl);
     const loc = src.locator || {};
     const locTxt = loc.kind === 'pdf' ? `第 ${loc.page} 页` : (loc.start != null ? `第 ${loc.start}–${loc.end} 字` : '');
-    if (locTxt) box.appendChild(div('src-loc', locTxt + ' · 点击路径在文件夹中显示'));
+    if (locTxt) box.appendChild(div('src-loc', locTxt + (window.__PG_WEB__ ? '' : ' · 点击路径在文件夹中显示')));
     const ex = div('src-ex', ''); ex.textContent = src.excerpt || '';
     if (src.excerpt) {
       box.appendChild(ex);
@@ -930,7 +935,9 @@ function select(id) {
       const r = await window.api.reveal({ nodeId: n.id });
       if (r && r.error) toast(r.error);
     };
-    row.appendChild(b1); row.appendChild(b2); body.appendChild(row);
+    row.appendChild(b1);
+    if (!window.__PG_WEB__) row.appendChild(b2);
+    body.appendChild(row);
   } else {
     body.appendChild(div('summary', '粘贴输入，没有原始文件。'));
   }
@@ -1128,14 +1135,14 @@ async function submitAsk() {
   } catch (e) {
     try { r = await window.api.qa({ q }); } catch (e2) {
       waitEl.className = 'ask-a err';
-      waitEl.textContent = '出错：' + ((e2 && e2.message) || (e && e.message) || '未知错误');
+      waitEl.innerHTML = askErrorHtml((e2 && e2.message) || (e && e.message) || '未知错误');
       return;
     }
   }
 
   if (!r || r.error) {
     waitEl.className = 'ask-a err';
-    waitEl.textContent = '提问失败：' + ((r && r.error) || '未知错误');
+    waitEl.innerHTML = askErrorHtml((r && r.error) || '未知错误');
     return;
   }
 
@@ -4290,6 +4297,49 @@ window.__PG_WAIT_DEMO__ = function () {
   live.className = 'ask-a live';
   live.innerHTML = '这条路线已被放弃，原因是不想硬改 Console 的串口协议，改为让另一台设备读<i id="pg-stream-caret" class="pg-stream-caret"></i>';
   body.appendChild(live);
+  body.scrollTop = body.scrollHeight;
+  return true;
+};
+
+
+/* 把模型/网络的报错整理成人能看懂的三段 */
+function askErrorHtml(msg) {
+  const raw = String(msg || '未知错误');
+  let title = '出错了', hint = '';
+  if (/402|Insufficient balance|余额/i.test(raw)) {
+    title = '模型额度不足';
+    hint = '当前 API Key 的余额或本期额度用完了，换一个 Key 或在设置里改用其它模型。';
+  } else if (/401|Unauthorized|invalid.*key/i.test(raw)) {
+    title = 'API Key 无效';
+    hint = '服务端保存的 Key 被拒绝，请让管理员在 server/data/qa_config.json 里更新。';
+  } else if (/429|rate.?limit|FreeUsageLimit/i.test(raw)) {
+    title = '请求太频繁';
+    hint = '等几十秒再问，或换一个模型。';
+  } else if (/fetch|network|ECONN|timeout|ENOTFOUND/i.test(raw)) {
+    title = '连不上模型服务';
+    hint = '检查服务器能否访问外网，或确认接口地址是否正确。';
+  } else if (/工具调用上限/.test(raw)) {
+    title = '没能在限定步数内得出结论';
+    hint = '把问题问得更具体一点，例如指定项目或条目名。';
+  }
+  return '<div class="ask-err-t">' + esc2(title) + '</div>'
+    + (hint ? '<div class="ask-err-h">' + esc2(hint) + '</div>' : '')
+    + '<div class="ask-err-raw">' + esc2(raw.slice(0, 400)) + '</div>';
+}
+
+window.__PG_ERR_DEMO__ = function () {
+  const body = document.getElementById('ask-body');
+  if (!body) return false;
+  const empty = body.querySelector('.ask-empty');
+  if (empty) empty.remove();
+  const q = document.createElement('div');
+  q.className = 'ask-q';
+  q.textContent = '这个项目为什么选 ESP32-S3？';
+  body.appendChild(q);
+  const e = document.createElement('div');
+  e.className = 'ask-a err';
+  e.innerHTML = askErrorHtml('openai 402 Insufficient balance: your account has no remaining quota for this billing cycle');
+  body.appendChild(e);
   body.scrollTop = body.scrollHeight;
   return true;
 };

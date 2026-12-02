@@ -930,3 +930,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 
 /* 出处标签不要撑成两行 */
 #ask .ask-cite{max-width:100%}
+
+
+/* 错误气泡：标题 / 建议 / 原始信息 */
+#ask .ask-a.err{background:#FFF8F7; border-color:#F3D9D5}
+.ask-err-t{font-size:12.5px; font-weight:600; color:#A23B32; margin-bottom:3px}
+.ask-err-h{font-size:12px; color:#7A5A56; line-height:1.7; margin-bottom:6px}
+.ask-err-raw{font-size:10.5px; color:#A08B88; background:#FDF1EF; border:1px solid #F5E2DE;
+  border-radius:6px; padding:6px 8px; white-space:pre-wrap; word-break:break-word; max-height:96px; overflow:auto}
