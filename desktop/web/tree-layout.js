@@ -332,6 +332,22 @@
 
     const labels = [];
     const placed = [];
+    const LABEL_MAX_W = 236;              // 标签最大宽度，超出换行
+    const LABEL_LINE_H = 16;
+    const labelLines = (text) => {
+      const maxW = LABEL_MAX_W - 18;
+      const chars = Array.from(String(text));
+      const out = [];
+      let cur = '';
+      for (const ch of chars) {
+        if (W(cur + ch, 12.5) > maxW && cur) {
+          out.push(cur); cur = ch;
+          if (out.length >= 3) break;
+        } else cur += ch;
+      }
+      if (cur && out.length < 3) out.push(cur);
+      return out;
+    };
     edges.filter((e) => e.kind === 'decision').forEach((e) => {
       const n = byId.get(e.to);
       const text = (n && n.edgeLabel) || '';
@@ -340,8 +356,9 @@
       const last = e.points[e.points.length - 1];
       const prev = e.points[e.points.length - 2] || last;
       const vertical = Math.abs(last.x - prev.x) < EPS;
-      const w = W(text, 12.5) + 18;
-      const h = C.labelH;
+      const lines = labelLines(text);
+      const w = Math.min(LABEL_MAX_W, Math.max.apply(null, lines.map((l) => W(l, 12.5))) + 18);
+      const h = lines.length * LABEL_LINE_H + 8;
       const cands = vertical
         ? [
             { x: last.x + C.labelGap, y: last.y - h - 6 },
@@ -364,7 +381,7 @@
       }
       if (!chosen) return;               // 降级：不画（保留 tooltip）
       placed.push(chosen);
-      labels.push({ id: e.to, text, rect: chosen, anchor: { x: last.x, y: last.y } });
+      labels.push({ id: e.to, text, lines, rect: chosen, anchor: { x: last.x, y: last.y } });
     });
 
     /* ---------- 边界 ---------- */

@@ -431,6 +431,17 @@ const SHIM = `
     }, 3000);
   }
 
+  if (location.search.indexOf('grow=1') >= 0) {
+    setTimeout(function () {
+      try {
+        var el = document.getElementById('ask-input');
+        if (!el) return;
+        el.value = '这是一段很长的输入，用来检查聊天框会不会自动向上长高。'.repeat(4);
+        if (window.__PG_GROW_ASK__) window.__PG_GROW_ASK__();
+      } catch (e) {}
+    }, 2500);
+  }
+
   if (location.search.indexOf('preview=') >= 0) {
     setTimeout(async function () {
       try {

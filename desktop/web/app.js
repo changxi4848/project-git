@@ -473,12 +473,17 @@ function drawCard(it, hot) {
   lines.forEach((ln, i) => ctx.fillText(ln, padX, titleTop + i * 25));
 
   // 摘要：标题下方最多两行，直接说明这条讲什么
-  const summaryLines = wrapText(String(n.summary || '').replace(/\s+/g, ' ').trim(), innerW, '400 12px "Microsoft YaHei"', 2);
-  if (summaryLines.length && summaryLines[0]) {
-    ctx.font = '400 12px "Microsoft YaHei"';
-    ctx.fillStyle = dead ? '#9AA5B1' : '#5B6673';
-    const sumTop = titleTop + lines.length * 25 + 4;
-    summaryLines.forEach((ln, i) => ctx.fillText(ln, padX, sumTop + i * 17));
+  const sumTop0 = titleTop + lines.length * 25 + 4;
+  const footY = y0 + h - 17;
+  const room = footY - 16 - sumTop0;                 // 去掉底行占位
+  const maxSumLines = Math.max(0, Math.min(2, Math.floor(room / 17)));
+  if (maxSumLines > 0) {
+    const summaryLines = wrapText(String(n.summary || '').replace(/\s+/g, ' ').trim(), innerW, '400 12px "Microsoft YaHei"', maxSumLines);
+    if (summaryLines.length && summaryLines[0]) {
+      ctx.font = '400 12px "Microsoft YaHei"';
+      ctx.fillStyle = dead ? '#9AA5B1' : '#5B6673';
+      summaryLines.forEach((ln, i) => ctx.fillText(ln, padX, sumTop0 + i * 17));
+    }
   }
 
   // 出处标识（右下，类型胶囊左侧）
@@ -702,9 +707,12 @@ function drawBody() {
     ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.fill();
     ctx.strokeStyle = '#DCE4EE'; ctx.lineWidth = 0.9; ctx.stroke();
     ctx.fillStyle = '#33404D';
-    ctx.font = '700 15px "Microsoft YaHei"';
+    ctx.font = '600 12.5px "Microsoft YaHei"';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(L0.text, r.x + r.w / 2, r.y + r.h / 2 + 0.5);
+    const lns = L0.lines || [L0.text];
+    const lh = 16;
+    const top = r.y + r.h / 2 - (lns.length - 1) * lh / 2;
+    lns.forEach((ln, i) => ctx.fillText(ln, r.x + r.w / 2, top + i * lh + 0.5));
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   });
 
@@ -908,7 +916,19 @@ function bindUI() {
   const askClose = $('#ask-close');
   if (askClose) askClose.onclick = closeAsk;
   const askInput = $('#ask-input');
-  if (askInput) askInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitAsk(); if (e.key === 'Escape') closeAsk(); });
+  if (askInput) {
+    const grow = () => {
+      askInput.style.height = 'auto';
+      askInput.style.height = Math.min(150, Math.max(34, askInput.scrollHeight)) + 'px';
+    };
+    askInput.addEventListener('input', grow);
+    askInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitAsk(); setTimeout(grow, 30); return; }
+      if (e.key === 'Escape') closeAsk();
+    });
+    setTimeout(grow, 50);
+    window.__PG_GROW_ASK__ = grow;
+  }
   $('#btn-capture').onclick = () => { $('#modal').classList.remove('hidden'); $('#m-date').valueAsDate = new Date(); $('#m-text').focus(); };
   $('#m-go').onclick = function () {
     if (typeof doCapture === 'function') return doCapture.apply(null, arguments);
@@ -4756,6 +4776,29 @@ function applyWebSettings() {
   const errEl2 = document.getElementById('set-err');
   if (errEl2) { errEl2.textContent = ''; errEl2.style.display = 'none'; }
 
+  const isAdmin = (window.__PG_CAPS__ || []).indexOf('*') >= 0
+    || (window.__PG_CAPS__ || []).indexOf('config.model.edit') >= 0
+    || (window.PGPerm ? PGPerm.can('config.model.edit') : false);
+
+  if (!isAdmin) {
+    // 普通成员：模型配置整块不展示
+    ['set-vendor', 'set-base', 'set-model', 'set-key', 'set-model-list', 'set-models'].forEach((id) => {
+      const el = document.getElementById(id);
+      const row = el && el.closest ? el.closest('.set-row') : null;
+      if (row) row.style.display = 'none';
+      else if (el) el.style.display = 'none';
+    });
+    ['set-model-options'].forEach((id) => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+    document.querySelectorAll('#set .set-tip, #set .mlist').forEach((el) => { el.style.display = 'none'; });
+    const skill = document.createElement('div');
+    skill.className = 'set-tip';
+    skill.style.color = '#8A97A5';
+    skill.textContent = '模型与 API Key 由管理员统一配置，普通成员不可见也不可改。';
+    const first = document.querySelector('#set .set-row');
+    if (first && first.parentNode) first.parentNode.insertBefore(skill, first);
+    return;
+  }
+
   const tip = document.getElementById('set-tip');
   if (tip) {
     tip.textContent = '团队版的模型与 Key 由服务端统一配置（server/data/qa_config.json），这里仅作展示；'
@@ -5637,7 +5680,11 @@ function antiAutofill() {
     if (!el) return;
     state[id] = { typed: false, el };
     const mark = () => { state[id].typed = true; };
-    el.addEventListener('keydown', mark, true);
+    el.addEventListener('keydown', (ev) => {
+      if (!state[id].typed && looksLikeAccount(el.value)) el.value = '';
+      mark();
+      if (window.__PG_GROW_ASK__ && id === 'ask-input') setTimeout(window.__PG_GROW_ASK__, 20);
+    }, true);
     el.addEventListener('paste', mark, true);
     el.addEventListener('input', mark, true);
     el.addEventListener('compositionstart', mark, true);
@@ -5659,7 +5706,7 @@ function antiAutofill() {
       const s = state[id];
       if (!s.typed && looksLikeAccount(s.el.value)) s.el.value = '';
     });
-    if (n >= 20) clearInterval(timer);
+    if (n >= 150) clearInterval(timer);
   }, 400);
 }
 window.addEventListener('DOMContentLoaded', function () { setTimeout(antiAutofill, 120); });
