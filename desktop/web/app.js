@@ -85,6 +85,7 @@ function renderTabs() {
 function setProject(id) {
   // 切换项目后把该项目的对话历史带回来
   setTimeout(function () { if (window.__PG_WEB__) restoreChat(id); }, 60);
+  setTimeout(function () { if (window.__PG_RAIL_BADGES__) window.__PG_RAIL_BADGES__(); }, 400);
   if (window.__PG_WEB__ && editorState.dirty && id !== curProject) {
     if (!window.confirm('这条还有未保存的修改，切换项目就丢了。仍要切换吗？')) return;
     editorState = { id: editorState.id, dirty: false };
@@ -2197,13 +2198,17 @@ async function renderResources() {
           const files = Array.prototype.slice.call(inp.files || []);
           if (!files.length) return;
           let ok = 0, fail = 0;
+          let idx = 0;
           for (const f of files) {
+            idx++;
+            if (files.length > 1) toast('上传中 ' + idx + '/' + files.length + '：' + f.name);
             if (f.size > 30 * 1024 * 1024) { fail++; continue; }
             const up = await window.api.upload(f.name, f);
             if (up && !up.error) ok++; else fail++;
           }
           toast('上传完成：成功 ' + ok + (fail ? '，失败 ' + fail : ''));
           renderResources();
+          refreshRailBadges();
         };
         inp.click();
       };
@@ -2821,6 +2826,7 @@ function webEditor(n) {
 async function refreshState() {
   S = await window.api.state();
   rebuild(true);
+  refreshRailBadges();
   if (selected) select(selected);
 }
 
@@ -4648,3 +4654,33 @@ function showExportMenu(anchor) {
     if (a === 'zipref') bundleExport('referenced');
   };
 }
+
+
+/* 左栏徽标：待归类条数、资源孤儿数 */
+async function refreshRailBadges() {
+  if (!window.__PG_WEB__ || !curProject) return;
+  try {
+    const [ib, cov] = await Promise.all([
+      fetch('/api/inbox?project=' + encodeURIComponent(curProject), { credentials: 'same-origin' }).then((r) => r.json()).catch(() => null),
+      fetch('/api/coverage?project=' + encodeURIComponent(curProject), { credentials: 'same-origin' }).then((r) => r.json()).catch(() => null),
+    ]);
+    const ibEl = document.getElementById('inbox-n');
+    if (ibEl && ib) {
+      const t = (ib.counts && ib.counts.total) || 0;
+      ibEl.textContent = t ? String(t) : '';
+      ibEl.title = t ? (t + ' 条待处理') : '';
+    }
+    const resEl = document.getElementById('res-n');
+    if (resEl && cov) {
+      const o = cov.orphan || 0;
+      resEl.textContent = o ? String(o) : '';
+      resEl.title = o ? (o + ' 个文件还没被引用') : '';
+    }
+  } catch (e) {}
+}
+window.__PG_RAIL_BADGES__ = refreshRailBadges;
+
+/* boot-badges：启动后刷新左栏徽标 */
+window.addEventListener('DOMContentLoaded', function () {
+  setTimeout(function () { if (window.__PG_RAIL_BADGES__) window.__PG_RAIL_BADGES__(); }, 900);
+});

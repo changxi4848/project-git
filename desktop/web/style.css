@@ -1082,3 +1082,5 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 /* 导出菜单入口的小箭头 */
 .rn-caret{margin-left:auto; color:#B7C1CB; font-weight:400; font-size:11px}
 .rn:hover .rn-caret{color:#5B6673}
+
+.rn .n:empty{display:none}
