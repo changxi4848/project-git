@@ -786,7 +786,7 @@ function bindUI() {
   canvas.addEventListener('mousedown', (e) => {
     lastPointer = { x: e.offsetX, y: e.offsetY };
     const it = pick(e.offsetX, e.offsetY);
-    if (it) { select(it.id); return; }
+    if (it) { onCardClick(it.id); return; }
     if (selected) { selected = null; draw(); const sEl = document.getElementById('st-sel'); if (sEl) sEl.textContent = ''; }
     const pnEl = document.getElementById('panel'), pvEl = document.getElementById('preview');
     if (pnEl) pnEl.classList.add('hidden');
@@ -935,7 +935,7 @@ window.addEventListener('DOMContentLoaded', function () {
   window.__PG_CLICK_BOUND__ = true;
   canvas.addEventListener('click', function (e) {
     const it = pick(e.offsetX, e.offsetY);
-    if (it) { onCardClick(it.id); }
+    // 单击选中由 mousedown 处理（这里不再重复）
   });
   // 双击行为统一由主处理器负责（打开应用内预览 / 空白处复位），这里不再重复绑定
 });
@@ -1536,6 +1536,189 @@ boot().catch(function (e) {
 });
 
 
+
+/* ================= 文件预览（标签页内） ================= */
+function fileKind(f) {
+  const m = String((f && f.mime) || '');
+  const n = String((f && f.name) || '').toLowerCase();
+  if (m.indexOf('image/') === 0) return 'image';
+  if (m === 'application/pdf' || /\.pdf$/.test(n)) return 'pdf';
+  if (m.indexOf('video/') === 0) return 'video';
+  if (m.indexOf('audio/') === 0) return 'audio';
+  if (m === 'application/json' || /\.json$/.test(n)) return 'json';
+  if (/\.(md|markdown)$/.test(n) || m === 'text/markdown') return 'markdown';
+  if (/\.csv$/.test(n) || m === 'text/csv') return 'csv';
+  if (m.indexOf('text/') === 0 || /\.(txt|log|js|mjs|ts|py|html|css|xml|yml|yaml|ini|conf|sh)$/.test(n)) return 'text';
+  return 'binary';
+}
+
+function rawUrl(id) { return '/api/files/' + encodeURIComponent(id) + '/raw'; }
+
+function sanitizeHtml(html) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  tpl.content.querySelectorAll('script,iframe,object,embed,link,style,form').forEach((n) => n.remove());
+  tpl.content.querySelectorAll('*').forEach((n) => {
+    Array.prototype.slice.call(n.attributes).forEach((a) => {
+      if (/^on/i.test(a.name)) n.removeAttribute(a.name);
+      if (/^(href|src)$/i.test(a.name) && /^\s*javascript:/i.test(a.value || '')) n.removeAttribute(a.name);
+    });
+  });
+  return tpl.innerHTML;
+}
+
+function renderFilePreview(f, box, nameEl) {
+  if (nameEl) nameEl.textContent = f.name || '文件';
+  box.innerHTML = '';
+  const kind = fileKind(f);
+  const sizeMb = (Number(f.size) || 0) / 1048576;
+
+  const meta = document.createElement('div');
+  meta.className = 'fp-meta';
+  meta.innerHTML = '<span>' + esc2(f.path || f.name) + '</span><span>' + fsize(f.size) + '</span>'
+    + '<span>' + esc2(f.ownerName || '') + '</span>'
+    + (f.updatedAt ? '<span>' + esc2(String(f.updatedAt).replace('T', ' ').slice(0, 16)) + '</span>' : '');
+  box.appendChild(meta);
+
+  if (kind === 'image') {
+    const img = document.createElement('img');
+    img.className = 'fp-img';
+    img.src = rawUrl(f.id);
+    box.appendChild(img);
+    return;
+  }
+  if (kind === 'pdf') {
+    const fr = document.createElement('iframe');
+    fr.className = 'fp-frame';
+    fr.src = rawUrl(f.id);
+    box.appendChild(fr);
+    return;
+  }
+  if (kind === 'video' || kind === 'audio') {
+    const el = document.createElement(kind === 'video' ? 'video' : 'audio');
+    el.controls = true;
+    el.className = 'fp-media';
+    el.src = rawUrl(f.id);
+    box.appendChild(el);
+    return;
+  }
+
+  if ((kind === 'text' || kind === 'markdown' || kind === 'json' || kind === 'csv') && sizeMb < 3) {
+    const pre = document.createElement('div');
+    pre.className = 'fp-loading';
+    pre.textContent = '加载中…';
+    box.appendChild(pre);
+    fetch(rawUrl(f.id), { credentials: 'same-origin' })
+      .then((r) => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      })
+      .then((txt) => {
+        pre.remove();
+        if (kind === 'markdown' && window.marked) {
+          const art = document.createElement('div');
+          art.className = 'fp-md';
+          art.innerHTML = sanitizeHtml(window.marked.parse(txt));
+          box.appendChild(art);
+          return;
+        }
+        if (kind === 'json') {
+          let pretty = txt;
+          try { pretty = JSON.stringify(JSON.parse(txt), null, 2); } catch (e) {}
+          const pre2 = document.createElement('pre');
+          pre2.className = 'fp-pre';
+          pre2.textContent = pretty;
+          box.appendChild(pre2);
+          return;
+        }
+        if (kind === 'csv') {
+          box.appendChild(renderCsvTable(txt));
+          return;
+        }
+        const pre3 = document.createElement('pre');
+        pre3.className = 'fp-pre';
+        pre3.textContent = txt;
+        box.appendChild(pre3);
+      })
+      .catch((e) => {
+        pre.remove();
+        box.appendChild(fallbackCard(f, '读取失败：' + e.message));
+      });
+    return;
+  }
+
+  box.appendChild(fallbackCard(f, kind === 'binary'
+    ? '这种格式不能在页面里预览（Word / Excel / PPT / 压缩包等），请下载后用本机程序打开。'
+    : '文件较大（' + fsize(f.size) + '），建议下载后查看。'));
+}
+
+function renderCsvTable(txt) {
+  const wrap = document.createElement('div');
+  wrap.className = 'fp-csv';
+  const rows = txt.split(/\r?\n/).filter((l) => l.length).slice(0, 500).map((l) => l.split(','));
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const trh = document.createElement('tr');
+  (rows[0] || []).slice(0, 30).forEach((c) => {
+    const th = document.createElement('th');
+    th.textContent = c;
+    trh.appendChild(th);
+  });
+  thead.appendChild(trh);
+  table.appendChild(thead);
+  const tb = document.createElement('tbody');
+  rows.slice(1).forEach((r) => {
+    const tr = document.createElement('tr');
+    r.slice(0, 30).forEach((c) => {
+      const td = document.createElement('td');
+      td.textContent = c;
+      tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  });
+  table.appendChild(tb);
+  wrap.appendChild(table);
+  if (rows.length >= 500) wrap.appendChild(div('pg-tip', '只显示前 500 行'));
+  return wrap;
+}
+
+function fallbackCard(f, why) {
+  const card = document.createElement('div');
+  card.className = 'fp-fallback';
+  card.innerHTML = '<div class="fp-ico">📄</div>'
+    + '<div class="fp-name">' + esc2(f.name) + '</div>'
+    + '<div class="fp-why">' + esc2(why) + '</div>'
+    + '<div class="fp-acts"></div>';
+  const acts = card.querySelector('.fp-acts');
+  const dl = document.createElement('a');
+  dl.className = 'btn primary small';
+  dl.textContent = '下载文件';
+  dl.href = rawUrl(f.id) + '?download=1';
+  dl.setAttribute('download', f.name);
+  const open = document.createElement('a');
+  open.className = 'btn ghost small';
+  open.textContent = '在新标签打开';
+  open.href = rawUrl(f.id);
+  open.target = '_blank';
+  open.rel = 'noopener';
+  acts.appendChild(dl);
+  acts.appendChild(open);
+  return card;
+}
+
+/* 打开（或切换）一个文件标签页 */
+function openFileTab(f) {
+  if (!f) return;
+  const key = 'f:' + f.id;
+  if (!tabList.some((t) => t.key === key)) {
+    tabList.push({ kind: 'file', key, title: f.name || '文件', file: f, closable: true });
+  } else {
+    const t = tabList.find((x) => x.key === key);
+    t.file = f; t.title = f.name || '文件';
+  }
+  activateTab(key);
+}
+
 /* ================= 标签页 ================= */
 let tabList = [{ kind: 'graph', key: 'graph', title: '流程图', closable: false }];
 let activeTab = 'graph';
@@ -1570,7 +1753,15 @@ function activateTab(key) {
     draw();
   } else {
     if (cv) cv.style.visibility = 'hidden';
-    if (t.node) openPreview(t.node, true);
+    if (t.file) {
+      const pv = document.getElementById('preview');
+      if (pv) pv.classList.remove('hidden');
+      const box = document.getElementById('pv-body');
+      const nameEl = document.getElementById('pv-name');
+      if (box) renderFilePreview(t.file, box, nameEl);
+    } else if (t.node) {
+      openPreview(t.node, true);
+    }
   }
 }
 
@@ -5267,8 +5458,7 @@ function fileUrl(id, download) {
 
 function openFileById(f) {
   if (!f) return;
-  const w = window.open(fileUrl(f.id, false), '_blank');
-  if (!w) toast('浏览器拦截了新窗口，请允许弹窗');
+  try { openFileTab(f); } catch (e) { window.open(fileUrl(f.id, false), '_blank'); }
 }
 
 /* 单击卡片：只做选中 +（按当前标签页）联动，不强行切到详情 */
@@ -5388,4 +5578,19 @@ function highlightFileRows(ids) {
   try { first.scrollIntoView({ block: 'nearest' }); } catch (e) {}
 }
 
-window.__PG_LINK__ = { onCardClick, openNodeFiles, onFileClick, highlightFileRows };
+window.__PG_TABS__ = function () { return tabList.map(function (t) { return t.kind + ':' + t.key; }).join('|') + ' active=' + activeTab; };
+window.__PG_LINK__ = { onCardClick, openNodeFiles, onFileClick, highlightFileRows, openFileById, openFileTab };
+
+/* ask-autofill-clean：浏览器可能把账号自动填进聊天输入框，启动时清掉 */
+window.addEventListener('DOMContentLoaded', function () {
+  setTimeout(function () {
+    const inp = document.getElementById('ask-input');
+    if (!inp) return;
+    const v = String(inp.value || '').trim();
+    const me = (window.__PG_ME__ && window.__PG_ME__()) || {};
+    if (v && (v === me.email || v.indexOf('@') >= 0 && v.indexOf(' ') < 0 && v.length < 40)) {
+      inp.value = '';
+    }
+    inp.setAttribute('autocomplete', 'off');
+  }, 600);
+});

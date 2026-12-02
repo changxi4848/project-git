@@ -431,6 +431,17 @@ const SHIM = `
     }, 3000);
   }
 
+  if (location.search.indexOf('preview=') >= 0) {
+    setTimeout(async function () {
+      try {
+        var name = new URLSearchParams(location.search).get('preview');
+        var r = await fetch('/api/files/list?project=' + encodeURIComponent(window.__PG_CUR_PROJECT__ ? window.__PG_CUR_PROJECT__() : ''), { credentials: 'same-origin' }).then(function (x) { return x.json(); });
+        var f = (r.files || []).find(function (x) { return x.name === name; });
+        if (f && window.__PG_LINK__) window.__PG_LINK__.openFileById(f);
+      } catch (e) { document.title = 'ERR ' + e.message; }
+    }, 2800);
+  }
+
   if (location.search.indexOf('link=1') >= 0) {
     setTimeout(async function () {
       try {
@@ -1381,7 +1392,8 @@ async function handleApi(req, res, url, user) {
     const bp = FILES.blobPath(f.sha256);
     if (!fs.existsSync(bp)) return sendJson(res, 404, { error: '内容已丢失，请从备份恢复' });
     const total = fs.statSync(bp).size;
-    const mime = f.mime || FILES.mimeOf(f.name);
+    let mime = f.mime || FILES.mimeOf(f.name);
+    if (/^(text\/|application\/(json|xml|javascript))/.test(mime) && !/charset/i.test(mime)) mime += '; charset=utf-8';
     const range = req.headers.range;
     const dl = url.searchParams.get('download') === '1';
     const disp = dl ? ("attachment; filename*=UTF-8''" + encodeURIComponent(f.name)) : 'inline';
