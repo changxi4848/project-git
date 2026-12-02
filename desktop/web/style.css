@@ -1069,3 +1069,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 @media (min-width: 1600px){
   .left{max-width:300px}
 }
+
+
+/* composer-fit：宽屏下允许换行，别把「模型」标签和下拉名挤掉 */
+@media (min-width: 961px){
+  .floating-composer{flex-wrap:wrap !important; overflow:visible !important; row-gap:6px}
+  .floating-composer select{flex:0 1 auto !important; max-width:150px !important}
+  #composer-model{max-width:200px !important; min-width:130px !important}
+}
