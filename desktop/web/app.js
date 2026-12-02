@@ -2932,12 +2932,32 @@ async function renderMembers() {
     (d.snapshots || []).forEach((x) => renderRow(x, true));
     if (!(d.items || []).length) list.textContent = '还没有备份。';
   }
-  bk.querySelector('#pg-bk-refresh').onclick = refreshBackups;
+  const stLine = document.createElement('div');
+  stLine.className = 'pg-tip';
+  stLine.id = 'pg-storage';
+  stLine.textContent = '存储占用统计中…';
+  const bkRow = bk.querySelector('.pg-row');
+  if (bkRow) bk.insertBefore(stLine, bkRow); else bk.appendChild(stLine);
+  async function refreshStorage() {
+    const el = bk.querySelector('#pg-storage');
+    const d = await fetch('/api/admin/storage', { credentials: 'same-origin' }).then((x) => x.json());
+    if (d.error) { el.textContent = d.error; return; }
+    const mb = (kb) => (kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB');
+    el.innerHTML = '存储：数据库 <b>' + mb(d.db.kb) + '</b> · 备份 <b>' + mb(d.backups.kb) + '</b>（' + d.backups.count + ' 份）'
+      + ' · 恢复前存档 <b>' + mb(d.snapshots.kb) + '</b>（' + d.snapshots.count + ' 份）'
+      + ' · 上传文件 <b>' + mb(d.files.kb) + '</b>（' + d.files.count + ' 个）'
+      + ' · 合计 <b>' + mb(d.totalKb) + '</b>'
+      + (d.overWarn ? ' · <span style="color:#B42318">超过提醒阈值 ' + mb(d.warnKb) + '</span>' : '');
+  }
+  refreshStorage();
+
+  bk.querySelector('#pg-bk-refresh').onclick = () => { refreshBackups(); refreshStorage(); };
   bk.querySelector('#pg-backup-now').onclick = async () => {
     const r = await fetch('/api/admin/backup', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
     if (r.error) return toast(r.error);
     toast('已备份：' + r.file);
     refreshBackups();
+    refreshStorage();
   };
   refreshBackups();
 

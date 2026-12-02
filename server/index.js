@@ -350,6 +350,10 @@ const SHIM = `
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
   }
 
+  if (location.search.indexOf('members=1') >= 0) {
+    setTimeout(function () { try { var b = document.getElementById('rail-members'); if (b) b.click(); } catch (e) {} }, 2400);
+  }
+
   if (location.search.indexOf('recentref=1') >= 0) {
     setTimeout(function () {
       try {
@@ -1352,6 +1356,50 @@ async function handleApi(req, res, url, user) {
       applied.push({ id, title: payload.title || id, version, project: payload.project });
     });
     return sendJson(res, 200, { ok: true, applied: applied.length, skipped: skipped.length, items: applied, skippedItems: skipped });
+  }
+
+  if (p === '/api/admin/storage') {
+    if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能看存储占用' });
+    const dirSize = (dir) => {
+      let count = 0, size = 0;
+      if (!fs.existsSync(dir)) return { count, kb: 0 };
+      const walk = (p) => {
+        fs.readdirSync(p, { withFileTypes: true }).forEach((e) => {
+          const full = path.join(p, e.name);
+          if (e.isDirectory()) walk(full);
+          else { count++; try { size += fs.statSync(full).size; } catch (err) {} }
+        });
+      };
+      walk(dir);
+      return { count, kb: Math.round(size / 1024) };
+    };
+    const dataDir = DB.DATA_DIR;
+    let dbKb = 0;
+    try {
+      ['app.db', 'app.db-wal', 'app.db-shm'].forEach((f) => {
+        const p = path.join(dataDir, f);
+        if (fs.existsSync(p)) dbKb += Math.round(fs.statSync(p).size / 1024);
+      });
+    } catch (e) {}
+    const backups = dirSize(path.join(dataDir, 'backups'));
+    const snap = fs.existsSync(dataDir)
+      ? fs.readdirSync(dataDir).filter((f) => /^app.db.before-restore-.*.db$/.test(f))
+      : [];
+    let snapKb = 0;
+    snap.forEach((f) => { try { snapKb += fs.statSync(path.join(dataDir, f)).size / 1024; } catch (e) {} });
+    const files = dirSize(path.join(dataDir, 'files'));
+    const total = dbKb + backups.kb + Math.round(snapKb) + files.kb;
+    const warnKb = Number(process.env.PG_STORAGE_WARN_MB || 200) * 1024;
+    return sendJson(res, 200, {
+      ok: true,
+      db: { kb: dbKb },
+      backups: { count: backups.count, kb: backups.kb },
+      snapshots: { count: snap.length, kb: Math.round(snapKb) },
+      files: { count: files.count, kb: files.kb },
+      totalKb: total,
+      warnKb,
+      overWarn: total > warnKb,
+    });
   }
 
   if (p === '/api/admin/backups') {

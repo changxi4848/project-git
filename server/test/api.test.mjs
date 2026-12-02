@@ -346,8 +346,16 @@ test('备份：管理员可立即备份并列出，只读 403', async () => {
   // 清掉标记，避免影响后续（测试目录是临时的，但保险起见）
   try { fs.rmSync(path.join(DATA, 'restore-pending.json'), { force: true }); } catch (e) {}
 
+  const st = await api('/api/admin/storage', { cookie: a.cookie });
+  assert.equal(st.status, 200);
+  assert.ok(st.json.db.kb >= 0);
+  assert.ok(st.json.backups.count >= 1);
+  assert.ok(st.json.totalKb >= st.json.db.kb);
+  assert.equal(typeof st.json.overWarn, 'boolean');
+
   const v = await login('v@test', 'viewer-pass');
   assert.equal((await api('/api/admin/backups', { cookie: v.cookie })).status, 403);
+  assert.equal((await api('/api/admin/storage', { cookie: v.cookie })).status, 403);
   assert.equal((await api('/api/admin/restore', { method: 'POST', cookie: v.cookie, body: { file: bk.json.file } })).status, 403);
   assert.equal((await api('/api/admin/backup', { method: 'POST', cookie: v.cookie })).status, 403);
 });
