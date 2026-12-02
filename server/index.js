@@ -270,6 +270,11 @@ const SHIM = `
     };
   }
 
+  const gotoId = new URLSearchParams(location.search).get('goto');
+  if (gotoId) {
+    setTimeout(function () { try { window.__PG_GOTO__ && window.__PG_GOTO__(gotoId); } catch (e) {} }, 1800);
+  }
+
   window.api.me().catch(function () {});
 
   const askQ = new URLSearchParams(location.search).get('ask');

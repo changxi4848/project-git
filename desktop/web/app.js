@@ -2462,7 +2462,11 @@ async function renderMembers() {
       }).then((x) => x.json());
       applyBtn.disabled = false; applyBtn.textContent = '应用选中（用桌面版覆盖）';
       if (r.error) return toast(r.error);
-      const rows = (r.items || []).map((x) => ({ nodeId: x.id, text: '✓ ' + (x.title || x.id) + '（版本 ' + x.version + '）' }));
+      const rows = (r.items || []).map((x) => {
+        const pn = (S.projects.find((p) => p.id === x.project) || {}).name;
+        const same = x.project === curProject;
+        return { nodeId: x.id, text: '✓ ' + (x.title || x.id) + '（版本 ' + x.version + (pn && !same ? ' · ' + pn : '') + '）' };
+      });
       (r.skippedItems || []).forEach((x) => rows.push({ text: '— 跳过：' + (x.title || x.id) + '（' + x.reason + '）' }));
       await refreshState();
       showSyncReceipt('已应用到团队版', '写入 ' + r.applied + ' 条' + (r.skipped ? '，跳过 ' + r.skipped + ' 条' : '') + '；点条目可在图上定位', rows);
@@ -3104,6 +3108,22 @@ function showSyncPlan(summary, lines, onConfirm) {
 }
 
 
+window.__PG_GOTO__ = null;
+function gotoNode(id) {
+  const n = S.nodes.find((x) => x.id === id);
+  if (!n) return toast('找不到这条记录');
+  if (n.project && n.project !== curProject) setProject(n.project);
+  setTimeout(function () {
+    try {
+      select(id);
+      if (typeof focusNode === 'function') focusNode(id);
+      switchRight('detail');
+    } catch (e) {}
+  }, n.project !== curProject ? 200 : 0);
+}
+
+window.__PG_GOTO__ = gotoNode;
+
 /* 同步回执：列出这次到底动了什么，点节点可跳过去 */
 function showSyncReceipt(title, summary, rows) {
   const mask = document.createElement('div');
@@ -3123,7 +3143,7 @@ function showSyncReceipt(title, summary, rows) {
       el.title = '点击在图上定位';
       el.onclick = () => {
         mask.remove();
-        if (S.nodes.some((n) => n.id === r.nodeId)) { select(r.nodeId); focusNode(r.nodeId); switchRight('detail'); }
+        gotoNode(r.nodeId);
       };
     }
     list.appendChild(el);
