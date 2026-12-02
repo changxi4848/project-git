@@ -270,6 +270,10 @@ const SHIM = `
     };
   }
 
+  if (location.search.indexOf('recent=1') >= 0) {
+    setTimeout(function () { try { var b = document.getElementById('rail-recent'); if (b) b.click(); } catch (e) {} }, 2400);
+  }
+
   if (location.search.indexOf('edit=1') >= 0) {
     setTimeout(function () { try { var b = document.getElementById('pg-e-open'); if (b) b.click(); } catch (e) {} }, 2400);
   }

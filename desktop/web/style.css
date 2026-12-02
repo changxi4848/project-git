@@ -736,3 +736,11 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .pg-editbar{display:flex; align-items:center; gap:10px; margin-bottom:12px}
 .pg-editbar .pg-tip{margin:0}
 .pg-editor h4 .pg-collapse{margin-left:auto; font-size:11px; padding:1px 8px}
+
+/* 最近改动 */
+.recent-row{display:flex; gap:8px; align-items:center; font-size:11.5px; padding:5px 6px; border-radius:6px}
+.recent-row:hover{background:#F5F8FC}
+.recent-time{color:#98A5B1; width:38px; font-variant-numeric:tabular-nums}
+.recent-who{color:#273448; width:52px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.recent-act{color:#2C5C8F; width:64px}
+.recent-node{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#3A4654}

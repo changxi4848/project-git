@@ -1745,13 +1745,7 @@ window.addEventListener('DOMContentLoaded', () => {
   };
 
   const rr = document.getElementById('rail-recent');
-  if (rr) rr.onclick = () => {
-    const vn = S.nodes.filter((n) => n.project === curProject && n.status !== 'deleted');
-    if (!vn.length) return toast('这个项目还没有记录');
-    const latest = vn.slice().sort((p, q) => String(q.content_at).localeCompare(String(p.content_at)))[0];
-    select(latest.id); switchRight('detail'); focusNode(latest.id);
-    toast('最近改动：' + latest.title);
-  };
+  if (rr) rr.onclick = () => renderRecent(false);
 
   const ri = document.getElementById('rail-inbox');
   if (ri) ri.onclick = () => {
@@ -3369,4 +3363,66 @@ function showDraftDiff(rows) {
   document.body.appendChild(mask);
   box.querySelector('[data-a="ok"]').onclick = () => mask.remove();
   mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
+}
+
+
+/* ================= 最近改动（活动流） ================= */
+const ACT_CN = {
+  'node.create': '新建', 'node.update': '修改', 'node.delete': '删除',
+  'node.rollback': '回滚', 'resource.upload': '上传', 'resource.import': '导入文件',
+  'ref.attach': '挂载文件', 'project.create': '新建项目', 'project.rename': '重命名项目',
+  'project.delete': '删除项目', 'sync.apply': '同步应用', 'login': '登录',
+  'user.create': '新增成员', 'user.role': '改角色', 'user.delete': '删除成员',
+};
+
+async function renderRecent(scopeAll) {
+  switchRight('detail');
+  const title = document.getElementById('p-title');
+  const meta = document.getElementById('p-meta');
+  const body = document.getElementById('p-body');
+  if (title) title.textContent = '最近改动';
+  if (meta) meta.textContent = scopeAll ? '全部项目' : '当前项目';
+  if (body) body.innerHTML = '<div class="loading">加载中…</div>';
+
+  const url = '/api/audit' + (scopeAll ? '' : '?project=' + encodeURIComponent(curProject || ''));
+  const d = await fetch(url, { credentials: 'same-origin' }).then((x) => x.json()).catch(() => ({}));
+  const items = (d.items || []).filter((x) => x.action !== 'login');
+
+  if (body) body.innerHTML = '';
+  const bar = document.createElement('div');
+  bar.className = 'pg-row';
+  bar.style.marginBottom = '6px';
+  bar.innerHTML = '<label style="font-size:11.5px;color:#5B6673;display:flex;align-items:center;gap:6px">'
+    + '<input type="checkbox" id="pg-recent-all"' + (scopeAll ? ' checked' : '') + '> 看全部项目</label>';
+  if (body) body.appendChild(bar);
+  bar.querySelector('#pg-recent-all').onchange = (e) => renderRecent(e.target.checked);
+
+  if (!items.length) {
+    if (body) body.appendChild(div('summary', '还没有改动记录。'));
+  } else {
+    const nameOf = new Map(S.nodes.map((x) => [x.id, x.title]));
+    let lastDay = '';
+    items.forEach((it) => {
+      const t = String(it.at || '').replace('T', ' ');
+      const day = t.slice(0, 10);
+      if (day !== lastDay) {
+        lastDay = day;
+        if (body) body.appendChild(h4(day));
+      }
+      const row = document.createElement('div');
+      row.className = 'recent-row';
+      const nodeTitle = nameOf.get(it.node_id) || (it.node_id ? it.node_id : '');
+      row.innerHTML = '<span class="recent-time">' + t.slice(11, 16) + '</span>'
+        + '<span class="recent-who">' + esc2(it.user_name || '-') + '</span>'
+        + '<span class="recent-act">' + esc2(ACT_CN[it.action] || it.action) + '</span>'
+        + '<span class="recent-node">' + esc2(nodeTitle || it.project_id || '') + '</span>';
+      if (it.node_id) {
+        row.style.cursor = 'pointer';
+        row.onclick = () => gotoNode(it.node_id);
+      }
+      if (body) body.appendChild(row);
+    });
+  }
+  const panel = document.getElementById('panel');
+  if (panel) panel.classList.remove('hidden');
 }
