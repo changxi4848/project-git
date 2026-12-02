@@ -425,13 +425,26 @@ function buildExportModel(project, nodes, resources) {
     date: String(n.content_at || '').slice(0, 10),
     summary: n.summary || '', reason: (n.extra && n.extra['理由']) || '',
     parent: parentOf(n), parentTitle: (byId.get(parentOf(n)) || {}).title || '',
-    source: n.source ? { file: n.source.file, locator: n.source.locator || null } : null,
+    source: n.source ? { file: n.source.file, locator: n.source.locator || null, manual: !!n.source.manual } : null,
+    sourceKind: (function () {
+      const src = n.source || {};
+      if (src.manual) return 'manual';
+      if (src.file) return 'file';
+      return 'none';
+    })(),
     children: withKids ? kids(n.id).filter((k) => !MAT.has(k.type)).map((k) => model(k, true)) : undefined,
   });
   return {
     project: { id: project.id, name: project.name },
     generatedAt: new Date().toISOString(),
-    stats: { total: nodes.length, trunk: trunk.length, materials: nodes.filter((n) => MAT.has(n.type)).length, abandoned: nodes.filter((n) => n.status === 'abandoned').length },
+    stats: {
+      total: nodes.length, trunk: trunk.length,
+      materials: nodes.filter((n) => MAT.has(n.type)).length,
+      abandoned: nodes.filter((n) => n.status === 'abandoned').length,
+      sourceFile: nodes.filter((n) => n.source && n.source.file && !n.source.manual).length,
+      sourceManual: nodes.filter((n) => n.source && n.source.manual).length,
+      sourceNone: nodes.filter((n) => !n.source || !n.source.file).length,
+    },
     span: dates.length ? { from: dates[0], to: dates[dates.length - 1] } : null,
     overview: {
       start: trunk[0] ? { title: trunk[0].title, date: String(trunk[0].content_at).slice(0, 10), summary: trunk[0].summary || '' } : null,

@@ -309,6 +309,18 @@ test('资源对账：管理员可看，只读 403；导入不存在的 id 会被
   assert.equal(r2.status, 403);
 });
 
+test('导出统计区分三档出处：文件 / 手工摘录 / 无原文', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const st = await api('/api/state', { cookie: a.cookie });
+  const pid = st.json.projects[0].id;
+  const r = await fetch(BASE + '/api/export/' + pid + '?format=json', { headers: { Cookie: a.cookie } });
+  const j = await r.json();
+  assert.equal(typeof j.stats.sourceFile, 'number');
+  assert.equal(typeof j.stats.sourceManual, 'number');
+  assert.equal(typeof j.stats.sourceNone, 'number');
+  assert.equal(j.stats.sourceFile + j.stats.sourceManual + j.stats.sourceNone, j.stats.total);
+});
+
 test('导出返回 Markdown 且带固定模板标题', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   const st = await api('/api/state', { cookie: a.cookie });

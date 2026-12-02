@@ -94,7 +94,15 @@ function validate(tpl) {
 const FIELD_TEXT = {
   summary: (n) => n.summary && ('结论：' + oneLine(n.summary)),
   reason: (n) => n.reason && ('理由：' + oneLine(n.reason)),
-  source: (n) => n.source && n.source.file && ('出处：' + n.source.file + locText(n.source)),
+  source: (n) => {
+    const src = n.source || {};
+    if (src.manual) {
+      const nm = (src.file && src.file !== '手工摘录') ? src.file : '手工摘录';
+      return '出处：' + nm + '（手工摘录，非原文可查）';
+    }
+    if (src.file) return '出处：' + src.file + locText(src);
+    return '出处：无原文';
+  },
   locator: (n) => n.source && n.source.file && locText(n.source),
   parentTitle: (n) => n.parentTitle && ('上一步：' + n.parentTitle),
   type: (n) => n.typeName && ('类型：' + n.typeName),
