@@ -558,8 +558,19 @@ function fitText(s, maxW) {
 function draw() {
   // 相机自愈：异常值（NaN/超大/负数）会让整棵树画到看不见的地方
   if (!isFinite(cam.k) || !isFinite(cam.x) || !isFinite(cam.y) || cam.k < 0.15 || cam.k > 1.4) {
+    const bad = { k: cam.k, x: cam.x, y: cam.y };
     cam.k = 1; cam.x = 0; cam.y = 0;
     if (model && model.items && model.items.length) { try { fit(false); } catch (e) {} }
+    // 记录一次（便于统计频率），并给用户一个轻提示
+    try {
+      fetch('/api/clientlog', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'cam-reset', bad: bad, k: cam.k }),
+      }).catch(function () {});
+    } catch (e) {}
+    const zm2 = document.getElementById('st-zoom');
+    if (zm2) { zm2.textContent = '视图已重置'; setTimeout(function () { draw(); }, 1200); }
   }
   const t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
   drawBody();
