@@ -11,7 +11,7 @@ const COLOR = {
 };
 const TYPE_NAME = { decision: '决策', output: '产出', plan: '方案', retro: '复盘', doc: '资料', data: '数据', code: '代码' };
 
-const CARD_W = 230, CARD_H1 = 96, CARD_H2 = 118, CARD_R = 10;
+const CARD_W = 230, CARD_H1 = 136, CARD_H2 = 158, CARD_R = 10;
 const MAT_H = 46, MAT_GAP = 6;
 const GAP_X = 186, GAP_Y = 190;
 
@@ -157,6 +157,12 @@ function rebuild(keepCam) {
     model = { items: [], byId: new Map(), links: [], labels: [], trunk: [], binfo: [], boxes: [] };
     draw(); return;
   }
+  // 主线步序：非材料类、按日期排序，给出「第 N 步 / 共 M 步」
+  const MATS = new Set(['doc', 'data', 'code']);
+  const trunkList = vn.filter((n) => !MATS.has(n.type))
+    .sort((p, q) => String(p.content_at || '').localeCompare(String(q.content_at || '')));
+  trunkList.forEach((n, i) => { n._step = i + 1; n._steps = trunkList.length; });
+
   const byNid = new Map(vn.map((n) => [n.id, n]));
   const ps = (n) => ((n.parents && n.parents.length) ? n.parents : (n.parent ? [n.parent] : [])).filter((x) => byNid.has(x));
 
@@ -405,7 +411,6 @@ function drawCardLod(it, hot) {
 }
 
 function drawCard(it, hot) {
-  if (cam.k < 0.42) return drawCardLod(it, hot);
   const { x, y, w, h, n } = it;
   const dead = n.status === 'abandoned' || n.status === 'superseded';
   const col = dead ? '#B9C2CB' : (COLOR[n.type] || '#8A97A5');
@@ -467,6 +472,15 @@ function drawCard(it, hot) {
   ctx.textAlign = 'left'; ctx.textBaseline = 'top';
   lines.forEach((ln, i) => ctx.fillText(ln, padX, titleTop + i * 25));
 
+  // 摘要：标题下方最多两行，直接说明这条讲什么
+  const summaryLines = wrapText(String(n.summary || '').replace(/\s+/g, ' ').trim(), innerW, '400 12px "Microsoft YaHei"', 2);
+  if (summaryLines.length && summaryLines[0]) {
+    ctx.font = '400 12px "Microsoft YaHei"';
+    ctx.fillStyle = dead ? '#9AA5B1' : '#5B6673';
+    const sumTop = titleTop + lines.length * 25 + 4;
+    summaryLines.forEach((ln, i) => ctx.fillText(ln, padX, sumTop + i * 17));
+  }
+
   // 出处标识（右下，类型胶囊左侧）
   const hasSrc = !!(n.source && n.source.file);
   const badge = hasSrc ? '原文' : '无原文';
@@ -503,22 +517,29 @@ function drawCard(it, hot) {
   ctx.fillStyle = '#475467';
   ctx.textBaseline = 'middle';
   const dateStr = two ? String(n.content_at || '') : String(n.content_at || '').slice(5);
-  ctx.fillText(dateStr, padX, metaY);
-  // 创建人：跟在日期后面，空间不够就省略
+  // 底行合成一条：日期 · 第N步 · 创建人（统一字号，避免多次测量错位）
+  let footStr = dateStr;
+  if (n._step) footStr += ' · 第 ' + n._step + '/' + n._steps + ' 步';
   const creator = String(n._createdByName || '').trim();
-  if (creator) {
-    const dw = ctx.measureText(dateStr).width;
-    const avail = (x0 + w - 14 - tnameWpFor(n)) - (padX + dw + 10);
-    if (avail > 24) {
-      let who = creator.length > 4 ? creator.slice(0, 4) : creator;
-      ctx.font = '400 11px "Microsoft YaHei"';
-      while (who.length > 1 && ctx.measureText(who).width > avail) who = who.slice(0, -1);
-      ctx.fillStyle = '#98A5B1';
-      ctx.fillText(who, padX + dw + 8, metaY + 0.5);
-      ctx.font = '600 14px "Microsoft YaHei"';
-      ctx.fillStyle = '#475467';
-    }
+
+  ctx.font = '500 13px "Microsoft YaHei"';
+  const srcName = !!(n.source && n.source.file) ? '原文' : '无原文';
+  ctx.font = '500 10px "Microsoft YaHei"';
+  const srcBadgeW = ctx.measureText(srcName).width + 14;
+  const footLimit = x0 + w - 14 - tnameWpFor(n) - srcBadgeW - 12 - padX;
+  ctx.font = '500 13px "Microsoft YaHei"';
+  const short = creator.length > 4 ? creator.slice(0, 4) : creator;
+  if (short) {
+    const withWho = footStr + ' · ' + short;
+    if (ctx.measureText(withWho).width <= footLimit) footStr = withWho;
   }
+  if (ctx.measureText(footStr).width > footLimit) {
+    while (footStr.length > 4 && ctx.measureText(footStr + '…').width > footLimit) footStr = footStr.slice(0, -1);
+    footStr += '…';
+  }
+  ctx.fillStyle = '#5B6673';
+  ctx.fillText(footStr, padX, metaY);
+
 
   // 类型胶囊（右下）
   const tname = TYPE_NAME[n.type] || n.type;
@@ -543,7 +564,7 @@ function hexA(hex, a) {
 
 function drawMaterial(it) {
   const { x, y, w, h, n } = it;
-  if (cam.k < 0.42) {
+  if (false) {
     const col0 = COLOR[n.type] || '#8A97A5';
     const xm = x - w / 2, ym = y - h / 2;
     roundRect(xm, ym, w, h, 5);
@@ -620,8 +641,8 @@ function draw() {
   const zm = document.getElementById('st-zoom');
   if (zm) {
     const pct = Math.round(cam.k * 100) + '%';
-    zm.textContent = cam.k < 0.42 ? (pct + ' · 简化') : pct;
-    zm.title = cam.k < 0.42 ? '缩小后只保留标题与色条，放大可看日期与标签' : '';
+    zm.textContent = pct;
+    zm.title = '';
   }
 }
 
@@ -675,7 +696,7 @@ function drawBody() {
   });
 
   // ---------- 衔接文字（引擎算好位置，这里只画） ----------
-  if (cam.k >= 0.45) (model.labels || []).forEach((L0) => {
+  (model.labels || []).forEach((L0) => {
     const r = L0.rect;
     roundRect(r.x, r.y, r.w, r.h, 6);
     ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.fill();
@@ -1027,9 +1048,21 @@ function select(id) {
 
   // 简介
   body.appendChild(h4('简介'));
-  const sumEl = div('summary', n.summary || '（没有摘要）');
+  const sumMeta = document.createElement('div');
+  sumMeta.className = 'pg-sum-meta';
+  sumMeta.textContent = (n._step ? ('主线第 ' + n._step + ' / ' + n._steps + ' 步') : '')
+    + (n.content_at ? ('　·　' + n.content_at) : '')
+    + (n.status && n.status !== 'active' ? ('　·　' + (n.status === 'abandoned' ? '已放弃' : '已取代')) : '');
+  if (sumMeta.textContent) body.appendChild(sumMeta);
+
+  const sumText = String(n.summary || '').trim();
+  const sumEl = div('summary pg-sum-block', sumText || '（没有摘要）');
+  if (!sumText) sumEl.classList.add('empty');
   body.appendChild(sumEl);
   if (lastSearchTerm) highlightInDom(sumEl, lastSearchTerm);
+  if (sumText && sumText.length < 18) {
+    body.appendChild(div('pg-tip', '摘要偏短：补一句「为什么这么做 / 结论是什么」，别人才能一眼看懂'));
+  }
 
 
   // 出处
@@ -5594,3 +5627,40 @@ window.addEventListener('DOMContentLoaded', function () {
     inp.setAttribute('autocomplete', 'off');
   }, 600);
 });
+
+/* antiAutofill：浏览器密码管理器会把账号填进普通文本框，这里在用户动手前清掉 */
+function antiAutofill() {
+  const ids = ['ask-input', 'q'];
+  const state = {};
+  ids.forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    state[id] = { typed: false, el };
+    const mark = () => { state[id].typed = true; };
+    el.addEventListener('keydown', mark, true);
+    el.addEventListener('paste', mark, true);
+    el.addEventListener('input', mark, true);
+    el.addEventListener('compositionstart', mark, true);
+    el.addEventListener('focus', () => {
+      // 聚焦瞬间若还是账号串，先清掉
+      if (!state[id].typed && looksLikeAccount(el.value)) el.value = '';
+    });
+  });
+  function looksLikeAccount(v) {
+    const s = String(v || '').trim();
+    if (!s) return false;
+    if (s.indexOf(' ') >= 0) return false;
+    return /^[^\s@]+@[^\s@]+$/.test(s) || s.length < 3;
+  }
+  let n = 0;
+  const timer = setInterval(function () {
+    n++;
+    Object.keys(state).forEach((id) => {
+      const s = state[id];
+      if (!s.typed && looksLikeAccount(s.el.value)) s.el.value = '';
+    });
+    if (n >= 20) clearInterval(timer);
+  }, 400);
+}
+window.addEventListener('DOMContentLoaded', function () { setTimeout(antiAutofill, 120); });
+window.__PG_ANTIFILL__ = antiAutofill;

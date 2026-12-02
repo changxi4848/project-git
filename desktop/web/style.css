@@ -1277,3 +1277,10 @@ body.files-open .rtabs .rt{font-size:12px; padding:4px 8px}
 .fp-why{font-size:12px; color:#8A97A5; max-width:420px; line-height:1.7}
 .fp-acts{display:flex; gap:8px; margin-top:6px}
 .fp-acts a{text-decoration:none}
+
+
+/* 详情：简介块 */
+.pg-sum-meta{font-size:10.5px; color:#98A5B1; margin:-2px 0 5px}
+.pg-sum-block{font-size:13px; line-height:1.85; color:#2A3542; background:#FAFCFF;
+  border:1px solid #E6EDF6; border-left:3px solid #C9D9EA; border-radius:7px; padding:9px 11px}
+.pg-sum-block.empty{color:#A8B2BD; border-left-color:#E3E9F1}
