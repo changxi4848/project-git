@@ -284,10 +284,17 @@ function drawEmpty() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = '#8A97A5';
   ctx.font = '600 16px "Microsoft YaHei"';
-  ctx.fillText('这个项目还没有内容', W / 2, H / 2 - 18);
+  ctx.fillText('这个项目还没有条目', W / 2, H / 2 - 26);
   ctx.font = '400 13px "Microsoft YaHei"';
   ctx.fillStyle = '#A8B2BD';
-  ctx.fillText('点右上角「收进来」粘一段，或用 tools/ingest.js 批量导入', W / 2, H / 2 + 14);
+  ctx.fillText(window.__PG_WEB__
+    ? '从左栏「待归类」粘贴一段原文，或在右侧对话框里说「把这段收进来」'
+    : '点右上角「收进来」粘一段，或用 tools/ingest.js 批量导入', W / 2, H / 2 + 6);
+  if (window.__PG_WEB__) {
+    ctx.font = '400 12px "Microsoft YaHei"';
+    ctx.fillStyle = '#B7C1CB';
+    ctx.fillText('也可以先在「成员 → 数据同步」里把桌面版的内容导入', W / 2, H / 2 + 32);
+  }
 }
 
 /* ================= 绘制 ================= */
@@ -665,6 +672,13 @@ function bindUI() {
   });
 
   window.addEventListener('mouseup', () => { panning = null; });
+
+  canvas.addEventListener('contextmenu', (e) => {
+    const it = pick(e.offsetX, e.offsetY);
+    if (!it) return;
+    e.preventDefault();
+    showNodeMenu(e.clientX, e.clientY, it.id);
+  });
 
   canvas.addEventListener('dblclick', (e) => {
     const it = pick(e.offsetX, e.offsetY);
@@ -4159,3 +4173,72 @@ function emptyState(title, sub) {
   return d;
 }
 window.__PG_EMPTY__ = emptyState;
+
+/* 卡片右键菜单：打开原文 / 在右栏查看 / 从这条新建 / 复制 */
+function showNodeMenu(x, y, id) {
+  document.querySelectorAll('.pg-menu').forEach(function (n) { n.remove(); });
+  const n = (S.nodes || []).find(function (k) { return k.id === id; });
+  if (!n) return;
+  const m = document.createElement('div');
+  m.className = 'pg-menu';
+  m.style.left = x + 'px';
+  m.style.top = y + 'px';
+  const canWrite = window.PGPerm ? PGPerm.can('node.edit') : (window.__PG_CAN_WRITE__ ? window.__PG_CAN_WRITE__() : false);
+  m.innerHTML = '<div data-a="detail">在右栏查看</div>'
+    + '<div data-a="open">打开原文</div>'
+    + '<div data-a="expand">展开上下游高亮</div>'
+    + (canWrite ? '<div class="sep"></div><div data-a="child">从这条新建一条…</div>' : '')
+    + '<div class="sep"></div>'
+    + '<div data-a="copy">复制标题</div>'
+    + '<div data-a="copyid">复制 ID</div>';
+  document.body.appendChild(m);
+  m.onclick = async function (e) {
+    const a = e.target.dataset.a;
+    if (!a) return;
+    m.remove();
+    if (a === 'detail') { select(id); switchRight('detail'); return; }
+    if (a === 'open') { const t = S.nodes.find(function (k) { return k.id === id; }); openPreview(t); return; }
+    if (a === 'expand') {
+      const kids = S.nodes.filter(function (k) { return (k.parent === id || (k.parents || []).indexOf(id) >= 0); });
+      toast(kids.length ? ('下游 ' + kids.length + ' 条：' + kids.map(function (k) { return k.title; }).slice(0, 3).join('、') + (kids.length > 3 ? ' 等' : '')) : '这条没有下游');
+      return;
+    }
+    if (a === 'copy') { copyText(n.title || ''); return; }
+    if (a === 'copyid') { copyText(n.id); return; }
+    if (a === 'child') {
+      const title = (prompt('新条目的标题：', '') || '').trim();
+      if (!title) return;
+      const today = new Date().toISOString().slice(0, 10);
+      const newId = 'n_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      const r = await fetch('/api/nodes', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ node: {
+          id: newId, project: n.project, type: n.type, title: title, summary: '',
+          content_at: today, status: 'active', branch: 'main', parents: [id], parent: id, extra: {},
+        } }),
+      }).then(function (x) { return x.json(); });
+      if (r.error) return toast(r.error);
+      await refreshState();
+      rebuild(true);
+      select(newId);
+      toast('已新建：' + title);
+    }
+  };
+}
+
+function copyText(t) {
+  const s = String(t || '');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(s).then(function () { toast('已复制'); }).catch(function () { toast('复制失败'); });
+  } else {
+    toast('浏览器不支持剪贴板');
+  }
+}
+
+/* 调试用：从外部触发卡片右键菜单（截图/自动化验证） */
+window.__PG_CTX__ = function (id) {
+  if (!id) return false;
+  showNodeMenu(Math.round(window.innerWidth / 2), 260, id);
+  return true;
+};

@@ -910,3 +910,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 .pg-caret{font-style:normal; width:11px; display:inline-block; color:#7E8B99; font-size:8px; line-height:1; transform:translateY(-.5px)}
 .pg-count{font-size:10px; background:#E7EDF5; color:#5B6673; border-radius:8px; padding:0 5px; line-height:15px}
 .pg-hist-toggle{color:#8A97A5}
+
+.pg-menu div.sep{padding:0; height:1px; margin:5px 0; background:#EEF2F6; border-radius:0; pointer-events:none}
+.pg-menu div.sep:hover{background:#EEF2F6}
+.pg-menu div[data-a]{padding:6px 12px; font-size:12px; color:#374151; cursor:pointer; white-space:nowrap; border-radius:6px}
+.pg-menu div[data-a]:hover{background:#F2F7FD; color:#1F3A5F}

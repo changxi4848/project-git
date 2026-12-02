@@ -356,6 +356,13 @@ const SHIM = `
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
   }
 
+  if (location.search.indexOf('menu=') >= 0) {
+    const mid = new URLSearchParams(location.search).get('menu');
+    setTimeout(function () {
+      try { if (window.__PG_CTX__) window.__PG_CTX__(mid); } catch (e) {}
+    }, 3200);
+  }
+
   if (location.search.indexOf('focus=1') >= 0) {
     setTimeout(function () {
       try {
