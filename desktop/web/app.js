@@ -2442,9 +2442,15 @@ function webEditor(n) {
       const fs2 = j.files || [];
       if (!fs2.length) return;
       const h = document.createElement('div');
-      h.className = 'pg-l';
-      h.textContent = '已挂载材料';
+      h.className = 'pg-l pg-fold-h';
+      h.innerHTML = '<i class="pg-caret">▼</i>已挂载材料 <span class="pg-count">' + fs2.length + '</span>';
       filesBox.appendChild(h);
+      const wrap = document.createElement('div');
+      filesBox.appendChild(wrap);
+      h.onclick = () => {
+        const hidden = wrap.classList.toggle('hidden');
+        h.querySelector('.pg-caret').textContent = hidden ? '▶' : '▼';
+      };
       fs2.forEach((f) => {
         const row = document.createElement('div');
         row.className = 'res-row';
@@ -2452,7 +2458,7 @@ function webEditor(n) {
         row.innerHTML = '<span class="res-name">' + esc2(f.name) + '</span>'
           + '<span class="res-size">' + Math.max(1, Math.round(f.size / 1024)) + ' KB</span>';
         row.onclick = () => window.open('/viewer.html?id=' + encodeURIComponent(f.id), '_blank');
-        filesBox.appendChild(row);
+        wrap.appendChild(row);
       });
     }).catch(function () {});
 
@@ -2461,11 +2467,20 @@ function webEditor(n) {
 
   const hist = document.createElement('div');
   hist.className = 'pg-hist';
-  hist.innerHTML = '<div class="pg-hist-h">修改历史 <span>展开</span></div><div class="pg-hist-body hidden"></div>';
+  hist.innerHTML = '<div class="pg-hist-h"><i class="pg-caret">▶</i>修改历史 <span class="pg-hist-toggle">展开</span></div><div class="pg-hist-body hidden"></div>';
   box.appendChild(hist);
   hist.querySelector('.pg-hist-h').onclick = async function () {
     const body = hist.querySelector('.pg-hist-body');
-    if (!body.classList.contains('hidden')) { body.classList.add('hidden'); return; }
+    const caret = hist.querySelector('.pg-caret');
+    const toggle = hist.querySelector('.pg-hist-toggle');
+    if (!body.classList.contains('hidden')) {
+      body.classList.add('hidden');
+      if (caret) caret.textContent = '▶';
+      if (toggle) toggle.textContent = '展开';
+      return;
+    }
+    if (caret) caret.textContent = '▼';
+    if (toggle) toggle.textContent = '收起';
     body.classList.remove('hidden');
     body.textContent = '加载中…';
     const r = await fetch('/api/audit?node=' + encodeURIComponent(n.id), { credentials: 'same-origin' }).then((x) => x.json());

@@ -901,3 +901,12 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 .panel, .body, #ask-body, .pg-dlg-body{scrollbar-width:thin; scrollbar-color:#D5DEE8 transparent}
 ::-webkit-scrollbar-thumb:hover{background:#BECBD9}
 ::-webkit-scrollbar-track{background:transparent}
+
+
+/* 可折叠小标题（已挂载材料 / 修改历史） */
+.pg-fold-h, .pg-hist-h{display:flex; align-items:center; gap:6px; cursor:pointer; user-select:none;
+  border-radius:6px; padding:3px 4px; margin-left:-4px}
+.pg-fold-h:hover, .pg-hist-h:hover{background:#F4F8FC; color:#456}
+.pg-caret{font-style:normal; width:11px; display:inline-block; color:#7E8B99; font-size:8px; line-height:1; transform:translateY(-.5px)}
+.pg-count{font-size:10px; background:#E7EDF5; color:#5B6673; border-radius:8px; padding:0 5px; line-height:15px}
+.pg-hist-toggle{color:#8A97A5}
