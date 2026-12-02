@@ -1049,3 +1049,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
   .statusbar > span:last-child{display:none}
   #btn-dbg{display:none}
 }
+
+
+/* narrow-foot */
+@media (max-width: 900px){
+  .rail-foot .pg-user{display:none}
+  .rail-foot{gap:4px; padding:0 6px}
+  .rail-foot .btn{padding:0 7px; font-size:11px}
+}

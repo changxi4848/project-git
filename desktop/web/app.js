@@ -818,6 +818,11 @@ window.addEventListener('DOMContentLoaded', function () {
 
 function select(id) {
   if (id !== editorState.id) editorOpen = false;
+  if (window.__PG_WEB__ && id && window.matchMedia && window.matchMedia('(max-width: 900px)').matches) {
+    setTimeout(function () {
+      try { openSheet(); if (typeof switchRight === 'function') switchRight('detail'); } catch (e) {}
+    }, 30);
+  }
   if (window.__PG_WEB__ && editorState.dirty && editorState.id && editorState.id !== id) {
     const ok = window.confirm('这条还有未保存的修改，离开就丢了。仍要打开另一条吗？');
     if (!ok) return;
@@ -4558,3 +4563,17 @@ window.addEventListener('DOMContentLoaded', function () {
   btn.onclick = function () { document.body.classList.remove('pg-rail-off'); sync(); };
   sync();
 });
+
+/* 窄屏：选中卡片时自动把右栏抽屉拉出来 */
+function openSheet() {
+  if (!window.__PG_WEB__) return;
+  if (!window.matchMedia('(max-width: 900px)').matches) return;
+  document.body.classList.add('pg-sheet');
+  const btn = document.getElementById('pg-sheet-btn');
+  if (btn) btn.textContent = '收起';
+}
+function closeSheet() {
+  document.body.classList.remove('pg-sheet');
+  const btn = document.getElementById('pg-sheet-btn');
+  if (btn) btn.textContent = '对话 / 详情';
+}
