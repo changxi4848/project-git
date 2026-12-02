@@ -451,20 +451,20 @@ function drawMaterial(it) {
   const x0 = x - w / 2, y0 = y - h / 2;
   roundRect(x0, y0, w, h, 7);
   ctx.fillStyle = '#FFFFFF'; ctx.fill();
-  ctx.strokeStyle = '#E7EDF3'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.strokeStyle = '#DDE6EF'; ctx.lineWidth = 1; ctx.stroke();
   icon(n.type, x0 + 14, y, 6, col);
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.font = '400 12px "Microsoft YaHei"';
   ctx.fillStyle = '#111827';
   ctx.fillText(fitText(n.title, w - 34), x0 + 26, y - 7);
-  ctx.font = '700 9.5px "Microsoft YaHei"';
+  ctx.font = '700 10.5px "Microsoft YaHei"';
   const tn = TYPE_NAME[n.type] || n.type;
   ctx.fillStyle = col;
   ctx.fillText(tn, x0 + 26, y + 9);
   const tw = ctx.measureText(tn).width;
-  ctx.font = '400 9.5px "Microsoft YaHei"';
-  ctx.fillStyle = '#9AA5B1';
-  ctx.fillText('· ' + n.content_at.slice(5), x0 + 26 + tw + 6, y + 9);
+  ctx.font = '400 10px "Microsoft YaHei"';
+  ctx.fillStyle = '#8A97A5';
+  ctx.fillText('· ' + n.content_at.slice(5), x0 + 26 + tw + 5, y + 9);
 }
 
 function fitText(s, maxW) {
@@ -3301,7 +3301,9 @@ async function runSearch(q, scopeAll, onlyActive) {
       + '<span class="res-size">' + (FIELD_CN[h.field] || h.field) + '</span>';
     const sub = document.createElement('div');
     sub.className = 'search-snippet';
-    sub.innerHTML = esc(h.snippet || '') + (scopeAll && h.projectName ? '<span class="search-proj">· ' + esc2(h.projectName) + '</span>' : '');
+    const dupTitle = (h.field === 'title') && String(h.snippet || '').trim() === String(h.title || '').trim();
+    const snippetText = dupTitle ? '标题命中' : esc(h.snippet || '');
+    sub.innerHTML = snippetText + (scopeAll && h.projectName ? '<span class="search-proj">· ' + esc2(h.projectName) + '</span>' : '');
     const wrap = document.createElement('div');
     wrap.className = 'search-item';
     wrap.appendChild(row);
