@@ -2413,7 +2413,8 @@ function webEditor(n) {
   box.className = 'pg-editor';
   editorState = { id: n.id, dirty: false };
   box.innerHTML = ''
-    + '<h4>编辑（团队版）<span class="pg-dirty" id="pg-e-dirty" style="display:none">● 未保存</span>'
+    + '<h4>编辑<span class="pg-dirty" id="pg-e-dirty" style="display:none">● 未保存</span>'
+    + (n.updatedBy ? '' : '') + '<button class="btn ghost small pg-discard" id="pg-e-discard" style="display:none">放弃修改</button>'
     + '<button class="btn ghost small pg-collapse" id="pg-e-collapse">收起</button></h4>'
     + '<label class="pg-l">标题<input id="pg-e-title" value="' + esc2(n.title || '') + '"></label>'
     + '<div class="pg-row">'
@@ -2556,7 +2557,8 @@ function webEditor(n) {
       if ((typeof PGPerm !== 'undefined' ? PGPerm.can('node.edit') : window.__PG_CAN_WRITE__()) && it.before_json && it.action !== 'node.create') {
         const back = document.createElement('button');
         back.className = 'btn ghost small pg-hist-back';
-        back.textContent = '回到这一步';
+        back.textContent = '恢复到这一步';
+        back.title = '把这条恢复成这一步之前的内容（会先给你看差异）';
         back.onclick = async (ev) => {
           ev.stopPropagation();
           const pv = await fetch('/api/rollback/preview?auditId=' + it.id, { credentials: 'same-origin' }).then((x) => x.json());
@@ -2595,9 +2597,20 @@ function webEditor(n) {
     editorState.dirty = true;
     const d = box.querySelector('#pg-e-dirty');
     if (d) d.style.display = 'inline';
+    const disc = box.querySelector('#pg-e-discard');
+    if (disc) disc.style.display = 'inline';
   };
   box.addEventListener('input', markDirty);
   box.addEventListener('change', markDirty);
+
+  const discBtn = box.querySelector('#pg-e-discard');
+  if (discBtn) discBtn.onclick = () => {
+    if (!editorState.dirty) return;
+    if (!window.confirm('放弃这次未保存的修改？')) return;
+    editorState = { id: n.id, dirty: false };
+    select(n.id);
+    toast('已放弃修改');
+  };
 
   function collectDraft() {
     const extra = {};

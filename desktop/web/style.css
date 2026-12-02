@@ -990,3 +990,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 .pg-hist-line1{display:flex; justify-content:flex-start; gap:8px; align-items:center; font-size:10.5px; color:#98A5B1; text-align:left}
 .pg-hist-line1 .pg-hist-act{color:#5B6673; font-weight:600; font-size:11px}
 .pg-hist-row .btn{align-self:flex-start; margin-top:2px}
+
+.pg-editor h4{gap:8px}
+.pg-editor h4 .pg-dirty{flex:0 0 auto}
+.pg-editor h4 .pg-discard, .pg-editor h4 .pg-collapse{margin-left:auto}
+.pg-editor h4 .pg-collapse{margin-left:0}
+
+.pg-editor h4{white-space:nowrap; overflow:hidden}
+.pg-editor h4 > span, .pg-editor h4 > button{flex:0 0 auto}
