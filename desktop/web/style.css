@@ -968,3 +968,15 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 .audit-line2 .audit-id{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
   font-size:12px; color:#273448}
 .audit-line2 .btn{flex:0 0 auto}
+
+
+/* 差异堆叠展示（窄右栏更易读） */
+.pg-diff2{display:flex; flex-direction:column; gap:8px}
+.pg-diff2 .dx{padding:6px 8px; background:#FBFCFE; border:1px solid #EFF3F8; border-radius:7px}
+.pg-diff2 .dx-f{font-size:10.5px; color:#8A97A5; margin-bottom:3px}
+.pg-diff2 .dx-b, .pg-diff2 .dx-a{font-size:12px; line-height:1.65; word-break:break-word; overflow-wrap:anywhere}
+.pg-diff2 .dx-b{color:#A05A52; text-decoration:line-through; text-decoration-color:#E3B7B1}
+.pg-diff2 .dx-a{color:#1F6B45}
+.pg-diff2 i{font-style:normal; font-size:10px; color:#A8B2BD; margin-right:6px; text-decoration:none; display:inline-block}
+.pg-diff2 .dx-b i{color:#C08D87}
+.pg-diff2 .dx-a i{color:#5FA07C}

@@ -3120,7 +3120,7 @@ async function renderAudit() {
   const acts = Array.from(new Set(items.map((x) => x.action)));
   const users = Array.from(new Set(items.map((x) => x.user_name || '-')));
   bar.innerHTML = '<select id="af-act"><option value="">全部动作</option>' +
-    acts.map((x) => '<option>' + esc2(x) + '</option>').join('') + '</select>' +
+    acts.map((x) => '<option value="' + esc2(x) + '">' + esc2(ACT_CN[x] || x) + '</option>').join('') + '</select>' +
     '<select id="af-user"><option value="">全部人</option>' +
     users.map((x) => '<option>' + esc2(x) + '</option>').join('') + '</select>';
   body.appendChild(bar);
@@ -3154,11 +3154,7 @@ async function renderAudit() {
           const rows = diffAudit(it);
           const d = document.createElement('div');
           d.className = 'recent-diff';
-          d.innerHTML = rows.length
-            ? '<table class="pg-diff"><thead><tr><th>字段</th><th>改前</th><th>改后</th></tr></thead><tbody>'
-              + rows.map((x) => '<tr><td class="f">' + esc2(x.label) + '</td><td class="now">' + esc2(x.before) + '</td><td class="to">' + esc2(x.after) + '</td></tr>').join('')
-              + '</tbody></table>'
-            : '<div class="pg-tip">这次改动没有可比对的字段差异</div>';
+          d.innerHTML = diffHtml(rows);
           row.after(d);
         };
         line2.appendChild(b);
@@ -3825,9 +3821,7 @@ async function renderRecent(scopeAll) {
           }
           const d = document.createElement('div');
           d.className = 'recent-diff';
-          d.innerHTML = '<table class="pg-diff"><thead><tr><th>字段</th><th>改前</th><th>改后</th></tr></thead><tbody>'
-            + diffs.map((x) => '<tr><td class="f">' + esc2(x.label) + '</td><td class="now">' + esc2(x.before) + '</td><td class="to">' + esc2(x.after) + '</td></tr>').join('')
-            + '</tbody></table>';
+          d.innerHTML = diffHtml(diffs);
           row.after(d);
         };
         row.appendChild(more);
@@ -4051,6 +4045,15 @@ function openPaste(row, item) {
 
 
 /* 审计记录的字段级差异 */
+function diffHtml(rows) {
+  if (!rows || !rows.length) return '<div class="pg-tip">这次改动没有可比对的字段差异</div>';
+  return '<div class="pg-diff2">' + rows.map(function (x) {
+    return '<div class="dx"><div class="dx-f">' + esc2(x.label) + '</div>'
+      + '<div class="dx-b"><i>改前</i>' + esc2(x.before) + '</div>'
+      + '<div class="dx-a"><i>改后</i>' + esc2(x.after) + '</div></div>';
+  }).join('') + '</div>';
+}
+
 function diffAudit(it) {
   // 引用类动作：直接列文件名
   if (['ref.attach', 'ref.detach', 'ref.batch'].includes(it.action)) {
