@@ -2038,6 +2038,20 @@ async function renderResources() {
     scanRow.appendChild(scanBtn); scanRow.appendChild(verifyBtn);
     body.appendChild(scanRow);
 
+    const filterRow = document.createElement('div');
+    filterRow.className = 'pg-row';
+    filterRow.style.margin = '4px 0 2px';
+    filterRow.innerHTML = '<input id="pg-res-filter" class="pg-filter" placeholder="按文件名过滤…">';
+    body.appendChild(filterRow);
+    const applyFilter = () => {
+      const q = (filterRow.querySelector('#pg-res-filter').value || '').trim().toLowerCase();
+      body.querySelectorAll('.res-filterable').forEach((row) => {
+        const n = row.dataset.name || '';
+        row.style.display = (!q || n.includes(q)) ? '' : 'none';
+      });
+    };
+    filterRow.querySelector('#pg-res-filter').oninput = applyFilter;
+
     const selNode = S.nodes.find((x) => x.id === selected);
     const orphanTitle = document.createElement('div');
     orphanTitle.className = 'pg-tip';
@@ -2084,7 +2098,8 @@ async function renderResources() {
       const projNodes = S.nodes.filter((x) => x.project === curProject && x.status !== 'deleted');
       cov.orphans.slice(0, 40).forEach((o) => {
         const row = document.createElement('div');
-        row.className = 'res-row orphan-row';
+        row.className = 'res-row orphan-row res-filterable';
+        row.dataset.name = String(o.name || '').toLowerCase();
         const cb = document.createElement('input');
         cb.type = 'checkbox';
         cb.onchange = () => {
@@ -2144,7 +2159,8 @@ async function renderResources() {
       used.forEach((res) => {
         const refs = refsByRes.get(res.id) || [];
         const wrap = document.createElement('div');
-        wrap.className = 'res-item';
+        wrap.className = 'res-item res-filterable';
+        wrap.dataset.name = String(res.name || '').toLowerCase();
         const head = document.createElement('div');
         head.className = 'res-row res-head';
         head.innerHTML = '<span class="res-name">' + esc2(res.name) + '</span>'

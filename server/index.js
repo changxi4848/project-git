@@ -273,6 +273,15 @@ const SHIM = `
 
   if (location.search.indexOf('res=1') >= 0) {
     setTimeout(function () { try { var b = document.getElementById('rail-res'); if (b) b.click(); } catch (e) {} }, 2400);
+    const fv = new URLSearchParams(location.search).get('filter');
+    if (fv) {
+      setTimeout(function () {
+        try {
+          var el = document.getElementById('pg-res-filter');
+          if (el) { el.value = fv; el.dispatchEvent(new Event('input', { bubbles: true })); }
+        } catch (e) {}
+      }, 3600);
+    }
   }
 
   if (location.search.indexOf('paste=1') >= 0) {

@@ -769,3 +769,7 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .batch-bar .pg-tip{margin:0; flex:1; min-width:70px}
 .batch-bar .pg-mini{flex:0 1 150px; min-width:110px}
 .orphan-row input[type=checkbox]{flex:0 0 auto; margin:0}
+
+.pg-filter{width:100%; height:28px; border:1px solid #DCE4EE; border-radius:7px; padding:0 9px;
+  font:400 12px "Microsoft YaHei"; color:#273448; background:#fff}
+.pg-filter:focus{outline:none; border-color:#9BB0C9}
