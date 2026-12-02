@@ -325,8 +325,21 @@ test('备份：管理员可立即备份并列出，只读 403', async () => {
   const bad = await api('/api/admin/backup/verify?file=../app.db', { cookie: a.cookie });
   assert.equal(bad.status, 400);
 
+  // 恢复：先造一份备份，再标记；只读被拒；坏文件被拒
+  const bk = await api('/api/admin/backup', { method: 'POST', cookie: a.cookie });
+  const marked = await api('/api/admin/restore', { method: 'POST', cookie: a.cookie, body: { file: bk.json.file } });
+  assert.equal(marked.status, 200);
+  assert.equal(marked.json.pending, bk.json.file);
+
+  const badFile = await api('/api/admin/restore', { method: 'POST', cookie: a.cookie, body: { file: 'nope.db' } });
+  assert.equal(badFile.status, 422);
+
+  // 清掉标记，避免影响后续（测试目录是临时的，但保险起见）
+  try { fs.rmSync(path.join(DATA, 'restore-pending.json'), { force: true }); } catch (e) {}
+
   const v = await login('v@test', 'viewer-pass');
   assert.equal((await api('/api/admin/backups', { cookie: v.cookie })).status, 403);
+  assert.equal((await api('/api/admin/restore', { method: 'POST', cookie: v.cookie, body: { file: bk.json.file } })).status, 403);
   assert.equal((await api('/api/admin/backup', { method: 'POST', cookie: v.cookie })).status, 403);
 });
 

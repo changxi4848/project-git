@@ -2904,7 +2904,23 @@ async function renderMembers() {
         res.textContent = r.ok ? ('✓ ' + (r.stats && r.stats.nodes != null ? r.stats.nodes + ' 节点' : '可用')) : ('✗ ' + (r.detail || r.error || '校验失败'));
         res.className = 'pg-tip ' + (r.ok ? 'ok' : 'err');
       };
+      const rb = document.createElement('button');
+      rb.className = 'btn ghost small';
+      rb.id = 'pg-bk-restore';
+      rb.textContent = '恢复';
+      rb.onclick = async () => {
+        if (!confirm('用「' + x.file + '」恢复？\n\n会在下次重启服务时生效；当前数据会先另存一份。')) return;
+        const r = await fetch('/api/admin/restore', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin', body: JSON.stringify({ file: x.file }),
+        }).then((y) => y.json());
+        if (r.error) return toast(r.error);
+        toast('已标记恢复，重启服务后生效（' + r.pending + '）');
+        res.textContent = '待重启生效';
+        res.className = 'pg-tip warn';
+      };
       row.appendChild(vb);
+      row.appendChild(rb);
       row.appendChild(res);
       list.appendChild(row);
     });

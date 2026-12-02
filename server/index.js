@@ -24,9 +24,54 @@ const DESKTOP_DIR = process.env.PG_DESKTOP_DIR ? path.resolve(process.env.PG_DES
 const FILES_DIR = path.join(process.env.PG_DATA_DIR ? path.resolve(process.env.PG_DATA_DIR) : path.join(__dirname, 'data'), 'files');
 fs.mkdirSync(FILES_DIR, { recursive: true });
 
+/* ---------- 待恢复标记：重启时自动从备份还原 ---------- */
+const DATA_DIR_FOR_RESTORE = process.env.PG_DATA_DIR ? path.resolve(process.env.PG_DATA_DIR) : path.join(__dirname, 'data');
+const PENDING_RESTORE = path.join(DATA_DIR_FOR_RESTORE, 'restore-pending.json');
+
+function applyPendingRestore() {
+  if (!fs.existsSync(PENDING_RESTORE)) return null;
+  let info = null;
+  try { info = JSON.parse(fs.readFileSync(PENDING_RESTORE, 'utf8')); } catch (e) { info = null; }
+  if (!info || !info.file) { try { fs.unlinkSync(PENDING_RESTORE); } catch (e) {} return null; }
+  const src = path.join(DATA_DIR_FOR_RESTORE, 'backups', path.basename(String(info.file)));
+  if (!fs.existsSync(src)) {
+    try { fs.unlinkSync(PENDING_RESTORE); } catch (e) {}
+    return { ok: false, file: info.file, error: '备份文件不存在，已取消恢复' };
+  }
+  const dbFile = path.join(DATA_DIR_FOR_RESTORE, 'app.db');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  try {
+    if (fs.existsSync(dbFile)) fs.copyFileSync(dbFile, path.join(DATA_DIR_FOR_RESTORE, 'app.db.before-restore-' + stamp));
+    fs.copyFileSync(src, dbFile);
+    ['app.db-wal', 'app.db-shm'].forEach((f) => {
+      const p = path.join(DATA_DIR_FOR_RESTORE, f);
+      if (fs.existsSync(p)) fs.unlinkSync(p);
+    });
+    if (info.withFiles) {
+      const label = path.basename(String(info.file)).replace(/^app-/, '').replace(/^manual-/, '').replace(/\.db$/, '');
+      const snap = path.join(DATA_DIR_FOR_RESTORE, 'backups', 'files-' + label);
+      if (fs.existsSync(snap)) {
+        const live = path.join(DATA_DIR_FOR_RESTORE, 'files');
+        if (fs.existsSync(live)) fs.renameSync(live, path.join(DATA_DIR_FOR_RESTORE, 'files.before-restore-' + stamp));
+        fs.cpSync(snap, live, { recursive: true });
+      }
+    }
+    try { fs.unlinkSync(PENDING_RESTORE); } catch (e) {}
+    return { ok: true, file: info.file, at: info.at, requestedBy: info.requestedBy, withFiles: !!info.withFiles };
+  } catch (e) {
+    try { fs.unlinkSync(PENDING_RESTORE); } catch (e2) {}
+    return { ok: false, file: info.file, error: String(e.message || e) };
+  }
+}
+
+const restoreInfo = applyPendingRestore();
+
 const db = DB.open();
 const imported = DB.importLegacy(db);
 const seeded = AUTH.seedAdmin(db);
+if (restoreInfo && restoreInfo.ok) {
+  try { DB.writeAudit(db, { user: null, action: 'admin.restore', after: restoreInfo }); } catch (e) {}
+}
 const backupInfo = (function () {
   try { return BACKUP.dailyBackup(db, DB.DATA_DIR, 7); } catch (e) { return { error: String(e.message || e) }; }
 })();
@@ -1314,6 +1359,20 @@ async function handleApi(req, res, url, user) {
     return sendJson(res, 200, { dir: BACKUP.backupDir(DB.DATA_DIR), items: BACKUP.listBackups(DB.DATA_DIR), fileSets: BACKUP.listFileBackups(DB.DATA_DIR) });
   }
 
+  if (p === '/api/admin/restore' && req.method === 'POST') {
+    if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能恢复备份' });
+    const b = await readJson(req);
+    const f = path.basename(String(b.file || ''));
+    if (!f) return sendJson(res, 400, { error: '缺少 file' });
+    const v = BACKUP.verifyBackup(DB.DATA_DIR, f);
+    if (!v.ok) return sendJson(res, 422, { error: '这份备份校验不通过：' + (v.detail || v.error || '未知') });
+    fs.writeFileSync(PENDING_RESTORE, JSON.stringify({
+      file: f, withFiles: !!b.withFiles, at: new Date().toISOString(), requestedBy: user.email,
+    }, null, 1), 'utf8');
+    DB.writeAudit(db, { user, action: 'admin.restore.request', after: { file: f, withFiles: !!b.withFiles } });
+    return sendJson(res, 200, { ok: true, pending: f, message: '已标记，重启服务后生效' });
+  }
+
   if (p === '/api/admin/backup/verify') {
     if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能校验备份' });
     const f = String(url.searchParams.get('file') || '');
@@ -1444,4 +1503,8 @@ server.listen(PORT, HOST, () => {
   if (seeded) console.log('  ⚠ 已创建管理员：' + seeded.email + ' / ' + seeded.pass + '（请登录后尽快改密码）');
   const st = DB.loadState(db);
   console.log('  当前：' + st.projects.length + ' 个项目 / ' + st.nodes.length + ' 条记录');
+  if (restoreInfo) {
+    if (restoreInfo.ok) console.log('  ⚠ 已按标记恢复备份：' + restoreInfo.file + (restoreInfo.withFiles ? '（含文件）' : ''));
+    else console.log('  ⚠ 恢复失败：' + (restoreInfo.error || '未知错误'));
+  }
 });
