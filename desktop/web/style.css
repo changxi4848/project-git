@@ -865,3 +865,26 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 /* 表格型弹窗（差异/字段对比）也走同一套 */
 .pg-dlg .pg-diff{margin:4px 0 2px}
 .pg-dlg .pg-tip{margin:6px 0 0}
+
+
+/* 键盘可达：统一的焦点环（鼠标点击不出现，键盘 Tab 才出现） */
+.btn:focus-visible,
+.rn:focus-visible,
+.tab:focus-visible,
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+a:focus-visible {
+  outline: 2px solid #7BA7D0;
+  outline-offset: 2px;
+  border-radius: 7px;
+}
+input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline-offset: 1px;
+  border-color: #7BA7D0;
+}
+/* 按钮高度只有两档，避免到处写行内高度 */
+.btn{height:28px}
+.btn.small{height:24px}
+.btn:disabled{opacity:.55; cursor:not-allowed}

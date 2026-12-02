@@ -356,6 +356,15 @@ const SHIM = `
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
   }
 
+  if (location.search.indexOf('focus=1') >= 0) {
+    setTimeout(function () {
+      try {
+        var el = document.getElementById('q') || document.querySelector('.rail-search input');
+        if (el) el.focus();
+      } catch (e) {}
+    }, 2000);
+  }
+
   if (location.search.indexOf('settings=1') >= 0) {
     setTimeout(function () { try { var b = document.getElementById('btn-set'); if (b) b.click(); } catch (e) {} }, 2200);
   }
