@@ -1138,6 +1138,31 @@ async function handleApi(req, res, url, user) {
       lines.push('');
       lines.push('> 本包只包含「已被引用」的文件（未引用的孤儿文件未打包）。');
     }
+    // 按条目列出引用，方便收件人核对
+    const resById = new Map(resources.map((r) => [r.id, r]));
+    const refsByNode = new Map();
+    refs.forEach((rf) => {
+      if (!refsByNode.has(rf.nodeId)) refsByNode.set(rf.nodeId, []);
+      refsByNode.get(rf.nodeId).push(rf);
+    });
+    const nodeById = new Map(nodes.map((n) => [n.id, n]));
+    const cited = nodes.filter((n) => (refsByNode.get(n.id) || []).length);
+    if (cited.length) {
+      lines.push('');
+      lines.push('## 按条目看引用（' + cited.length + ' 条记录有出处）');
+      cited.forEach((n) => {
+        lines.push('');
+        lines.push('### ' + n.title);
+        (refsByNode.get(n.id) || []).forEach((rf) => {
+          const rs = resById.get(rf.resourceId) || {};
+          const loc = rf.locator || {};
+          const at = loc.kind === 'pdf' ? ('第 ' + loc.page + ' 页') : (loc.start != null ? ('第 ' + loc.start + '–' + loc.end + ' 字') : '整份');
+          const ex = String(rf.excerpt || '').replace(/\s+/g, ' ').slice(0, 60);
+          lines.push('- ' + (rs.name || rf.resourceId) + ' · ' + at + (ex ? '：「' + ex + '」' : ''));
+        });
+      });
+    }
+
     if (missing.length) {
       lines.push('');
       lines.push('## ⚠ 缺失文件（' + missing.length + '）');

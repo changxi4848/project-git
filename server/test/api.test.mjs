@@ -466,6 +466,30 @@ test('打包导出返回标准 zip，含说明文档与原文文件', async () =
     p2 += 46 + nameLen + extraLen + commentLen;
   }
   assert.ok(names.includes('README.md'), '包里应有 README.md，实际：' + names.join(','));
+
+  // manifest.md 应包含"按条目看引用"段落
+  const manIdx = (function () {
+    let p3 = cdOffset;
+    for (let i = 0; i < entries; i++) {
+      const nameLen = buf.readUInt16LE(p3 + 28);
+      const extraLen = buf.readUInt16LE(p3 + 30);
+      const commentLen = buf.readUInt16LE(p3 + 32);
+      const name = buf.slice(p3 + 46, p3 + 46 + nameLen).toString('utf8');
+      const localOff = buf.readUInt32LE(p3 + 42);
+      const compSize = buf.readUInt32LE(p3 + 20);
+      if (name === 'manifest.md') {
+        const lNameLen = buf.readUInt16LE(localOff + 26);
+        const lExtra = buf.readUInt16LE(localOff + 28);
+        const start = localOff + 30 + lNameLen + lExtra;
+        return buf.slice(start, start + compSize).toString('utf8');
+      }
+      p3 += 46 + nameLen + extraLen + commentLen;
+    }
+    return '';
+  })();
+  assert.ok(manIdx.length > 0, '应能读出 manifest.md 内容');
+  assert.match(manIdx, /## 按条目看引用/, '清单应包含按条目分组的引用');
+  assert.match(manIdx, /第 \d+–\d+ 字/, '清单应包含字符区间');
   assert.ok(names.some((n) => n.startsWith('files/')), '包里应有 files/ 目录内容');
 
   // 仅已引用模式：条目数不应多于全部模式，且响应头标记模式
