@@ -368,16 +368,24 @@ function drawCardLod(it, hot) {
   }
   ctx.fillStyle = col;
   roundRect(x0 + 1, y0 + 10, 4, h - 20, 2); ctx.fill();
-  // 文字随缩放反向补偿，保证缩小时仍可辨认（像地图标注）
-  const label = (TYPE_NAME[n.type] || n.type || '').slice(0, 1);
-  if (label && w * cam.k >= 26) {
+  // 简化视图：不丢标题，只把次要信息（日期、标签、出处徽标）省掉
+  const screenW = w * cam.k;
+  const padScreen = 10;
+  const maxLabelW = screenW - padScreen * 2 - 6;
+  if (maxLabelW > 18) {
     ctx.save();
-    ctx.translate(x0 + 7 / cam.k, y);
+    ctx.translate(x0 + padScreen / cam.k, y);
     ctx.scale(1 / cam.k, 1 / cam.k);
-    ctx.font = '700 12px "Microsoft YaHei"';
-    ctx.fillStyle = dead ? '#8A939D' : col;
+    const fs = screenW > 150 ? 12 : 11;
+    ctx.font = '700 ' + fs + 'px "Microsoft YaHei"';
+    ctx.fillStyle = dead ? '#6F7A86' : '#172033';
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(label, 0, 0);
+    let t = String(n.title || '未命名');
+    if (ctx.measureText(t).width > maxLabelW) {
+      while (t.length > 1 && ctx.measureText(t + '…').width > maxLabelW) t = t.slice(0, -1);
+      t += '…';
+    }
+    ctx.fillText(t, 0, 0);
     ctx.restore();
   }
   if (it.unread) {
@@ -388,7 +396,7 @@ function drawCardLod(it, hot) {
 }
 
 function drawCard(it, hot) {
-  if (cam.k < 0.52) return drawCardLod(it, hot);
+  if (cam.k < 0.42) return drawCardLod(it, hot);
   const { x, y, w, h, n } = it;
   const dead = n.status === 'abandoned' || n.status === 'superseded';
   const col = dead ? '#B9C2CB' : (COLOR[n.type] || '#8A97A5');
@@ -507,7 +515,7 @@ function hexA(hex, a) {
 
 function drawMaterial(it) {
   const { x, y, w, h, n } = it;
-  if (cam.k < 0.52) {
+  if (cam.k < 0.42) {
     const col0 = COLOR[n.type] || '#8A97A5';
     const xm = x - w / 2, ym = y - h / 2;
     roundRect(xm, ym, w, h, 5);
@@ -515,14 +523,20 @@ function drawMaterial(it) {
     ctx.strokeStyle = '#E1E8F0'; ctx.lineWidth = 1; ctx.stroke();
     ctx.fillStyle = col0;
     roundRect(xm, ym, 3, h, 1.5); ctx.fill();
-    if (w * cam.k >= 26) {
+    const sw = w * cam.k - 14;
+    if (sw > 16) {
       ctx.save();
-      ctx.translate(xm + 6 / cam.k, y);
+      ctx.translate(xm + 7 / cam.k, y);
       ctx.scale(1 / cam.k, 1 / cam.k);
-      ctx.font = '700 11px "Microsoft YaHei"';
-      ctx.fillStyle = col0;
+      ctx.font = '400 11px "Microsoft YaHei"';
+      ctx.fillStyle = '#3A4654';
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.fillText((TYPE_NAME[n.type] || '').slice(0, 1), 0, 0);
+      let t2 = String(n.title || '材料');
+      if (ctx.measureText(t2).width > sw) {
+        while (t2.length > 1 && ctx.measureText(t2 + '…').width > sw) t2 = t2.slice(0, -1);
+        t2 += '…';
+      }
+      ctx.fillText(t2, 0, 0);
       ctx.restore();
     }
     return;
@@ -578,8 +592,8 @@ function draw() {
   const zm = document.getElementById('st-zoom');
   if (zm) {
     const pct = Math.round(cam.k * 100) + '%';
-    zm.textContent = cam.k < 0.52 ? (pct + ' · 简化') : pct;
-    zm.title = cam.k < 0.52 ? '缩小后只显示类型与色条，放大可看详情' : '';
+    zm.textContent = cam.k < 0.42 ? (pct + ' · 简化') : pct;
+    zm.title = cam.k < 0.42 ? '缩小后只保留标题与色条，放大可看日期与标签' : '';
   }
 }
 
@@ -633,7 +647,7 @@ function drawBody() {
   });
 
   // ---------- 衔接文字（引擎算好位置，这里只画） ----------
-  if (cam.k >= 0.55) (model.labels || []).forEach((L0) => {
+  if (cam.k >= 0.45) (model.labels || []).forEach((L0) => {
     const r = L0.rect;
     roundRect(r.x, r.y, r.w, r.h, 6);
     ctx.fillStyle = 'rgba(255,255,255,.94)'; ctx.fill();
