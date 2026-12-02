@@ -356,6 +356,15 @@ const SHIM = `
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
   }
 
+  if (location.search.indexOf('zoom=') >= 0) {
+    const zv = Number(new URLSearchParams(location.search).get('zoom') || 1);
+    setTimeout(function () {
+      try {
+        if (window.__PG_SETZOOM__) window.__PG_SETZOOM__(zv);
+      } catch (e) {}
+    }, 2600);
+  }
+
   if (location.search.indexOf('exportmenu=1') >= 0) {
     setTimeout(function () {
       try { var b = document.getElementById('rail-export'); if (b) b.click(); } catch (e) {}

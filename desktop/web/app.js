@@ -350,7 +350,38 @@ function roundRect(x, y, w, h, r) {
   ctx.closePath();
 }
 
+/* 缩得很小时只画轮廓与色条，避免文字糊成一片 */
+function drawCardLod(it) {
+  const { x, y, w, h, n } = it;
+  const dead = n.status === 'abandoned' || n.status === 'superseded';
+  const col = dead ? '#B9C2CB' : (COLOR[n.type] || '#8A97A5');
+  const x0 = x - w / 2, y0 = y - h / 2, r = 10;
+  roundRect(x0, y0, w, h, r);
+  ctx.fillStyle = dead ? '#F6F8FA' : '#FFFFFF'; ctx.fill();
+  ctx.strokeStyle = dead ? '#D5DCE4' : '#DDE5EE'; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.fillStyle = col;
+  roundRect(x0 + 1, y0 + 10, 4, h - 20, 2); ctx.fill();
+  // 文字随缩放反向补偿，保证缩小时仍可辨认（像地图标注）
+  const label = (TYPE_NAME[n.type] || n.type || '').slice(0, 1);
+  if (label && w * cam.k >= 26) {
+    ctx.save();
+    ctx.translate(x0 + 7 / cam.k, y);
+    ctx.scale(1 / cam.k, 1 / cam.k);
+    ctx.font = '700 12px "Microsoft YaHei"';
+    ctx.fillStyle = dead ? '#8A939D' : col;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, 0, 0);
+    ctx.restore();
+  }
+  if (it.unread) {
+    ctx.beginPath();
+    ctx.arc(x0 + w - 12, y0 + 12, 3.6, 0, Math.PI * 2);
+    ctx.fillStyle = '#E4572E'; ctx.fill();
+  }
+}
+
 function drawCard(it, hot) {
+  if (cam.k < 0.52) return drawCardLod(it);
   const { x, y, w, h, n } = it;
   const dead = n.status === 'abandoned' || n.status === 'superseded';
   const col = dead ? '#B9C2CB' : (COLOR[n.type] || '#8A97A5');
@@ -4757,3 +4788,9 @@ function markRecentSeen(pid) {
   const el = document.getElementById('recent-n');
   if (el) { el.textContent = ''; el.title = ''; }
 }
+
+window.__PG_SETZOOM__ = function (k) {
+  cam.k = Math.max(0.2, Math.min(2, Number(k) || 1));
+  draw();
+  return cam.k;
+};
