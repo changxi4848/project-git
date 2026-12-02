@@ -780,3 +780,12 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .hit-badge.unread{background:#FFE9D6; color:#B4560B}
 .hit-badge.dead{background:#FDECEA; color:#B42318}
 .hit-badge.type{background:#EEF2F7; color:#6C7A89}
+
+/* 详情：前后关系 */
+.pg-succ{display:flex; align-items:center; gap:8px; font-size:11.5px; margin:2px 0 10px;
+  padding:6px 10px; background:#F6F9FD; border:1px solid #E6EDF6; border-radius:8px}
+.pg-succ-l{color:#8A97A5}
+.pg-succ-a{color:#2C5C8F; text-decoration:none; border-bottom:1px dashed #BBD0E6}
+.pg-succ-a:hover{color:#1F3A5F}
+.pg-succ-more{color:#A8B2BD}
+.pg-succ-none{color:#8A97A5}

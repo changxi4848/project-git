@@ -805,6 +805,23 @@ function select(id) {
 
   const body = $('#p-body'); body.innerHTML = '';
 
+  // 前后关系：后来接了什么 / 有没有后继
+  const childOf = (x) => x.parent || (x.parents && x.parents[0]) || null;
+  const kids = S.nodes
+    .filter((x) => x.project === n.project && x.status !== 'deleted' && childOf(x) === n.id)
+    .sort((p, q) => String(p.content_at || '').localeCompare(String(q.content_at || '')));
+  const succ = kids[0];
+  const succBox = document.createElement('div');
+  succBox.className = 'pg-succ';
+  if (succ) {
+    succBox.innerHTML = '<span class="pg-succ-l">后来</span><a class="pg-succ-a" href="javascript:void 0">' + esc2(succ.title) + '</a>'
+      + (kids.length > 1 ? '<span class="pg-succ-more">等 ' + kids.length + ' 条</span>' : '');
+    succBox.querySelector('a').onclick = () => gotoNode(succ.id);
+  } else if (n.status !== 'active') {
+    succBox.innerHTML = '<span class="pg-succ-l">后来</span><span class="pg-succ-none">这条终止了，没有后继</span>';
+  }
+  if (succBox.innerHTML) body.appendChild(succBox);
+
   // 简介
   body.appendChild(h4('简介'));
   const sumEl = div('summary', n.summary || '（没有摘要）');
