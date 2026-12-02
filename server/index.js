@@ -358,7 +358,10 @@ const SHIM = `
 
   if (location.search.indexOf('lod=1') >= 0) {
     setTimeout(function () {
-      try { if (window.__PG_LOD_DEMO__) window.__PG_LOD_DEMO__(0.45); } catch (e) {}
+      try {
+        const kv = Number(new URLSearchParams(location.search).get('k') || 0.45);
+        if (window.__PG_LOD_DEMO__) window.__PG_LOD_DEMO__(kv);
+      } catch (e) {}
     }, 3600);
   }
 

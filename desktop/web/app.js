@@ -761,7 +761,11 @@ function bindUI() {
 
   canvas.addEventListener('dblclick', (e) => {
     const it = pick(e.offsetX, e.offsetY);
-    if (it) openPreview(S.nodes.find((n) => n.id === it.id));
+    if (it) { openPreview(S.nodes.find((n) => n.id === it.id)); return; }
+    // 空白处双击：回到整棵树（和「复位」同义）
+    userMovedCam = false;
+    fit(true);
+    toast('已回到全图');
   });
 
   const exportBtn = $('#set-export');
@@ -4831,15 +4835,23 @@ window.__PG_SETZOOM__ = function (k) {
 
 /* 调试：进入简化视图并选中一条，用于检查低缩放的悬停/选中反馈 */
 window.__PG_LOD_DEMO__ = function (k) {
-  try {
-    const n = (S.nodes || []).find(function (x) { return x.project === curProject && x.status !== 'deleted'; });
-    if (n) { selected = n.id; hovered = n.id; }
-    userMovedCam = true;
-    cam.k = Number(k) || 0.45;
-    const b = bounds();
-    cam.x = (W / 2) - ((b.x0 + b.x1) / 2) * cam.k;
-    cam.y = (H / 2) - ((b.y0 + b.y1) / 2) * cam.k;
-    draw();
-    return cam.k;
-  } catch (e) { return -1; }
+  let applied = -1;
+  const apply = function () {
+    try {
+      const n = (S.nodes || []).find(function (x) { return x.project === curProject && x.status !== 'deleted'; });
+      if (n) { selected = n.id; hovered = n.id; }
+      userMovedCam = true;
+      cam.k = Number(k) || 0.45;
+      const b = bounds();
+      cam.x = (W / 2) - ((b.x0 + b.x1) / 2) * cam.k;
+      cam.y = (H / 2) - ((b.y0 + b.y1) / 2) * cam.k;
+      draw();
+      applied = cam.k;
+    } catch (e) {}
+  };
+  apply();
+  // 面板展开/窗口重排可能会重新 fit，这里连推几次确保稳定
+  let n = 0;
+  const t = setInterval(function () { apply(); if (++n >= 6) clearInterval(t); }, 300);
+  return applied;
 };
