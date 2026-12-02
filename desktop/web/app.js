@@ -934,8 +934,21 @@ async function submitAsk() {
   let r = null;
   try {
     if (window.__PG_WEB__ && typeof askStream === 'function') {
+      let live = null;
       r = await askStream(q, function (ev) {
+        if (ev.type === 'delta') {
+          if (!live) {
+            waitEl.textContent = '';
+            waitEl.className = 'ask-a live';
+            live = document.createElement('span');
+            waitEl.appendChild(live);
+          }
+          live.textContent += ev.text;
+          body.scrollTop = body.scrollHeight;
+          return;
+        }
         if (ev.type === 'tool') {
+          if (live) { live.textContent = ''; live = null; waitEl.className = 'ask-a wait'; }
           steps.push(TOOL_CN[ev.tool] || ev.tool);
           waitEl.textContent = '正在查：' + steps.join(' → ') + '（第 ' + steps.length + ' 步）';
         } else if (ev.type === 'final') {

@@ -648,3 +648,6 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .pg-hist-row{display:flex; align-items:center; gap:6px}
 .pg-hist-row > span{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .pg-hist-back{padding:1px 6px; font-size:10.5px}
+
+.ask-a.live::after{content:"▋"; color:#9BB0C9; animation:pgblink 1s steps(2) infinite}
+@keyframes pgblink{0%,50%{opacity:1}50.01%,100%{opacity:0}}

@@ -290,8 +290,11 @@ async function handleApi(req, res, url, user) {
     const r = AUTH.login(db, email, password);
     if (r.error) return sendJson(res, 401, r);
     const nextUrl = url.searchParams.get('next') || '/';
-    res.writeHead(302, { 'Set-Cookie': AUTH.cookieHeader(r.token), Location: encodeURI(nextUrl) });
-    return res.end();
+    const safeNext = JSON.stringify(nextUrl);
+    return send(res, 200,
+      '<!DOCTYPE html><meta charset="utf-8"><title>正在跳转…</title><body>ok<script>location.replace(' + safeNext + ')</script>',
+      'text/html; charset=utf-8',
+      { 'Set-Cookie': AUTH.cookieHeader(r.token) });
   }
 
   if (p === '/api/me') {
@@ -672,7 +675,15 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://' + (req.headers.host || HOST));
   try {
     if (url.pathname === '/__pg_shim.js') return send(res, 200, SHIM, MIME['.js']);
-    const user = authOf(req);
+    let user = authOf(req);
+    // 仅开发模式：允许 ?token= 直接带会话（用于无头浏览器截图）
+    if (!user && process.env.PG_DEV_LOGIN === '1') {
+      const devToken = url.searchParams.get('token');
+      if (devToken) {
+        user = AUTH.userFromToken(db, devToken);
+        if (user) res.setHeader('Set-Cookie', AUTH.cookieHeader(devToken));
+      }
+    }
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url, user);
     return serveStatic(req, res, url, user);
   } catch (e) {

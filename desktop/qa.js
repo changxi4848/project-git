@@ -203,6 +203,63 @@ const SYSTEM = `你是「项目Git」的问答助手，服务一个同时推进�
 5. 回答用中文，先给结论，再给依据，最后列出引用清单。不超过 300 字。`;
 
 /* ================= 模型调用（OpenAI 兼容） ================= */
+async function chatStream(cfg, messages, tools, onDelta) {
+  const body = { model: cfg.model, messages, temperature: 0.2, stream: true };
+  if (tools && tools.length && !cfg.noTools) {
+    body.tools = tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
+    body.tool_choice = 'auto';
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), Math.max(cfg.timeoutMs || 45000, 120000));
+  try {
+    const r = await fetch(cfg.baseURL.replace(/\/$/, '') + '/chat/completions', {
+      method: 'POST',
+      headers: Object.assign({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
+        isOpenCode(cfg.baseURL) ? { 'x-opencode-session': OCR_SESSION } : {}),
+      body: JSON.stringify(body),
+      signal: ctrl.signal,
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 200));
+
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '', content = '';
+    const calls = [];
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        let j;
+        try { j = JSON.parse(payload); } catch (e) { continue; }
+        const d = j.choices && j.choices[0] && j.choices[0].delta;
+        if (!d) continue;
+        if (d.content) {
+          content += d.content;
+          if (onDelta) { try { onDelta(d.content); } catch (e) {} }
+        }
+        if (d.tool_calls) {
+          d.tool_calls.forEach((tc) => {
+            const idx = tc.index || 0;
+            if (!calls[idx]) calls[idx] = { id: '', type: 'function', function: { name: '', arguments: '' } };
+            if (tc.id) calls[idx].id = tc.id;
+            if (tc.function) {
+              if (tc.function.name) calls[idx].function.name += tc.function.name;
+              if (tc.function.arguments) calls[idx].function.arguments += tc.function.arguments;
+            }
+          });
+        }
+      }
+    }
+    return { choices: [{ message: { role: 'assistant', content, tool_calls: calls.filter(Boolean).length ? calls.filter(Boolean) : undefined } }] };
+  } finally { clearTimeout(timer); }
+}
 async function chat(cfg, messages, tools) {
   const body = {
     model: cfg.model,
@@ -237,7 +294,9 @@ async function askWithModel(cfg, question, onEvent) {
   const used = [];
   const citations = [];
   for (let step = 0; step < 8; step++) {
-    const res = await chat(cfg, messages, TOOLS);
+    const res = await chatStream(cfg, messages, TOOLS, function (delta) {
+      if (onEvent) { try { onEvent({ type: 'delta', text: delta }); } catch (e) {} }
+    });
     const msg = res.choices && res.choices[0] && res.choices[0].message;
     if (!msg) throw new Error('空响应');
     messages.push(msg);
