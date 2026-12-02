@@ -1461,8 +1461,8 @@ body.files-open .rtabs .rt{font-size:12px; padding:4px 8px}
 .pd-l1{display:flex; align-items:center; gap:6px; min-width:0}
 .pd-l1 b{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px; color:#172033}
 .pd-plan{font-size:11px; color:#5B6673; margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.pd-note{width:100%; height:26px; border:1px solid #E2E9F2; border-radius:7px; padding:0 8px;
-  font:400 11.5px "Microsoft YaHei"; color:#3A4654; background:#FCFDFE}
+.pd-note{width:100%; min-height:26px; max-height:90px; resize:none; overflow-y:auto; border:1px solid #E2E9F2;
+  border-radius:7px; padding:5px 8px; font:400 11.5px/1.5 "Microsoft YaHei"; color:#3A4654; background:#FCFDFE}
 .pd-note:focus{outline:none; border-color:#9BB0C9; background:#fff}
 .pd-dots{width:26px; height:26px; border:1px solid #E2E9F2; border-radius:7px; background:#fff; color:#5B6673;
   cursor:pointer; font-size:15px; line-height:1}
@@ -1477,7 +1477,8 @@ body.files-open .rtabs .rt{font-size:12px; padding:4px 8px}
 
 
 /* 聊天底栏绝对定位：无论容器怎么变都贴底 */
-#ask{position:relative !important; padding-bottom:0 !important; flex:1 1 auto !important; min-height:0; height:auto !important; overflow:hidden}
+#ask{position:relative !important; left:0 !important; right:auto !important; top:auto !important; padding-bottom:0 !important;
+  flex:1 1 auto !important; min-height:0; height:auto !important; overflow:hidden}
 #ask .ask-body{padding-bottom:104px !important}
 #ask .ask-bar{position:absolute; left:0; right:0; bottom:40px; margin:0; padding:6px 12px 4px;
   background:#FBFCFE; border-top:1px solid #EEF2F6; z-index:4}
@@ -1515,3 +1516,8 @@ body.files-open .rtabs .rt{font-size:12px; padding:4px 8px}
 .pd-f-chk{gap:6px}
 .pd-f-chk input{width:14px; height:14px}
 .pd-f-chk > span{flex:0 0 auto}
+
+
+/* 待处理行：备注可增高，行内容顶部对齐 */
+.pd-row{align-items:start !important}
+.pd-row .pd-dots{margin-top:0}

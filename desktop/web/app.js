@@ -4960,16 +4960,28 @@ function showNodeMenu(x, y, id) {
     if (a === 'copy') { copyText(n.title || ''); return; }
     if (a === 'copyid') { copyText(n.id); return; }
     if (a === 'child') {
-      const title = (prompt('新条目的标题：', '') || '').trim();
-      if (!title) return;
+      const v = await pgDialog({
+        title: '从这条新建一条',
+        sub: '接在「' + (n.title || '') + '」后面',
+        fields: [
+          { key: 'title', label: '标题', placeholder: '这一步做了什么' },
+          { key: 'type', label: '类型', type: 'select', value: n.type, options: [['decision', '决策'], ['plan', '方案'], ['retro', '复盘'], ['doc', '资料'], ['data', '数据'], ['code', '代码'], ['output', '产出']].map(([value, label]) => ({ value, label })) },
+          { key: 'date', label: '日期', type: 'date', value: new Date().toISOString().slice(0, 10) },
+          { key: 'summary', label: '简介', type: 'textarea', placeholder: '一句话说清这一步做了什么、为什么' },
+        ],
+        okText: '创建',
+      });
+      if (!v) return;
+      const title = String(v.title || '').trim();
+      if (!title) return toast('标题不能为空');
       const today = new Date().toISOString().slice(0, 10);
       const newId = 'n_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
       const r = await fetch('/api/nodes', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
         body: JSON.stringify({ node: {
-          id: newId, project: n.project, type: n.type, title: title, summary: '',
-          content_at: today, status: 'active', branch: 'main', parents: [id], parent: id, extra: {},
+          id: newId, project: n.project, type: v.type || n.type, title: title, summary: String(v.summary || ''),
+          content_at: v.date || today, status: 'active', branch: 'main', parents: [id], parent: id, extra: {},
         } }),
       }).then(function (x) { return x.json(); });
       if (r.error) return toast(r.error);
@@ -6093,10 +6105,10 @@ async function renderPending(panelBody, panelMeta) {
   bAI.onclick = () => act('analyze');
   const bApply = document.createElement('button');
   bApply.className = 'btn ghost small';
-  bApply.textContent = '批量归档…';
+  bApply.textContent = '批量设置…';
   bApply.onclick = () => {
     if (!pendingSel.size) return toast('先勾选文件');
-    showBatchApplyDialog(panelBody, panelMeta, noteAll.value.trim());
+    showBatchSetDialog(panelBody, panelMeta, noteAll.value.trim());
   };
   const bDel = document.createElement('button');
   bDel.className = 'btn ghost small danger';
@@ -6135,10 +6147,14 @@ async function renderPending(panelBody, panelMeta) {
       + (it.analysis ? '<div class="pd-plan">建议：' + esc2(it.analysis.title || '') + (it.analysis.summary ? (' · ' + esc2(it.analysis.summary)) : '') + '</div>' : '')
       + (it.error ? '<div class="pc-err">' + esc2(it.error) + '</div>' : '');
 
-    const note = document.createElement('input');
+    const note = document.createElement('textarea');
     note.className = 'pd-note';
+    note.rows = 1;
     note.placeholder = '备注：这是什么？想放哪个项目？（会帮 AI 判断）';
     note.value = it.note || '';
+    const growNote = () => { note.style.height = 'auto'; note.style.height = Math.min(90, Math.max(26, note.scrollHeight)) + 'px'; };
+    note.addEventListener('input', growNote);
+    setTimeout(growNote, 30);
     note.onchange = async () => {
       await fetch('/api/pending/' + encodeURIComponent(it.id), {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -6233,21 +6249,21 @@ function showPendingDialog(it, panelBody, panelMeta) {
 }
 
 /* 批量归档：统一项目/类型 + 统一备注 */
-function showBatchApplyDialog(panelBody, panelMeta, note) {
+function showBatchSetDialog(panelBody, panelMeta, note) {
   const mask = document.createElement('div');
   mask.className = 'pg-mask';
   const box = document.createElement('div');
   box.className = 'pg-dlg';
   const n = pendingSel.size;
-  box.innerHTML = '<h3>批量归档 ' + n + ' 个文件</h3>'
-    + '<div class="pg-dlg-sub">留空表示沿用 AI 各自判断的结果</div>'
+  box.innerHTML = '<h3>批量设置 ' + n + ' 个文件</h3>'
+    + '<div class="pg-dlg-sub">这些设置会作为 AI 的判断依据，不会立刻建卡；留空表示交给 AI</div>'
     + '<div class="pg-dlg-body">'
     + '<label class="pd-f"><span>统一项目</span><select id="pb-project" class="pg-mini"><option value="">（不设置）</option></select></label>'
     + '<label class="pd-f"><span>统一类型</span><select id="pb-type" class="pg-mini"><option value="">（不设置）</option>'
     + '<option value="decision">决策</option><option value="plan">方案</option><option value="retro">复盘</option>'
     + '<option value="doc">资料</option><option value="data">数据</option><option value="code">代码</option><option value="output">产出</option></select></label>'
     + '</div>'
-    + '<div class="pg-dlg-actions"><button class="btn primary small" data-a="go">开始归档</button>'
+    + '<div class="pg-dlg-actions"><button class="btn primary small" data-a="go">保存设置</button>'
     + '<button class="btn ghost small" data-a="close">取消</button></div>';
   mask.appendChild(box);
   document.body.appendChild(mask);
@@ -6260,15 +6276,12 @@ function showBatchApplyDialog(panelBody, panelMeta, note) {
     const ids = Array.from(pendingSel);
     const r = await fetch('/api/pending/batch', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-      body: JSON.stringify({ ids, op: 'apply', note: note || '', project: proj.value || null, type: box.querySelector('#pb-type').value || null }),
+      body: JSON.stringify({ ids, op: 'set', note: note || '', project: proj.value || null, type: box.querySelector('#pb-type').value || null }),
     }).then((x) => x.json());
     mask.remove();
     if (r.error) return toast(r.error);
-    pendingSel.clear();
-    toast('已归档 ' + r.done + ' 个' + (r.failed ? '，失败 ' + r.failed : ''));
-    refreshDock();
+    toast('已设置 ' + r.done + ' 个文件的归档建议');
     renderPending(panelBody, panelMeta);
-    try { await refreshState(); rebuild(true); } catch (e) {}
   };
 }
 

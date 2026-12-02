@@ -731,7 +731,17 @@ const SHIM = `
           var cs = getComputedStyle(el);
           return sel + '=' + Math.round(r.top) + '..' + Math.round(r.bottom) + ' pb' + cs.paddingBottom + ' mb' + cs.marginBottom;
         };
-        document.title = [pick('#ask'), pick('#ask .ask-body'), pick('#ask .floating-composer'), pick('#ask .ask-bar'), pick('.statusbar'), pick('#right')].join(' | ');
+        var rx = function (sel) { var el = document.querySelector(sel); if (!el) return sel + '=none'; var r = el.getBoundingClientRect(); return sel + ' x' + Math.round(r.left) + '..' + Math.round(r.right) + ' w' + Math.round(r.width) + ' y' + Math.round(r.top) + '..' + Math.round(r.bottom); };
+        var el = document.getElementById('ask');
+        var cs = el ? getComputedStyle(el) : null;
+        document.title = [rx('#ask'), rx('#right'),
+          'pos=' + (cs ? cs.position : '?'),
+          'left=' + (cs ? cs.left : '?'),
+          'ml=' + (cs ? cs.marginLeft : '?'),
+          'tf=' + (cs ? cs.transform : '?'),
+          'parent=' + (el && el.parentElement ? (el.parentElement.id || el.parentElement.className) : '?'),
+          'rightDir=' + (function(){var r=document.getElementById('right');return r?getComputedStyle(r).flexDirection:'?';})()
+        ].join(' | ');
       } catch (e) { document.title = 'ERR ' + e.message; }
     }, 2600);
   }
@@ -1596,6 +1606,17 @@ async function handleApi(req, res, url, user) {
         const r = await analyzePending(db, row, user);
         if (r.error) fail++; else ok++;
         results.push({ id, plan: r.plan || null, error: r.error || null });
+        continue;
+      }
+      if (b.op === 'set') {
+        let plan = row.analysis_json ? JSON.parse(row.analysis_json) : {};
+        if (b.project) plan.project = String(b.project);
+        if (b.type) plan.type = String(b.type);
+        if (b.note) plan.summary = String(b.note).slice(0, 200);
+        plan.manual = true;
+        db.prepare("UPDATE pending_files SET analysis_json = ?, project_id = ?, status = CASE WHEN status='new' THEN 'analyzed' ELSE status END WHERE id = ?")
+          .run(JSON.stringify(plan), plan.project || null, id);
+        ok++;
         continue;
       }
       if (b.op === 'apply') {
