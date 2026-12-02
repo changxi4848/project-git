@@ -351,14 +351,21 @@ function roundRect(x, y, w, h, r) {
 }
 
 /* 缩得很小时只画轮廓与色条，避免文字糊成一片 */
-function drawCardLod(it) {
+function drawCardLod(it, hot) {
   const { x, y, w, h, n } = it;
   const dead = n.status === 'abandoned' || n.status === 'superseded';
   const col = dead ? '#B9C2CB' : (COLOR[n.type] || '#8A97A5');
   const x0 = x - w / 2, y0 = y - h / 2, r = 10;
   roundRect(x0, y0, w, h, r);
   ctx.fillStyle = dead ? '#F6F8FA' : '#FFFFFF'; ctx.fill();
-  ctx.strokeStyle = dead ? '#D5DCE4' : '#DDE5EE'; ctx.lineWidth = 1.2; ctx.stroke();
+  // 悬停/选中在简化视图里也要有反馈
+  ctx.strokeStyle = hot ? '#1F3A5F' : (dead ? '#D5DCE4' : '#DDE5EE');
+  ctx.lineWidth = hot ? 2.2 : 1.2;
+  ctx.stroke();
+  if (hot) {
+    roundRect(x0 - 2, y0 - 2, w + 4, h + 4, r + 2);
+    ctx.strokeStyle = 'rgba(31,58,95,.18)'; ctx.lineWidth = 3; ctx.stroke();
+  }
   ctx.fillStyle = col;
   roundRect(x0 + 1, y0 + 10, 4, h - 20, 2); ctx.fill();
   // 文字随缩放反向补偿，保证缩小时仍可辨认（像地图标注）
@@ -381,7 +388,7 @@ function drawCardLod(it) {
 }
 
 function drawCard(it, hot) {
-  if (cam.k < 0.52) return drawCardLod(it);
+  if (cam.k < 0.52) return drawCardLod(it, hot);
   const { x, y, w, h, n } = it;
   const dead = n.status === 'abandoned' || n.status === 'superseded';
   const col = dead ? '#B9C2CB' : (COLOR[n.type] || '#8A97A5');
@@ -4816,7 +4823,23 @@ function markRecentSeen(pid) {
 }
 
 window.__PG_SETZOOM__ = function (k) {
+  try { userMovedCam = true; } catch (e) {}
   cam.k = Math.max(0.2, Math.min(2, Number(k) || 1));
   draw();
   return cam.k;
+};
+
+/* 调试：进入简化视图并选中一条，用于检查低缩放的悬停/选中反馈 */
+window.__PG_LOD_DEMO__ = function (k) {
+  try {
+    const n = (S.nodes || []).find(function (x) { return x.project === curProject && x.status !== 'deleted'; });
+    if (n) { selected = n.id; hovered = n.id; }
+    userMovedCam = true;
+    cam.k = Number(k) || 0.45;
+    const b = bounds();
+    cam.x = (W / 2) - ((b.x0 + b.x1) / 2) * cam.k;
+    cam.y = (H / 2) - ((b.y0 + b.y1) / 2) * cam.k;
+    draw();
+    return cam.k;
+  } catch (e) { return -1; }
 };

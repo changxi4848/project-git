@@ -356,13 +356,19 @@ const SHIM = `
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
   }
 
+  if (location.search.indexOf('lod=1') >= 0) {
+    setTimeout(function () {
+      try { if (window.__PG_LOD_DEMO__) window.__PG_LOD_DEMO__(0.45); } catch (e) {}
+    }, 3600);
+  }
+
   if (location.search.indexOf('zoom=') >= 0) {
     const zv = Number(new URLSearchParams(location.search).get('zoom') || 1);
     setTimeout(function () {
       try {
         if (window.__PG_SETZOOM__) window.__PG_SETZOOM__(zv);
       } catch (e) {}
-    }, 2600);
+    }, 4200);
   }
 
   if (location.search.indexOf('exportmenu=1') >= 0) {
