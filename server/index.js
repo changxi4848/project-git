@@ -356,6 +356,20 @@ const SHIM = `
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
   }
 
+  if (location.search.indexOf('hist=1') >= 0) {
+    const hid = new URLSearchParams(location.search).get('hist') || location.search.split('hist=')[1];
+    setTimeout(function () {
+      try {
+        var b = document.getElementById('pg-e-open');
+        if (b) b.click();
+        setTimeout(function () {
+          var h = document.querySelector('.pg-hist-h');
+          if (h) h.click();
+        }, 700);
+      } catch (e) {}
+    }, 2400);
+  }
+
   if (location.search.indexOf('auditdiff=1') >= 0) {
     setTimeout(function () {
       try {

@@ -2546,9 +2546,13 @@ function webEditor(n) {
     items.forEach((it) => {
       const row = document.createElement('div');
       row.className = 'pg-hist-row';
-      const txt = document.createElement('span');
-      txt.textContent = String(it.at || '').replace('T', ' ').slice(5, 16) + ' · ' + (it.user_name || '-') + ' · ' + it.action;
-      row.appendChild(txt);
+      const when = String(it.at || '').replace('T', ' ').slice(5, 16);
+      const act = (typeof ACT_CN !== 'undefined' ? ACT_CN[it.action] : '') || it.action;
+      const head = document.createElement('div');
+      head.className = 'pg-hist-line1';
+      head.innerHTML = '<span>' + esc2(when) + '</span><span class="pg-hist-act">' + esc2(act) + '</span>'
+        + '<span>' + esc2(it.user_name || '-') + '</span>';
+      row.appendChild(head);
       if ((typeof PGPerm !== 'undefined' ? PGPerm.can('node.edit') : window.__PG_CAN_WRITE__()) && it.before_json && it.action !== 'node.create') {
         const back = document.createElement('button');
         back.className = 'btn ghost small pg-hist-back';
@@ -4447,3 +4451,14 @@ window.__PG_CUR_PROJECT__ = function () { return curProject; };
 
 /* 让早期写的 window.PGPerm 判断也能拿到真实能力表 */
 try { window.PGPerm = PGPerm; } catch (e) {}
+
+/* 搜索框：Esc 清空并回到默认 */
+document.addEventListener('keydown', function (e) {
+  if (e.key !== 'Escape') return;
+  const q = document.getElementById('q');
+  if (!q || document.activeElement !== q) return;
+  if (!q.value) return;
+  q.value = '';
+  q.dispatchEvent(new Event('input', { bubbles: true }));
+  if (typeof toast === 'function') toast('已清空搜索');
+});

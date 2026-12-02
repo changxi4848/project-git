@@ -985,3 +985,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 .btn.on{background:#EAF2FC; border-color:#BBD4EE; color:#1F4B78}
 .pg-diff2 .dx.del{background:#FFF8F7; border-color:#F3E1DD}
 .pg-diff2 .dx.del .dx-a{color:#8A4B45; font-weight:600}
+
+.pg-hist-row{display:flex; flex-direction:column; align-items:stretch; gap:2px; padding:5px 4px; border-bottom:1px dashed #F2F5F9}
+.pg-hist-line1{display:flex; justify-content:flex-start; gap:8px; align-items:center; font-size:10.5px; color:#98A5B1; text-align:left}
+.pg-hist-line1 .pg-hist-act{color:#5B6673; font-weight:600; font-size:11px}
+.pg-hist-row .btn{align-self:flex-start; margin-top:2px}
