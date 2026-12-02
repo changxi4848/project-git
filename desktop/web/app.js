@@ -2759,7 +2759,14 @@ function webEditor(n) {
   };
 
   box.querySelector('#pg-e-del').onclick = async () => {
-    if (!confirm('删除这条记录？')) return;
+    const downstream = S.nodes.filter(function (x) {
+      const pid = x.parent || (x.parents && x.parents[0]);
+      return pid === n.id;
+    });
+    const extra = downstream.length
+      ? ('\n\n注意：它有 ' + downstream.length + ' 条下游记录，删除后这些记录会变成「父节点不存在」。')
+      : '';
+    if (!confirm('删除「' + (n.title || n.id) + '」？\n\n删除后可以从「操作记录 → 回滚」恢复。' + extra)) return;
     const r = await window.api.deleteNode(n.id);
     if (r && r.error) return toast(r.error);
     selected = null; showPanel(false); await refreshState(); toast('已删除');
@@ -4474,4 +4481,18 @@ document.addEventListener('keydown', function (e) {
   q.value = '';
   q.dispatchEvent(new Event('input', { bubbles: true }));
   if (typeof toast === 'function') toast('已清空搜索');
+});
+
+/* 有未保存修改时，关闭/刷新页面前提醒 */
+window.__PG_UNLOAD_GUARD__ = true;
+window.addEventListener('beforeunload', function (e) {
+  if (!window.__PG_WEB__) return undefined;
+  try {
+    if (typeof editorState !== 'undefined' && editorState && editorState.dirty) {
+      e.preventDefault();
+      e.returnValue = '这条还有未保存的修改';
+      return e.returnValue;
+    }
+  } catch (err) {}
+  return undefined;
 });
