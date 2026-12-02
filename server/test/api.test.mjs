@@ -143,7 +143,15 @@ test('审计记录包含改动前后值', async () => {
 test('回滚预览给出字段差异，回滚后标题恢复', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   const aud = await api('/api/audit?node=n1', { cookie: a.cookie });
-  const upd = aud.json.items.find((x) => x.action === 'node.update');
+  // 找"标题被改过"的那条历史（字段编辑也会产生 node.update，不能随便取第一条）
+  const upd = aud.json.items.filter((x) => x.action === 'node.update').find((x) => {
+    try {
+      const b = JSON.parse(x.before_json || '{}');
+      const af = JSON.parse(x.after_json || '{}');
+      return b.title !== af.title;
+    } catch (e) { return false; }
+  });
+  assert.ok(upd, '应当能找到改过标题的历史');
   const pv = await api('/api/rollback/preview?auditId=' + upd.id, { cookie: a.cookie });
   assert.equal(pv.status, 200);
   assert.ok(pv.json.diffs.length >= 1);
