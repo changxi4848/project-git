@@ -1430,3 +1430,17 @@ body.files-open .rtabs .rt{font-size:12px; padding:4px 8px}
 .fb-row.sel{background:#EAF2FB !important; border-color:#9DBBD9 !important}
 .fb-row.sel .fb-name{color:#12324F; font-weight:600}
 .pg-ctx-h{padding:4px 10px 6px; font-size:11px; color:#98A5B1; border-bottom:1px solid #EEF2F7; margin-bottom:2px}
+
+
+/* recent 五列：把「看改动」放进行内，不再换行溢出 */
+#panel .recent-row{grid-template-columns:44px 60px 76px minmax(0,1fr) auto}
+#panel .recent-row .btn{height:19px; padding:0 6px; font-size:10.5px; white-space:nowrap; flex:0 0 auto}
+#panel .body{padding-left:6px !important; padding-right:6px !important}
+#panel .body h4{padding-left:0}
+#panel .recent-diff{margin:2px 0 6px; padding:6px 8px}
+
+/* 聊天工具条贴底，去掉下方多余空间 */
+#ask{padding-bottom:0 !important}
+#ask .floating-composer{margin:0 !important; padding:2px 12px 8px !important; border:0}
+#ask .ask-bar{padding:6px 12px 4px !important; border-top:0 !important}
+#ask .ask-hintline, #ask .ask-hint{margin:0 !important; padding:0 12px !important}

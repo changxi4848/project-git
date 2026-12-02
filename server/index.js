@@ -1526,6 +1526,9 @@ async function handleApi(req, res, url, user) {
     const guard = FILES.diskGuard();
     if (!guard.ok) return sendJson(res, 507, { error: guard.error });
     const name = decodeURIComponent(String(req.headers['x-file-name'] || url.searchParams.get('name') || ''));
+    let rel = '';
+    try { rel = decodeURIComponent(String(req.headers['x-file-path'] || '')); } catch (e) { rel = ''; }
+    const storedPath = (rel || name).replace(/^\/+/, '').slice(0, 400);
     if (!name) return sendJson(res, 400, { error: '缺少文件名' });
     const up = await FILES.receiveTmp(req);
     if (up.error) return sendJson(res, 400, { error: up.error });
@@ -1534,7 +1537,7 @@ async function handleApi(req, res, url, user) {
     const id = 'pf_' + crypto.randomBytes(8).toString('hex');
     db.prepare(`INSERT INTO pending_files (id, at, name, size, mime, sha256, status, uploader_id, uploader_name)
                 VALUES (?, ?, ?, ?, ?, ?, 'new', ?, ?)`)
-      .run(id, new Date().toISOString(), name, up.size, FILES.mimeOf(name), up.sha256, user.id, user.name || user.email);
+      .run(id, new Date().toISOString(), storedPath, up.size, FILES.mimeOf(name), up.sha256, user.id, user.name || user.email);
     FILES.logEvent(db, { user, action: 'pending.upload', fileId: null, size: up.size, meta: { name } });
     return sendJson(res, 200, { ok: true, id, name, size: up.size, status: 'new' });
   }

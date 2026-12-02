@@ -18,7 +18,7 @@
     trunkCardW: 256,
     trunkSideGap: 44,
     hGap: 28,
-    levelGap: 112,
+    levelGap: 96,
     busOffset: 28,
     matW: 178,
     matH: 34,

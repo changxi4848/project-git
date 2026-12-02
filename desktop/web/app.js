@@ -13,7 +13,7 @@ const TYPE_NAME = { decision: '决策', output: '产出', plan: '方案', retro:
 
 const CARD_W = 230, CARD_H1 = 136, CARD_H2 = 158, CARD_R = 10;
 const MAT_H = 46, MAT_GAP = 6;
-const GAP_X = 186, GAP_Y = 190;
+const GAP_X = 176, GAP_Y = 150;
 
 let S = { projects: [], types: [], nodes: [], edges: [] };
 let lastSearchTerm = '';
@@ -931,6 +931,8 @@ function bindUI() {
       askInput.style.height = Math.min(150, Math.max(34, askInput.scrollHeight)) + 'px';
     };
     askInput.addEventListener('input', grow);
+    askInput.addEventListener('keyup', grow);
+    askInput.addEventListener('paste', () => setTimeout(grow, 30));
     askInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitAsk(); setTimeout(grow, 30); return; }
       if (e.key === 'Escape') closeAsk();
@@ -4923,7 +4925,12 @@ function showNodeMenu(x, y, id) {
     if (!a) return;
     m.remove();
     if (a === 'detail') { select(id); switchRight('detail'); return; }
-    if (a === 'open') { const t = S.nodes.find(function (k) { return k.id === id; }); openPreview(t); return; }
+    if (a === 'open') {
+      if (window.__PG_WEB__) { openNodeFiles(id); return; }
+      const t = S.nodes.find(function (k) { return k.id === id; });
+      openPreview(t);
+      return;
+    }
     if (a === 'expand') {
       const kids = S.nodes.filter(function (k) { return (k.parent === id || (k.parents || []).indexOf(id) >= 0); });
       toast(kids.length ? ('下游 ' + kids.length + ' 条：' + kids.map(function (k) { return k.title; }).slice(0, 3).join('、') + (kids.length > 3 ? ' 等' : '')) : '这条没有下游');
@@ -6121,7 +6128,11 @@ async function uploadToPending(files) {
     try {
       const r = await fetch('/api/pending/upload', {
         method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(f.name) },
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-File-Name': encodeURIComponent(f.name),
+          'X-File-Path': encodeURIComponent(f.__relPath || f.name),
+        },
         body: f,
       }).then((x) => x.json());
       if (r && r.error) { fail++; if (!firstErr) firstErr = r.error; }
@@ -6259,6 +6270,39 @@ function reportClient(kind, data) {
   } catch (e) {}
 }
 
+/* 把拖进来的目录递归展开成文件列表（支持整个文件夹） */
+async function collectDropped(dt) {
+  const items = dt && dt.items ? Array.prototype.slice.call(dt.items) : [];
+  const out = [];
+  const readAll = (reader) => new Promise((resolve) => {
+    const acc = [];
+    const step = () => reader.readEntries((batch) => {
+      if (!batch.length) return resolve(acc);
+      acc.push.apply(acc, batch);
+      step();
+    }, () => resolve(acc));
+    step();
+  });
+  const walk = async (entry, prefix) => {
+    if (!entry) return;
+    if (entry.isFile) {
+      const file = await new Promise((res, rej) => entry.file(res, rej)).catch(() => null);
+      if (file) { try { file.__relPath = prefix + file.name; } catch (e) {} out.push(file); }
+      return;
+    }
+    if (entry.isDirectory) {
+      if (out.length > 300) return;
+      const kids = await readAll(entry.createReader());
+      for (const k of kids) await walk(k, prefix + entry.name + '/');
+    }
+  };
+  for (const it of items) {
+    const entry = it.webkitGetAsEntry ? it.webkitGetAsEntry() : null;
+    if (entry) await walk(entry, '');
+  }
+  return out;
+}
+
 /* 全屏投放层：只有拖文件进窗口才出现 */
 function initDropOverlay() {
   if (document.getElementById('pg-drop-overlay')) return;
@@ -6275,16 +6319,27 @@ function initDropOverlay() {
     if (dt.types && Array.prototype.indexOf.call(dt.types, 'Files') >= 0) return true;
     return !!(dt.items && Array.prototype.some.call(dt.items, (i) => i.kind === 'file'));
   };
-  const handleDrop = (e) => {
+  const handleDrop = async (e) => {
     e.preventDefault();
     e.stopPropagation();
     depth = 0;
     ov.classList.remove('on');
     let files = [];
     try { files = Array.prototype.slice.call((e.dataTransfer && e.dataTransfer.files) || []); } catch (err) { files = []; }
-    reportClient('drop', { count: files.length, types: (e.dataTransfer && e.dataTransfer.types) ? Array.prototype.slice.call(e.dataTransfer.types) : null });
-    if (files.length) flyToDock(files, e.clientX, e.clientY);
-    else toast('没有读到文件，请从资源管理器中拖单个文件（文件夹不支持）');
+    let expanded = null;
+    try {
+      if (e.dataTransfer && e.dataTransfer.items && e.dataTransfer.items.length) {
+        expanded = await collectDropped(e.dataTransfer);
+      }
+    } catch (err) {}
+    const list = (expanded && expanded.length) ? expanded : files;
+    reportClient('drop', { count: list.length, types: (e.dataTransfer && e.dataTransfer.types) ? Array.prototype.slice.call(e.dataTransfer.types) : null });
+    if (list.length) {
+      if (list.length > 200) toast('文件较多（' + list.length + ' 个），会逐个上传，请稍候');
+      flyToDock(list, e.clientX, e.clientY);
+    } else {
+      toast('没有读到文件，试试拖文件或文件夹，别拖快捷方式');
+    }
   };
 
   window.addEventListener('dragenter', (e) => {
