@@ -1725,6 +1725,17 @@ window.addEventListener('DOMContentLoaded', () => {
 
 
 /* ================= 右栏切换与点击语义 ================= */
+function showDetailEmpty() {
+  const title = document.getElementById('p-title');
+  const meta = document.getElementById('p-meta');
+  const body = document.getElementById('p-body');
+  if (title) title.textContent = '节点详情';
+  if (meta) meta.textContent = '还没有选中记录';
+  if (!body) return;
+  body.innerHTML = '';
+  body.appendChild(emptyState('在画布上点一条记录', '这里会显示它的简介、出处、字段和修改历史'));
+}
+
 function switchRight(which) {
   const right = document.getElementById('right');
   if (right && right.classList.contains('collapsed')) {
@@ -1736,6 +1747,7 @@ function switchRight(which) {
   const panel = document.getElementById('panel');
   const ask = document.getElementById('ask');
   if (panel) panel.classList.toggle('hidden', which !== 'detail');
+  if (which === 'detail' && !selected) showDetailEmpty();
   if (ask) ask.style.display = which === 'chat' ? 'flex' : 'none';
   document.querySelectorAll('.rtabs .rt').forEach((el) => {
     el.classList.toggle('on', el.dataset.rt === which);

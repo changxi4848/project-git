@@ -356,6 +356,15 @@ const SHIM = `
     setTimeout(function () { try { var b = document.getElementById('rail-inbox'); if (b) b.click(); } catch (e) {} }, 2400);
   }
 
+  if (location.search.indexOf('tab=detail') >= 0) {
+    setTimeout(function () {
+      try {
+        var t = Array.prototype.find.call(document.querySelectorAll('.rtabs .rt'), function (x) { return x.textContent.indexOf('节点详情') >= 0; });
+        if (t) t.click();
+      } catch (e) {}
+    }, 2400);
+  }
+
   if (location.search.indexOf('railoff=1') >= 0) {
     setTimeout(function () { try { document.body.classList.add('pg-rail-off'); } catch (e) {} }, 2400);
   }
