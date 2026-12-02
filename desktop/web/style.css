@@ -695,3 +695,11 @@ textarea:focus, input:focus{border-color:#B9C4D6}
 .pg-sync-row input{margin:0; flex:0 0 auto}
 
 .pg-sync-plan-list{max-height:220px; overflow:auto; margin:6px 0 2px}
+
+/* 搜索结果 */
+.search-item{padding:6px 8px; border-radius:8px; cursor:pointer}
+.search-item:hover{background:#F3F7FC}
+.search-hit{cursor:pointer}
+.search-snippet{font-size:11.5px; color:#6B7785; margin-top:2px; line-height:1.5}
+.search-snippet mark{background:#FFF1B8; color:#7A4B00; border-radius:3px; padding:0 1px}
+.search-proj{color:#98A5B1; margin-left:6px; font-size:10.5px}

@@ -2795,56 +2795,64 @@ window.addEventListener('DOMContentLoaded', function () {
 
 
 /* ================= 全局搜索（输入框） ================= */
-async function runSearch(q) {
+async function runSearch(q, scopeAll) {
   if (!q) return;
   switchRight('detail');
   const title = document.getElementById('p-title');
   const meta = document.getElementById('p-meta');
   const body = document.getElementById('p-body');
   if (title) title.textContent = '搜索「' + q + '」';
-  if (meta) meta.textContent = '标题 / 简介 / 理由 / 原文片段';
+  if (meta) meta.textContent = scopeAll ? '全部项目' : '当前项目';
   if (body) body.innerHTML = '<div class="loading">搜索中…</div>';
 
-  const low = q.toLowerCase();
-  const local = S.nodes.filter((n) => n.project === curProject && n.status !== 'deleted').filter((n) => (
-    String(n.title || '').toLowerCase().includes(low) ||
-    String(n.summary || '').toLowerCase().includes(low) ||
-    String((n.extra && n.extra['理由']) || '').toLowerCase().includes(low) ||
-    String((n.source && n.source.excerpt) || '').toLowerCase().includes(low)
-  ));
-  let remote = [];
+  let hits = [];
   try {
-    const r = await window.api.search({ q: q });
-    remote = (r && r.hits) || [];
-  } catch (e) {}
+    const r = await window.api.search({ q: q, project: scopeAll ? '' : curProject });
+    hits = (r && r.hits) || [];
+  } catch (e) {
+    hits = [];
+  }
+
+  const FIELD_CN = { title: '标题', summary: '简介', reason: '理由', excerpt: '原文' };
+  const esc = (x) => esc2(x).replace(new RegExp(escapeReg(q), 'gi'), (m) => '<mark>' + m + '</mark>');
 
   if (body) body.innerHTML = '';
-  const push = (n, tag) => {
+  const bar = document.createElement('div');
+  bar.className = 'pg-row';
+  bar.style.marginBottom = '6px';
+  bar.innerHTML = '<label style="font-size:11.5px;color:#5B6673;display:flex;align-items:center;gap:6px">'
+    + '<input type="checkbox" id="pg-s-all"' + (scopeAll ? ' checked' : '') + '> 搜索全部项目</label>';
+  if (body) body.appendChild(bar);
+  const all = bar.querySelector('#pg-s-all');
+  all.onchange = () => runSearch(q, all.checked);
+
+  if (!hits.length) {
+    if (body) body.appendChild(div('summary', '没有匹配。换个词，或勾选"搜索全部项目"。'));
+  } else if (body) {
+    body.appendChild(h4(hits.length + ' 条结果'));
+  }
+  hits.forEach((h) => {
     const row = document.createElement('div');
-    row.className = 'res-row';
-    row.style.cursor = 'pointer';
-    row.innerHTML = '<span class="res-name">' + esc2(n.title || n.id) + '</span>'
-      + '<span class="res-size">' + esc2(tag) + '</span>';
-    row.onclick = () => { select(n.id); focusNode(n.id); };
-    if (body) body.appendChild(row);
-  };
-  if (!local.length && !remote.length) {
-    if (body) body.appendChild(div('summary', '没有匹配。换个词，或确认是否在当前项目里。'));
-  }
-  if (local.length) {
-    if (body) body.appendChild(h4('当前项目 · ' + local.length + ' 条'));
-    local.forEach((n) => push(n, TYPE_NAME[n.type] || n.type));
-  }
-  if (remote.length) {
-    if (body) body.appendChild(h4('全文检索 · ' + remote.length + ' 条'));
-    remote.slice(0, 20).forEach((hit) => {
-      const n = S.nodes.find((x) => x.id === (hit.id || hit.nodeId));
-      if (n) push(n, '正文命中');
-    });
-  }
+    row.className = 'res-row search-hit';
+    row.innerHTML = '<span class="res-name">' + esc(h.title || h.id) + '</span>'
+      + '<span class="res-size">' + (FIELD_CN[h.field] || h.field) + '</span>';
+    const sub = document.createElement('div');
+    sub.className = 'search-snippet';
+    sub.innerHTML = esc(h.snippet || '') + (scopeAll ? '<span class="search-proj">' + esc2(h.projectName || '') + '</span>' : '');
+    const wrap = document.createElement('div');
+    wrap.className = 'search-item';
+    wrap.appendChild(row);
+    wrap.appendChild(sub);
+    wrap.onclick = () => { select(h.id); if (typeof gotoNode === 'function') gotoNode(h.id); };
+    if (body) body.appendChild(wrap);
+  });
   const panel = document.getElementById('panel');
   if (panel) panel.classList.remove('hidden');
 }
+
+window.__PG_SEARCH__ = runSearch;
+
+function escapeReg(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 window.addEventListener('DOMContentLoaded', function () {
   if (!window.__PG_WEB__) return;

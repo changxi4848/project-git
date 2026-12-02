@@ -159,6 +159,22 @@ test('未读：别人改过之后我的未读数 +1，读掉归零', async () =>
   assert.equal(afterRead.json.count, 0);
 });
 
+test('检索：标题命中排在前并带片段，支持按项目过滤', async () => {
+  const a = await login('admin@test', 'test-admin-pass');
+  const r = await api('/api/search?q=PCB', { cookie: a.cookie });
+  assert.equal(r.status, 200);
+  assert.ok(r.json.hits.length >= 1, '应当有命中');
+  assert.equal(r.json.hits[0].field, 'title', '标题命中应排第一');
+  assert.ok(r.json.hits[0].snippet.toLowerCase().includes('pcb'), '片段应包含关键词');
+  assert.ok(r.json.hits[0].projectName, '应带项目名，便于跨项目展示');
+
+  const other = await api('/api/search?q=PCB&project=p_不存在', { cookie: a.cookie });
+  assert.equal(other.json.hits.length, 0, '按项目过滤后应为空');
+
+  const empty = await api('/api/search?q=', { cookie: a.cookie });
+  assert.equal(empty.json.hits.length, 0, '空关键词返回空');
+});
+
 test('同步差异：管理员可看，只读 403，结构完整', async () => {
   const a = await login('admin@test', 'test-admin-pass');
   const r = await api('/api/sync/diff', { cookie: a.cookie });

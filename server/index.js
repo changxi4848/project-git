@@ -171,7 +171,7 @@ const SHIM = `
     qaInfo: () => J('/api/qa-info'),
     qaConfig: () => J('/api/qa-config'),
     setQaConfig: () => ({ error: '请在服务端配置模型' }),
-    search: (p) => J('/api/search?q=' + encodeURIComponent((p && p.q) || '')),
+    search: (p) => J('/api/search?q=' + encodeURIComponent((p && p.q) || '') + '&project=' + encodeURIComponent((p && p.project) || '')),
     edit: (p) => {
       const patch = p.patch || {};
       if (p.op === 'summary') patch.summary = p.summary;
@@ -270,6 +270,17 @@ const SHIM = `
     };
   }
 
+  const qParam = new URLSearchParams(location.search).get('q');
+  if (qParam) {
+    setTimeout(function () {
+      try {
+        var inp = document.getElementById('rail-q');
+        if (inp) inp.value = qParam;
+        window.__PG_SEARCH__ && window.__PG_SEARCH__(qParam, true);
+      } catch (e) {}
+    }, 1600);
+  }
+
   const gotoId = new URLSearchParams(location.search).get('goto');
   if (gotoId) {
     setTimeout(function () { try { window.__PG_GOTO__ && window.__PG_GOTO__(gotoId); } catch (e) {} }, 1800);
@@ -298,6 +309,53 @@ const SHIM = `
 function authOf(req) {
   const cookies = AUTH.parseCookies(req);
   return AUTH.userFromToken(db, cookies[AUTH.COOKIE]);
+}
+
+/* ---------- 检索：打分 + 命中片段 ---------- */
+function snippetAround(text, q, width) {
+  const t = String(text || '');
+  const i = t.toLowerCase().indexOf(String(q).toLowerCase());
+  if (i < 0) return '';
+  const w = width || 26;
+  const start = Math.max(0, i - w);
+  const end = Math.min(t.length, i + q.length + w);
+  return (start > 0 ? '…' : '') + t.slice(start, end).replace(/\s+/g, ' ') + (end < t.length ? '…' : '');
+}
+
+function searchNodes(q, projectId) {
+  const needle = String(q || '').trim();
+  if (!needle) return [];
+  const low = needle.toLowerCase();
+  const state = DB.loadState(db);
+  const projectName = new Map(state.projects.map((p) => [p.id, p.name]));
+  const out = [];
+  state.nodes.forEach((n) => {
+    if (projectId && n.project !== projectId) return;
+    const fields = [
+      ['title', n.title, 12],
+      ['summary', n.summary, 6],
+      ['reason', n.extra && n.extra['理由'], 4],
+      ['excerpt', n.source && n.source.excerpt, 3],
+    ];
+    let best = null;
+    fields.forEach(([name, val, weight]) => {
+      const v = String(val || '');
+      if (!v) return;
+      const idx = v.toLowerCase().indexOf(low);
+      if (idx < 0) return;
+      const score = weight + (idx === 0 ? 3 : 0);
+      if (!best || score > best.score) best = { field: name, score, snippet: snippetAround(v, needle) };
+    });
+    if (!best) return;
+    out.push({
+      id: n.id, title: n.title, type: n.type, status: n.status,
+      projectId: n.project, projectName: projectName.get(n.project) || n.project,
+      field: best.field, score: best.score, snippet: best.snippet,
+      updatedAt: n._updatedAt || null,
+    });
+  });
+  out.sort((a, b) => (b.score - a.score) || String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+  return out.slice(0, 50);
 }
 
 /* ---------- 导出模型（与桌面版同构） ---------- */
@@ -639,7 +697,8 @@ async function handleApi(req, res, url, user) {
   }
   if (p === '/api/search') {
     const q = String(url.searchParams.get('q') || '');
-    return sendJson(res, 200, { hits: engine.search(q, DB.loadState(db), 20) });
+    const pid = url.searchParams.get('project') || null;
+    return sendJson(res, 200, { q, hits: searchNodes(q, pid) });
   }
 
   /* 资源 */
