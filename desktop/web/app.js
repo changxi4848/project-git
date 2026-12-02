@@ -805,6 +805,41 @@ function select(id) {
 
   const body = $('#p-body'); body.innerHTML = '';
 
+  // 上游链：从起点到这条
+  const parentOf2 = (x) => x.parent || (x.parents && x.parents[0]) || null;
+  const chain = [];
+  let cur = n, guard = 0;
+  while (cur && guard++ < 20) {
+    const pid = parentOf2(cur);
+    const p = pid ? S.nodes.find((x) => x.id === pid) : null;
+    if (!p) break;
+    chain.unshift(p);
+    cur = p;
+  }
+  if (chain.length) {
+    const chainBox = document.createElement('div');
+    chainBox.className = 'pg-chain';
+    const label = document.createElement('span');
+    label.className = 'pg-chain-l';
+    label.textContent = '从这来';
+    chainBox.appendChild(label);
+    chain.slice(-6).forEach((x, i) => {
+      if (i > 0) {
+        const sep = document.createElement('span');
+        sep.className = 'pg-chain-sep';
+        sep.textContent = '›';
+        chainBox.appendChild(sep);
+      }
+      const link = document.createElement('a');
+      link.className = 'pg-chain-a';
+      link.href = 'javascript:void 0';
+      link.textContent = x.title;
+      link.onclick = () => gotoNode(x.id);
+      chainBox.appendChild(link);
+    });
+    body.appendChild(chainBox);
+  }
+
   // 前后关系：后来接了什么 / 有没有后继
   const childOf = (x) => x.parent || (x.parents && x.parents[0]) || null;
   const kids = S.nodes
