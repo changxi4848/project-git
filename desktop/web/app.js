@@ -106,6 +106,10 @@ function setProject(id) {
     }
   } catch (e) {}
 
+  try {
+    clearTimeout(window.__PG_CAM_T__);
+    if (curProject === id) { /* 同一项目不用存 */ } else if (curProject) { saveCam(curProject); }
+  } catch (e) {}
   curProject = id; selected = null; hovered = null;
   $('#panel').classList.add('hidden');
   renderTabs(); rebuild();
@@ -287,11 +291,12 @@ function glideToCenter(ms) {
 }
 
 /* 相机按项目记忆（位置 + 倍率） */
-function camKey() { return 'pg.cam.' + (curProject || '_'); }
-function saveCam() {
+function camKey(pid) { return 'pg.cam.' + ((pid || curProject) || '_'); }
+function saveCam(pid) {
   try {
-    if (!curProject) return;
-    localStorage.setItem(camKey(), JSON.stringify({ x: cam.x, y: cam.y, k: cam.k }));
+    const p = pid || curProject;
+    if (!p) return;
+    localStorage.setItem(camKey(p), JSON.stringify({ x: cam.x, y: cam.y, k: cam.k }));
   } catch (e) {}
 }
 function restoreCam() {
@@ -842,7 +847,8 @@ function pick(sx, sy) {
 function bindUI() {
   canvas.addEventListener('wheel', (e) => {
     clearTimeout(window.__PG_CAM_T__);
-    window.__PG_CAM_T__ = setTimeout(() => { if (window.__PG_SAVE_CAM__) window.__PG_SAVE_CAM__(); }, 400);
+    const camPid = curProject;
+    window.__PG_CAM_T__ = setTimeout(() => { if (window.__PG_SAVE_CAM__) window.__PG_SAVE_CAM__(camPid); }, 400);
     userMovedCam = true;
     e.preventDefault();
     const k2 = clamp(cam.k * Math.exp(-e.deltaY * 0.0012), 0.2, 3);
@@ -878,6 +884,7 @@ function bindUI() {
 
   window.addEventListener('mouseup', () => { panning = null; if (window.__PG_SAVE_CAM__) window.__PG_SAVE_CAM__(); });
 window.addEventListener('blur', () => { if (window.__PG_SAVE_CAM__) window.__PG_SAVE_CAM__(); });
+window.addEventListener('beforeunload', () => { if (window.__PG_SAVE_CAM__) window.__PG_SAVE_CAM__(); });
 
   canvas.addEventListener('contextmenu', (e) => {
     const it = pick(e.offsetX, e.offsetY);
@@ -6980,3 +6987,17 @@ window.__PG_CAM_GET__ = function () {
 
 window.__PG_SWITCH__ = function (id) { setProject(id); };
 window.__PG_PROJECTS__ = function () { return (S.projects || []).slice(); };
+
+/* 相机自动落盘：800ms 检查一次，位置变了就写进当前项目的记忆 */
+let camLastSig = '';
+function camAutoTick() {
+  try {
+    const sig = curProject + '|' + Math.round(cam.x) + ',' + Math.round(cam.y) + ',' + cam.k.toFixed(3);
+    if (curProject && sig !== camLastSig) {
+      camLastSig = sig;
+      saveCam(curProject);
+    }
+  } catch (e) {}
+}
+setInterval(camAutoTick, 800);
+window.addEventListener('DOMContentLoaded', function () { setTimeout(camAutoTick, 1200); });

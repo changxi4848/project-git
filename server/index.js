@@ -721,6 +721,25 @@ const SHIM = `
     }, 2200);
   }
 
+  if (location.search.indexOf('camtest2=1') >= 0) {
+    setTimeout(function () {
+      try {
+        window.__PG_CAM_SET__(200, 120, 0.7);
+        var tabs = document.querySelectorAll('#tabs .tab');
+        if (tabs.length < 2) { document.title = 'CAMTEST2 need tabs'; return; }
+        var before = window.__PG_CAM_GET__();
+        tabs[1].click();
+        setTimeout(function () {
+          var mid = window.__PG_CAM_GET__();
+          document.querySelectorAll('#tabs .tab')[0].click();
+          setTimeout(function () {
+            document.title = 'CAMTEST2 before[' + before + '] mid[' + mid + '] after[' + window.__PG_CAM_GET__() + ']';
+          }, 1000);
+        }, 1000);
+      } catch (e) { document.title = 'CAMTEST2ERR ' + e.message; }
+    }, 2800);
+  }
+
   if (location.search.indexOf('camtest=1') >= 0) {
     setTimeout(function () {
       try {
