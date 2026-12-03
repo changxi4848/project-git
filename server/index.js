@@ -772,6 +772,12 @@ const SHIM = `
     }, 2600);
   }
 
+  if (location.search.indexOf('searchdlg=1') >= 0) {
+    setTimeout(function () {
+      try { var b = document.getElementById('rail-search-open'); if (b) b.click(); } catch (e) {}
+    }, 2500);
+  }
+
   if (location.search.indexOf('footdbg=1') >= 0) {
     setTimeout(function () {
       try {

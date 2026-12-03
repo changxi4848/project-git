@@ -2368,7 +2368,7 @@ window.addEventListener('DOMContentLoaded', () => {
     return;
     const vn = S.nodes.filter((n) => n.project === curProject && n.status !== 'deleted');
     const low = q.toLowerCase();
-    const hits = vn.filter((n) => (
+    const hits = vn.filter((n) => (!onlySource || !!(n.source && n.source.file)) && (
       String(n.title || '').toLowerCase().includes(low) ||
       String(n.summary || '').toLowerCase().includes(low) ||
       String((n.extra && n.extra['理由']) || '').toLowerCase().includes(low) ||
@@ -6050,6 +6050,13 @@ function renderProfilePage(box) {
   const me = (window.__PG_ME__ && window.__PG_ME__()) || {};
   const roleName = { admin: '管理员', editor: '可编辑', viewer: '只读' }[me.role] || me.role;
 
+  const quick = pageSection(box, '快捷入口', '设置、模型（仅管理员）都在这里');
+  const qb = document.createElement('button');
+  qb.className = 'btn ghost small';
+  qb.textContent = '⚙ 设置';
+  qb.onclick = () => openPageTab('settings');
+  quick.appendChild(qb);
+
   const info = pageSection(box, '基本信息');
   info.innerHTML += '<div class="pg-page-row"><label>邮箱</label><span>' + esc2(me.email || '-') + '</span></div>'
     + '<div class="pg-page-row"><label>身份</label><span>' + esc2(roleName) + (me.isRoot ? '（0 号账户）' : '') + '</span></div>'
@@ -6830,7 +6837,7 @@ function pgAlert(message) {
 }
 
 /* 左栏搜索：可跨项目 */
-function doRailSearch(q, allProjects) {
+function doRailSearch(q, allProjects, onlySource) {
   const low = q.toLowerCase();
   const vn = (S.nodes || []).filter((n) => n.status !== 'deleted' && (allProjects || n.project === curProject));
   const hits = vn.filter((n) => (
@@ -7030,3 +7037,54 @@ function camAutoTick() {
 }
 setInterval(camAutoTick, 800);
 window.addEventListener('DOMContentLoaded', function () { setTimeout(camAutoTick, 1200); });
+
+/* 搜索面板：点击左栏搜索入口打开 */
+function openSearchPanel() {
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg pg-dlg2 search-dlg';
+  box.innerHTML = '<h3>搜索</h3>'
+    + '<div class="pg-dlg-sub">在标题、简介、理由和原文摘录里找</div>'
+    + '<div class="pg-dlg-body">'
+    + '<label class="pd-f"><span>关键词</span><input id="sd-q" class="pg-mini" placeholder="例如：串口 / 放弃 / 8ms"></label>'
+    + '<label class="pd-f"><span>范围</span><select id="sd-scope" class="pg-mini">'
+    + '<option value="cur">当前项目</option><option value="all">全部项目</option></select></label>'
+    + '<label class="pd-f pd-f-chk"><input type="checkbox" id="sd-src"><span>只看有原文的条目</span></label>'
+    + '</div>'
+    + '<div class="pg-dlg-actions"><button class="btn primary small" data-a="go">搜索</button>'
+    + '<button class="btn ghost small" data-a="close">取消</button></div>';
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  const q = box.querySelector('#sd-q');
+  const scope = box.querySelector('#sd-scope');
+  const onlySrc = box.querySelector('#sd-src');
+  try { const last = localStorage.getItem('pg.search.scope'); if (last) scope.value = last; } catch (e) {}
+  setTimeout(() => q.focus(), 40);
+  const run = () => {
+    const v = String(q.value || '').trim();
+    if (!v) { q.focus(); return; }
+    try { localStorage.setItem('pg.search.scope', scope.value); } catch (e) {}
+    mask.remove();
+    doRailSearch(v, scope.value === 'all', onlySrc.checked);
+  };
+  box.querySelector('[data-a="go"]').onclick = run;
+  box.querySelector('[data-a="close"]').onclick = () => mask.remove();
+  mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); run(); }
+    if (e.key === 'Escape') mask.remove();
+  });
+}
+
+/* 左栏搜索入口 */
+window.addEventListener('DOMContentLoaded', function () {
+  const open = document.getElementById('rail-search-open');
+  if (open) open.onclick = openSearchPanel;
+  document.addEventListener('keydown', function (e) {
+    if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
+      e.preventDefault();
+      openSearchPanel();
+    }
+  });
+});

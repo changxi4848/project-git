@@ -13,9 +13,7 @@
   <aside class="left">
     <div class="brand"><i class="logo"></i><b>项目Git</b><span id="proj-count"></span></div>
     <div class="rail-search-top">
-      <span class="rs-ic">⌕</span>
-      <textarea id="rail-q" rows="1" name="pg-search" placeholder="搜索条目 / 简介" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-autocomplete="none"></textarea>
-      <select id="rail-scope" title="搜索范围"><option value="cur">当前项目</option><option value="all">全部项目</option></select>
+      <button id="rail-search-open" class="rail-search-btn"><span class="rs-ic">⌕</span><span class="rs-txt">搜索条目 / 简介</span><span class="rs-kbd">↵</span></button>
     </div>
     <div class="rail-sec">
       <div class="rail-t">项目 <b id="rail-new" title="新建项目">＋</b></div>
@@ -33,7 +31,6 @@
       <div class="rn rn-pending" id="rail-pending"><i>↓</i>待处理<b id="pending-n" class="n"></b></div>
     </div>
     <div class="rail-foot">
-      <button id="btn-set" class="btn ghost small" title="设置">⚙ 设置</button>
       <span id="ver">v1.0</span>
     </div>
   </aside>
