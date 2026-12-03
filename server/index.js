@@ -19,6 +19,19 @@ const qa = require('../desktop/qa');
 const engine = require('../desktop/engine');
 const TPL = require('../desktop/export-template');
 
+/* ---------- 服务配置：优先环境变量，其次仓库根目录 setup.json ---------- */
+const SETUP_FILE = path.join(__dirname, '..', 'setup.json');
+let SETUP = {};
+try { if (fs.existsSync(SETUP_FILE)) SETUP = JSON.parse(fs.readFileSync(SETUP_FILE, 'utf8')) || {}; } catch (e) { SETUP = {}; }
+const applySetup = (envKey, key) => {
+  if (!process.env[envKey] && SETUP[key] != null && SETUP[key] !== '') process.env[envKey] = String(SETUP[key]);
+};
+applySetup('PG_WEB_HOST', 'host');
+applySetup('PG_WEB_PORT', 'port');
+applySetup('PG_ROOT_EMAIL', 'rootEmail');
+applySetup('PG_ROOT_PASSWORD', 'rootPassword');
+applySetup('PG_DATA_DIR', 'dataDir');
+
 const PORT = Number(process.env.PG_WEB_PORT || 8787);
 const HOST = process.env.PG_WEB_HOST || '127.0.0.1';
 const WEB_DIR = path.resolve(__dirname, '..', 'desktop', 'web');
