@@ -2019,3 +2019,107 @@ input:focus,textarea:focus,select:focus{outline:none !important; border-color:va
 @media (max-width: 900px){ #pg-drop{left:12px !important} #pg-dock{left:12px !important} }
 .left .rail-t{background:rgba(0,0,0,.22) !important}
 .left .brand{background:#082347 !important}
+
+/* ==========================================================================
+   主题 v5：左栏提亮到"皇家蓝"、细节对齐参考控制台
+   参考：侧栏 #1E63C6 → #17539F，内容区白，卡片浅边，文字三档灰
+   ========================================================================== */
+:root{
+  --v5-rail-1:#2066C8;      /* 侧栏上：更亮的皇家蓝 */
+  --v5-rail-2:#17509E;      /* 侧栏下 */
+  --v5-rail-band:#1B5AB4;   /* 品牌/底部带 */
+  --v5-rail-line:rgba(255,255,255,.20);
+  --v5-rail-text:#FFFFFF;
+  --v5-rail-dim:#D6E4F7;    /* 次文字：够亮但不满白 */
+  --v5-rail-label:#A9C6EA;  /* 分区标题 */
+  --v5-rail-hover:rgba(255,255,255,.13);
+  --v5-rail-active:rgba(255,255,255,.22);
+  --v5-workspace:#F4F6FA;
+  --v5-canvas:#E9EEF6;
+  --v5-card:#FFFFFF;
+  --v5-line:#E6EBF2;
+  --v5-line2:#EFF3F8;
+  --v5-ink:#1F2937;
+  --v5-ink2:#54657A;
+  --v5-ink3:#6B7C90;
+  --v5-accent:#1A6BD1;
+  --v5-accent-hover:#155BB4;
+  --v5-accent-soft:#E8F0FB;
+}
+
+/* ---- 左栏提亮 ---- */
+.left{background:linear-gradient(180deg, var(--v5-rail-1) 0%, var(--v5-rail-2) 100%) !important;
+  box-shadow:2px 0 16px rgba(14,40,80,.16) !important; border-right:1px solid rgba(0,0,0,.10) !important}
+.left .brand{background:var(--v5-rail-band) !important; border-bottom:1px solid var(--v5-rail-line) !important}
+.left .rail-t{background:rgba(0,0,0,.10) !important; color:var(--v5-rail-label) !important;
+  border-top:1px solid var(--v5-rail-line) !important; border-bottom:1px solid var(--v5-rail-line) !important}
+.left .rail-foot{background:var(--v5-rail-band) !important; border-top:1px solid var(--v5-rail-line) !important}
+.left .rail-me .me-name{color:#fff !important}
+.left .rail-me .me-ava{background:rgba(255,255,255,.20) !important}
+.left .rn{color:var(--v5-rail-dim) !important}
+.left .rn i{color:var(--v5-rail-label) !important}
+.left .rn:hover{background:var(--v5-rail-hover) !important; color:#fff !important}
+.left .rn.on{background:var(--v5-rail-active) !important; color:#fff !important}
+.left .rn .n{background:rgba(255,255,255,.26) !important; color:#fff !important}
+.left .tabs .tab{background:rgba(255,255,255,.10) !important; border:1px solid rgba(255,255,255,.18) !important}
+.left .tabs .tab:hover{background:rgba(255,255,255,.17) !important; border-color:rgba(255,255,255,.30) !important}
+.left .tabs .tab.on{background:var(--v5-rail-active) !important; border-color:rgba(255,255,255,.46) !important;
+  box-shadow:inset 3px 0 0 #9EC6FF !important}
+.left .tabs .tab .cnt,.left .tabs .tab .cnt-date{color:#C9DCF4 !important}
+.left .rail-search input,.left .rail-search textarea{background:rgba(255,255,255,.14) !important;
+  border:1px solid rgba(255,255,255,.24) !important; color:#fff !important}
+.left .rail-search input::placeholder,.left .rail-search textarea::placeholder{color:#BBD2EE !important}
+.left .rail-foot .btn{background:rgba(255,255,255,.14) !important; border-color:rgba(255,255,255,.24) !important}
+.left #ver{color:#C9DCF4 !important}
+
+/* ---- 顶部标签：改成参考图的"浅蓝药丸" ---- */
+.tabbar{background:#fff !important; border-bottom:1px solid var(--v5-line) !important}
+.ftab{color:var(--v5-ink2) !important}
+.ftab:hover{background:var(--v5-accent-soft) !important; color:var(--v5-accent) !important}
+.ftab.on{background:var(--v5-accent-soft) !important; border:1px solid #CFE0F6 !important;
+  border-bottom-color:#CFE0F6 !important; color:var(--v5-accent) !important; box-shadow:none !important}
+.ftab.on .ic{color:var(--v5-accent) !important}
+
+/* ---- 右栏标签 ---- */
+.rtabs{background:#FBFDFF !important; border-bottom:1px solid var(--v5-line) !important}
+.rtabs .rt{color:var(--v5-ink2) !important}
+.rtabs .rt:hover{background:var(--v5-accent-soft) !important; color:var(--v5-accent) !important}
+.rtabs .rt.on{background:var(--v5-accent-soft) !important; color:var(--v5-accent) !important;
+  box-shadow:none !important; border-radius:8px}
+
+/* ---- 文字三档：对齐参考的标题/正文/次要 ---- */
+#p-title,#files-title,#inbox-title,#pending-title,.pg-dlg h3{color:var(--v5-ink) !important}
+#panel .body,#files .body,#pending .body{color:var(--v5-ink2) !important}
+.summary,.dt-sum,.pg-sum-block{color:var(--v5-ink) !important}
+.meta,.pg-tip,.pc-size,.fb-meta,.recent-time,.dt-k span,.dt-chain-row i{color:var(--v5-ink3) !important}
+.fb-name,.pd-name,.res-name,.dt-k b,.pd-l1 b{color:var(--v5-ink) !important}
+.dt-people{color:var(--v5-ink2) !important}
+
+/* ---- 卡片与行：浅边 + 极淡阴影 ---- */
+.fb-row,.pd-row,.res-row,.recent-row,.pending-card,.audit-row,.dt-file{
+  border:1px solid var(--v5-line) !important; box-shadow:0 1px 2px rgba(16,40,80,.04) !important}
+.fb-row:hover,.pd-row:hover,.res-row:hover,.dt-file:hover,.recent-row:hover{
+  background:#F8FBFF !important; border-color:#C9DDF4 !important; box-shadow:0 2px 8px rgba(16,40,80,.07) !important}
+.fb-row.fb-dir,.fb-row.fb-up{background:#F7FAFE !important; border-color:#DCE8F6 !important}
+.pg-page-sec{box-shadow:0 1px 3px rgba(16,40,80,.06) !important}
+
+/* ---- 按钮：参考图的实心蓝 + 白底灰边 ---- */
+.btn{border:1px solid #D3DFEE !important; color:var(--v5-ink2) !important; background:#fff !important}
+.btn:hover{background:#F5F9FF !important; border-color:#B7CFEA !important; color:var(--v5-accent) !important}
+.btn.primary{background:var(--v5-accent) !important; border-color:var(--v5-accent) !important; color:#fff !important;
+  box-shadow:0 1px 2px rgba(26,107,209,.28) !important}
+.btn.primary:hover{background:var(--v5-accent-hover) !important; border-color:var(--v5-accent-hover) !important}
+.btn.ghost{border-color:#D3DFEE !important; color:var(--v5-ink2) !important}
+
+/* ---- 输入框 ---- */
+input:not([type=checkbox]):not([type=radio]),textarea,select{border:1px solid #D3DFEE !important; color:var(--v5-ink) !important}
+input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important; box-shadow:0 0 0 3px rgba(26,107,209,.13) !important}
+
+/* ---- 状态栏 ---- */
+.statusbar{background:#fff !important; border-top:1px solid var(--v5-line) !important; color:var(--v5-ink3) !important}
+.statusbar .sel{color:var(--v5-accent) !important}
+
+/* ---- 画布浮层 ---- */
+#pg-dock{box-shadow:0 4px 14px rgba(16,40,80,.12) !important; border-color:#D3DFEE !important}
+#pg-dock .dock-ic{background:var(--v5-accent-soft) !important; color:var(--v5-accent) !important}
+#pg-dock .dock-n{background:var(--v5-accent) !important}

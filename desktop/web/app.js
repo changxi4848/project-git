@@ -411,12 +411,12 @@ function drawCardLod(it, hot) {
   ctx.fillStyle = dead ? '#F7F7F5' : '#FFFFFF'; ctx.fill();
   ctx.restore();
   // 悬停/选中在简化视图里也要有反馈
-  ctx.strokeStyle = hot ? '#1667C8' : (dead ? '#D5DEEA' : '#DDE5EF');
+  ctx.strokeStyle = hot ? '#1A6BD1' : (dead ? '#D5DEEA' : '#DDE5EF');
   ctx.lineWidth = hot ? 2.2 : 1.2;
   ctx.stroke();
   if (hot) {
     roundRect(x0 - 2, y0 - 2, w + 4, h + 4, r + 2);
-    ctx.strokeStyle = '#A9C8EA'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.strokeStyle = '#B7CFEA'; ctx.lineWidth = 3; ctx.stroke();
   }
   ctx.fillStyle = col;
   roundRect(x0 + 1, y0 + 10, 4, h - 20, 2); ctx.fill();
@@ -469,7 +469,7 @@ function drawCard(it, hot) {
   roundRect(x0, y0, w, h, r);
   const isSel = !!hot;
   ctx.lineWidth = isSel ? 2 : 1;
-  ctx.strokeStyle = isSel ? '#1667C8' : (dead ? '#D5DEEA' : '#DDE5EF');
+  ctx.strokeStyle = isSel ? '#1A6BD1' : (dead ? '#D5DEEA' : '#DDE5EF');
   if (dead) ctx.setLineDash([5, 4]);
   ctx.stroke(); ctx.setLineDash([]);
   if (it.unread) {
@@ -482,15 +482,15 @@ function drawCard(it, hot) {
   }
   if (linkedHighlight && linkedHighlight.has(n.id)) {
     roundRect(x0 - 3, y0 - 3, w + 6, h + 6, r + 3);
-    ctx.strokeStyle = '#A9C8EA'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.strokeStyle = '#B7CFEA'; ctx.lineWidth = 3; ctx.stroke();
     roundRect(x0 - 2, y0 - 2, w + 4, h + 4, r + 2);
-    ctx.strokeStyle = '#1667C8'; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.strokeStyle = '#1A6BD1'; ctx.lineWidth = 1.4; ctx.stroke();
   }
   if (isSel) {
     // 选中：外扩一圈淡蓝底 + 左上角实心小点
     roundRect(x0 - 2, y0 - 2, w + 4, h + 4, r + 2);
     ctx.strokeStyle = 'rgba(31,58,95,.18)'; ctx.lineWidth = 3; ctx.stroke();
-    ctx.beginPath(); ctx.arc(x0 + 7, y0 - 2, 3.2, 0, 7); ctx.fillStyle = '#1667C8'; ctx.fill();
+    ctx.beginPath(); ctx.arc(x0 + 7, y0 - 2, 3.2, 0, 7); ctx.fillStyle = '#1A6BD1'; ctx.fill();
   }
 
   ctx.fillStyle = col;
@@ -711,7 +711,7 @@ function drawBody() {
   window.__DRAWN__ = (window.__DRAWN__ || 0) + 1;
   const __t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#E9EEF5'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#E9EEF6'; ctx.fillRect(0, 0, W, H);
   // 点阵：空间提示，随缩放变稀并淡出；一次 path 填充，避免逐点开销
   (function drawDots() {
     const step = 24 * cam.k;
