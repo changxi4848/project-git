@@ -22,7 +22,7 @@ const TPL = require('../desktop/export-template');
 /* ---------- 服务配置：优先环境变量，其次仓库根目录 setup.json ---------- */
 const SETUP_FILE = path.join(__dirname, '..', 'setup.json');
 let SETUP = {};
-try { if (fs.existsSync(SETUP_FILE)) SETUP = JSON.parse(fs.readFileSync(SETUP_FILE, 'utf8')) || {}; } catch (e) { SETUP = {}; }
+try { if (fs.existsSync(SETUP_FILE)) SETUP = JSON.parse(fs.readFileSync(SETUP_FILE, 'utf8').replace(/^\uFEFF/, '')) || {}; } catch (e) { SETUP = {}; }
 const applySetup = (envKey, key) => {
   if (!process.env[envKey] && SETUP[key] != null && SETUP[key] !== '') process.env[envKey] = String(SETUP[key]);
 };
