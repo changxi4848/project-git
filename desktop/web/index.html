@@ -12,20 +12,25 @@
   <!-- ============ 左栏：项目 ============ -->
   <aside class="left">
     <div class="brand"><i class="logo"></i><b>项目Git</b><span id="proj-count"></span></div>
+    <div class="rail-search-top">
+      <span class="rs-ic">⌕</span>
+      <textarea id="rail-q" rows="1" name="pg-search" placeholder="搜索条目 / 简介" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-autocomplete="none"></textarea>
+      <select id="rail-scope" title="搜索范围"><option value="cur">当前项目</option><option value="all">全部项目</option></select>
+    </div>
     <div class="rail-sec">
       <div class="rail-t">项目 <b id="rail-new" title="新建项目">＋</b></div>
       <nav id="tabs" class="tabs"></nav>
     </div>
     <div class="rail-sep"></div>
     <div class="rail-nav">
-      <div class="rail-search"><textarea id="rail-q" rows="1" name="pg-search" placeholder="搜索条目 / 简介 / 原文" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-autocomplete="none"></textarea></div>
-      <div class="rn" id="rail-pending"><i>↓</i>待处理<b id="pending-n" class="n"></b></div>
-      <div class="rn" id="rail-search"><i>⌕</i>全局搜索</div>
       <div class="rn" id="rail-recent"><i>◷</i>最近改动<b id="recent-n" class="n"></b></div>
       <div class="rn" id="rail-res"><i>▤</i>资源<b id="res-n" class="n"></b></div>
       <div class="rn" id="rail-export"><i>↓</i>导出当前项目 <b class="rn-caret">›</b></div>
       <div class="rn" id="rail-audit"><i>◷</i>操作记录</div>
       <div class="rn" id="rail-members"><i>◍</i>成员</div>
+    </div>
+    <div class="rail-bottom">
+      <div class="rn rn-pending" id="rail-pending"><i>↓</i>待处理<b id="pending-n" class="n"></b></div>
     </div>
     <div class="rail-foot">
       <button id="btn-set" class="btn ghost small" title="设置">⚙ 设置</button>

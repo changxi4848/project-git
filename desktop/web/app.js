@@ -2197,17 +2197,18 @@ function bindSearchBox() {
   const q = document.getElementById('rail-q');
   if (!q || q.dataset.bound) return;
   q.dataset.bound = '1';
+  const scope = document.getElementById('rail-scope');
+  const submit = () => {
+    const v = q.value.trim();
+    if (!v) return;
+    doRailSearch(v, !!(scope && scope.value === 'all'));
+    q.blur();
+  };
   q.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      const v = q.value.trim();
-      if (!v) return;
-      if (typeof runSearch === 'function') runSearch(v);
-      else if (typeof doSearch === 'function') doSearch(v);
-      q.blur();
-    }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
     if (e.key === 'Escape') { q.value = ''; q.blur(); }
   });
+  if (scope) scope.onchange = () => { if (q.value.trim()) submit(); };
 }
 
 function clearRightTabs() {
@@ -2351,7 +2352,7 @@ window.addEventListener('DOMContentLoaded', () => {
     toast('已新建：' + r.name);
   };
 
-  const rs = document.getElementById('rail-search');
+  const rs = null;
   if (rs) rs.onclick = () => {
     pgDialog({
       title: '搜索',
