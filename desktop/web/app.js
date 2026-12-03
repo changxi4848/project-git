@@ -6,8 +6,8 @@ const $ = (s) => document.querySelector(s);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const COLOR = {
-  decision: '#D9534F', output: '#C08A3E', plan: '#3F8FC4', retro: '#7C6BC4',
-  doc: '#A1785A', data: '#3F9D94', code: '#5F7590',
+  decision: '#B5473C', output: '#8A5A13', plan: '#2C6E91', retro: '#6C5CA5',
+  doc: '#7B5B43', data: '#26766D', code: '#536A7D',
 };
 const TYPE_NAME = { decision: '决策', output: '产出', plan: '方案', retro: '复盘', doc: '资料', data: '数据', code: '代码' };
 
@@ -403,17 +403,17 @@ function tnameWpFor(n) {
 function drawCardLod(it, hot) {
   const { x, y, w, h, n } = it;
   const dead = n.status === 'abandoned' || n.status === 'superseded';
-  const col = dead ? '#B9C2CB' : (COLOR[n.type] || '#8A97A5');
+  const col = dead ? '#A9AFB5' : (COLOR[n.type] || '#536A7D');
   const x0 = x - w / 2, y0 = y - h / 2, r = 10;
   roundRect(x0, y0, w, h, r);
-  ctx.fillStyle = dead ? '#F6F8FA' : '#FFFFFF'; ctx.fill();
+  ctx.fillStyle = dead ? '#F4F4F2' : '#FFFFFF'; ctx.fill();
   // 悬停/选中在简化视图里也要有反馈
-  ctx.strokeStyle = hot ? '#1F3A5F' : (dead ? '#D5DCE4' : '#DDE5EE');
+  ctx.strokeStyle = hot ? '#1F3A5F' : (dead ? '#DEDEDA' : '#D6D8D3');
   ctx.lineWidth = hot ? 2.2 : 1.2;
   ctx.stroke();
   if (hot) {
     roundRect(x0 - 2, y0 - 2, w + 4, h + 4, r + 2);
-    ctx.strokeStyle = 'rgba(31,58,95,.18)'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.strokeStyle = '#C5D0DB'; ctx.lineWidth = 3; ctx.stroke();
   }
   ctx.fillStyle = col;
   roundRect(x0 + 1, y0 + 10, 4, h - 20, 2); ctx.fill();
@@ -427,7 +427,7 @@ function drawCardLod(it, hot) {
     ctx.scale(1 / cam.k, 1 / cam.k);
     const fs = screenW > 150 ? 12 : 11;
     ctx.font = '700 ' + fs + 'px "Microsoft YaHei"';
-    ctx.fillStyle = dead ? '#6F7A86' : '#172033';
+    ctx.fillStyle = dead ? '#6B7076' : '#20242A';
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     let t = String(n.title || '未命名');
     if (ctx.measureText(t).width > maxLabelW) {
@@ -452,13 +452,13 @@ function drawCard(it, hot) {
   const two = h >= 110;
   const padX = x0 + 16, innerW = w - 32;
 
-  ctx.save(); ctx.fillStyle = 'rgba(16,24,40,0.06)';
-  roundRect(x0 + 1, y0 + 4, w, h, r); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.fillStyle = 'rgba(32,36,42,0.05)';
+  roundRect(x0 + 1, y0 + 3, w, h, r); ctx.fill(); ctx.restore();
   roundRect(x0, y0, w, h, r);
-  ctx.fillStyle = dead ? '#FBFCFD' : '#FFFFFF'; ctx.fill();
+  ctx.fillStyle = dead ? '#F4F4F2' : '#FFFFFF'; ctx.fill();
   const isSel = !!hot;
-  ctx.lineWidth = isSel ? 2.4 : 1.2;
-  ctx.strokeStyle = isSel ? '#1F3A5F' : (dead ? '#D5DCE4' : '#D9E1EA');
+  ctx.lineWidth = isSel ? 2.2 : 1;
+  ctx.strokeStyle = isSel ? '#1F3A5F' : (dead ? '#DEDEDA' : '#D6D8D3');
   if (dead) ctx.setLineDash([5, 4]);
   ctx.stroke(); ctx.setLineDash([]);
   if (it.unread) {
@@ -471,7 +471,9 @@ function drawCard(it, hot) {
   }
   if (linkedHighlight && linkedHighlight.has(n.id)) {
     roundRect(x0 - 3, y0 - 3, w + 6, h + 6, r + 3);
-    ctx.strokeStyle = 'rgba(31,58,95,.55)'; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.strokeStyle = '#C5D0DB'; ctx.lineWidth = 3; ctx.stroke();
+    roundRect(x0 - 2, y0 - 2, w + 4, h + 4, r + 2);
+    ctx.strokeStyle = '#1F3A5F'; ctx.lineWidth = 1.4; ctx.stroke();
   }
   if (isSel) {
     // 选中：外扩一圈淡蓝底 + 左上角实心小点
@@ -515,7 +517,7 @@ function drawCard(it, hot) {
     const summaryLines = wrapText(String(n.summary || '').replace(/\s+/g, ' ').trim(), innerW, '400 12px "Microsoft YaHei"', maxSumLines);
     if (summaryLines.length && summaryLines[0]) {
       ctx.font = '400 12px "Microsoft YaHei"';
-      ctx.fillStyle = dead ? '#9AA5B1' : '#5B6673';
+      ctx.fillStyle = dead ? '#7D838A' : '#515B66';
       summaryLines.forEach((ln, i) => ctx.fillText(ln, padX, sumTop0 + i * 17));
     }
   }
@@ -553,7 +555,7 @@ function drawCard(it, hot) {
   // 底行：日期（左，与类型同高）
   const metaY = y0 + h - 17;
   ctx.font = '600 14px "Microsoft YaHei"';
-  ctx.fillStyle = '#475467';
+  ctx.fillStyle = '#20242A';
   ctx.textBaseline = 'middle';
   const dateStr = two ? String(n.content_at || '') : String(n.content_at || '').slice(5);
   // 底行合成一条：日期 · 第N步 · 创建人（统一字号，避免多次测量错位）
@@ -576,7 +578,7 @@ function drawCard(it, hot) {
     while (footStr.length > 4 && ctx.measureText(footStr + '…').width > footLimit) footStr = footStr.slice(0, -1);
     footStr += '…';
   }
-  ctx.fillStyle = '#5B6673';
+  ctx.fillStyle = '#5F6973';
   ctx.fillText(footStr, padX, metaY);
 
 
@@ -587,7 +589,7 @@ function drawCard(it, hot) {
   const th = 20;
   const tx = x0 + w - 14 - tw;
   roundRect(tx, metaY - th / 2, tw, th, 5);
-  ctx.fillStyle = hexA(col, dead ? 0.05 : 0.13); ctx.fill();
+  ctx.fillStyle = dead ? '#F0F0EE' : '#F4F4F1'; ctx.fill();
   ctx.fillStyle = dead ? '#78838F' : col;
   ctx.textAlign = 'center';
   ctx.fillText(tname, tx + tw / 2, metaY + 0.5);
@@ -698,7 +700,7 @@ function drawBody() {
   window.__DRAWN__ = (window.__DRAWN__ || 0) + 1;
   const __t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#EDF1F7'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#F2F1EE'; ctx.fillRect(0, 0, W, H);
   if (!model.items || !model.items.length) { drawEmpty(); return; }
 
   ctx.save();

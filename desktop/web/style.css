@@ -1536,3 +1536,188 @@ body.files-open .rtabs .rt{font-size:12px; padding:4px 8px}
 .pd-del{position:absolute; right:14px; bottom:12px}
 .pending-list{position:relative; padding-bottom:44px}
 @media (max-width: 900px){ .pd-row{grid-template-columns:auto minmax(0,1fr) !important} .pd-note{grid-column:1 / -1} }
+
+/* ==========================================================================
+   主题 v2：暖灰中性底 + 白卡片 + 深海军蓝主色（顾问方案，2026-12）
+   目的：去掉"整页泛蓝"的低对比感，用明度层次和细描边建立结构
+   ========================================================================== */
+:root{
+  --t-page:#F6F6F4;      /* 应用外框、状态栏 */
+  --t-panel:#FBFBFA;     /* 左右栏、顶部区域 */
+  --t-inset:#EEEEEC;     /* 悬停、内嵌分组 */
+  --t-card:#FFFFFF;      /* 卡片、输入框、菜单、活动标签 */
+  --t-canvas:#F2F1EE;    /* 画布 */
+  --t-line:#D6D8D3;      /* 常规边框/分隔 */
+  --t-line-strong:#8D948E;
+  --t-ink:#20242A;
+  --t-ink2:#515B66;
+  --t-ink3:#5F6973;
+  --t-primary:#1F3A5F;
+  --t-primary-hover:#182F4D;
+  --t-primary-active:#10243A;
+  --t-primary-soft:#E7EBEF;
+  --t-halo:#C5D0DB;
+}
+
+/* 基础面 */
+html,body{background:var(--t-page) !important; color:var(--t-ink)}
+.app{background:var(--t-page) !important}
+body{color:var(--t-ink)}
+.left,.right,.mid{background:var(--t-panel)}
+.stage,#stage,.canvas-wrap{background:var(--t-canvas) !important}
+.statusbar{background:var(--t-page) !important; color:var(--t-ink3) !important; border-top:1px solid var(--t-line) !important}
+.topbar{background:var(--t-panel) !important; border-bottom:1px solid var(--t-line) !important}
+
+/* 左栏 */
+.brand{border-bottom:1px solid var(--t-line) !important}
+.rail-t{color:var(--t-ink2) !important}
+.tabs .tab{background:var(--t-card) !important; border:1px solid var(--t-line) !important; color:var(--t-ink2) !important}
+.tabs .tab:hover{background:var(--t-panel) !important; border-color:#C3C6C0 !important}
+.tabs .tab.on{background:var(--t-card) !important; border-color:var(--t-primary) !important; box-shadow:inset 3px 0 0 var(--t-primary)}
+.rn{color:var(--t-ink2) !important}
+.rn:hover{background:var(--t-inset) !important; color:var(--t-ink) !important}
+.rn i{color:var(--t-ink3) !important}
+.rn .n{background:var(--t-primary-soft) !important; color:var(--t-primary) !important}
+.rail-sep{border-top:1px solid var(--t-line) !important}
+.rail-search input,.rail-search textarea{background:var(--t-card) !important; border:1px solid var(--t-line) !important; color:var(--t-ink) !important}
+.rail-search input:focus,.rail-search textarea:focus{border-color:var(--t-primary) !important}
+.rail-foot{border-top:1px solid var(--t-line) !important}
+.rail-me{border-color:transparent !important}
+.rail-me:hover{background:var(--t-inset) !important; border-color:var(--t-line) !important}
+.rail-me .me-ava{background:var(--t-primary-soft) !important; color:var(--t-primary) !important}
+.rail-me .me-name{color:var(--t-ink) !important}
+
+/* 顶部标签页 */
+.tabbar{background:var(--t-panel) !important; border-bottom:1px solid var(--t-line) !important}
+.ftab{background:var(--t-panel) !important; border:1px solid transparent !important; color:var(--t-ink2) !important}
+.ftab:hover{background:var(--t-inset) !important}
+.ftab.on{background:var(--t-card) !important; color:var(--t-ink) !important; border:1px solid var(--t-line) !important; border-bottom-color:var(--t-card) !important; box-shadow:inset 0 2px 0 var(--t-primary)}
+.ftab.on .ic{color:var(--t-primary) !important}
+
+/* 右栏标签 */
+.rtabs{background:var(--t-panel) !important; border-bottom:1px solid var(--t-line) !important}
+.rtabs .rt{color:var(--t-ink2) !important}
+.rtabs .rt:hover{background:var(--t-inset) !important; color:var(--t-ink) !important}
+.rtabs .rt.on{background:var(--t-card) !important; color:var(--t-ink) !important; box-shadow:inset 0 -2px 0 var(--t-primary)}
+
+/* 面板与文字 */
+.panel,.files-panel{background:var(--t-card) !important}
+#panel .body,#files .body,#pending .body{color:var(--t-ink)}
+#p-title,#files-title,#inbox-title,#pending-title{color:var(--t-ink) !important}
+.meta,.pg-tip,.pg-sum-meta{color:var(--t-ink3) !important}
+#panel .body h4{color:var(--t-ink2) !important; border-bottom:1px solid var(--t-line) !important}
+#panel .body h4::before{background:var(--t-line-strong) !important}
+
+/* 按钮 */
+.btn{background:var(--t-card) !important; border:1px solid var(--t-line) !important; color:var(--t-ink) !important}
+.btn:hover{background:var(--t-panel) !important; border-color:#C3C6C0 !important}
+.btn.primary{background:var(--t-primary) !important; border-color:var(--t-primary) !important; color:#fff !important}
+.btn.primary:hover{background:var(--t-primary-hover) !important; border-color:var(--t-primary-hover) !important}
+.btn.ghost{background:transparent !important; border-color:var(--t-line) !important; color:var(--t-ink2) !important}
+.btn.ghost:hover{background:var(--t-inset) !important; color:var(--t-ink) !important}
+.btn.danger{color:#B42318 !important}
+
+/* 输入控件 */
+input,textarea,select{color:var(--t-ink)}
+input:not([type=checkbox]):not([type=radio]),textarea,select{background:var(--t-card) !important; border:1px solid var(--t-line) !important}
+input:focus,textarea:focus,select:focus{outline:none !important; border-color:var(--t-primary) !important; box-shadow:0 0 0 3px rgba(31,58,95,.10) !important}
+
+/* 文件行 / 待处理行 / 列表行 */
+.fb-row,.pd-row,.pending-card,.recent-row,.audit-row,.pending-row,.res-row,.dt-file{
+  background:var(--t-card) !important; border:1px solid var(--t-line) !important}
+.fb-row:hover,.pd-row:hover,.res-row:hover,.dt-file:hover{background:var(--t-panel) !important; border-color:#C3C6C0 !important}
+.fb-row.sel,.pd-row.sel{background:var(--t-primary-soft) !important; border-color:var(--t-primary) !important}
+.fb-row.fb-dir,.fb-row.fb-up{background:var(--t-panel) !important}
+.fb-name,.pd-name,.res-name{color:var(--t-ink) !important}
+.fb-meta,.pd-sub .pc-size,.pc-size,.recent-time{color:var(--t-ink3) !important}
+.pc-badge{background:var(--t-inset) !important; color:var(--t-ink2) !important}
+.pd-bar{background:var(--t-panel) !important; border:1px solid var(--t-line) !important}
+
+/* 详情块 */
+.dt-sum,.pg-sum-block{background:var(--t-panel) !important; border:1px solid var(--t-line) !important; border-left:3px solid var(--t-line-strong) !important; color:var(--t-ink) !important}
+.dt-k b{color:var(--t-ink) !important}
+.dt-k span,.dt-people .dt-p i,.dt-chain-row i{color:var(--t-ink3) !important}
+.dt-chain-row a{color:var(--t-primary) !important; border-bottom-color:var(--t-line-strong) !important}
+
+/* 弹窗 / 菜单 / 遮罩 */
+.pg-mask{background:rgba(32,36,42,.34) !important}
+.pg-dlg,.pg-ctx,.pg-menu{background:var(--t-card) !important; border:1px solid var(--t-line) !important;
+  box-shadow:0 18px 48px rgba(32,36,42,.16) !important; color:var(--t-ink) !important}
+.pg-ctx-i:hover,.pg-menu > div:hover{background:var(--t-inset) !important}
+.pd-f > span{color:var(--t-ink3) !important}
+.pg-dlg h3{color:var(--t-ink) !important}
+.pg-dlg-sub{color:var(--t-ink3) !important}
+
+/* 文件预览 */
+#preview{background:var(--t-card) !important}
+.fp-meta{color:var(--t-ink3) !important; border-bottom-color:var(--t-line) !important}
+.fp-pre{background:var(--t-panel) !important; border-color:var(--t-line) !important; color:var(--t-ink) !important}
+.fp-md{color:var(--t-ink) !important}
+.fp-md h2{border-bottom-color:var(--t-line) !important}
+.fp-md code{background:var(--t-inset) !important; color:var(--t-ink) !important}
+.fp-md pre{background:var(--t-panel) !important; border-color:var(--t-line) !important}
+.fp-csv{background:var(--t-card) !important; border-color:var(--t-line) !important}
+.fp-csv th{background:var(--t-panel) !important}
+
+/* 聊天 */
+.ask-bar,.floating-composer{background:var(--t-panel) !important; border-top-color:var(--t-line) !important}
+.ask-empty{color:var(--t-ink3) !important}
+.ask-empty button{background:var(--t-card) !important; border:1px solid var(--t-line) !important; color:var(--t-ink2) !important}
+.ask-empty button:hover{background:var(--t-panel) !important; border-color:#C3C6C0 !important}
+#ask .ask-body{border-top-color:var(--t-line) !important}
+
+/* 状态徽标 */
+.pc-error{background:#FDF3F2 !important; border-color:#E7B9B3 !important}
+.pc-applied{background:#F2F8F4 !important; border-color:#B9D6C6 !important}
+.danger,.pg-ctx-i.danger{color:#B42318 !important}
+
+/* 滚动条 */
+::-webkit-scrollbar-thumb{background:#C9CCC6 !important}
+::-webkit-scrollbar-thumb:hover{background:#AFB4AC !important}
+::-webkit-scrollbar-track{background:transparent !important}
+
+
+/* theme v2 精修：选中态与层次 */
+.tabs .tab.on{border-color:var(--t-primary) !important; box-shadow:inset 3px 0 0 var(--t-primary), 0 1px 2px rgba(32,36,42,.06) !important}
+.tabs .tab.on .nm{color:var(--t-primary) !important; font-weight:600}
+.tabs .tab .cnt, .tabs .tab .cnt-date{color:var(--t-ink3) !important}
+.tabs .tab.on .cnt, .tabs .tab.on .cnt-date{color:var(--t-ink2) !important}
+.tabs .tab-more{color:var(--t-ink3) !important}
+.rn.on, .rn.active{background:var(--t-primary-soft) !important; color:var(--t-primary) !important; font-weight:600}
+.brand b{color:var(--t-ink) !important}
+.brand .logo{background:var(--t-primary) !important}
+.rail-t #rail-new{color:var(--t-ink2) !important}
+.rail-t #rail-new:hover{color:var(--t-primary) !important; background:var(--t-inset)}
+
+/* 画布底部「复位」等浮层按钮 */
+#reset,#fit-btn,.reset-btn{background:var(--t-card) !important; border:1px solid var(--t-line) !important; color:var(--t-ink2) !important}
+
+/* 状态栏文字 */
+.statusbar span{color:var(--t-ink3) !important}
+.statusbar .sel{color:var(--t-primary) !important}
+.statusbar .live{color:#217A55 !important}
+
+/* 类型胶囊里的文字保持类型色，不要降低透明度 */
+.pg-type,.type-pill{opacity:1 !important}
+
+/* 卡片上的「原文/无原文」徽标 */
+.pg-src,.src-badge{background:var(--t-inset) !important; color:var(--t-ink2) !important}
+
+/* 关键：右侧页面主体不再是纯白一片，和画布形成层次 */
+#preview{background:var(--t-panel) !important}
+.pg-page-sec{background:var(--t-card) !important; border:1px solid var(--t-line) !important}
+
+/* 顶栏按钮 */
+.topbar .btn{background:var(--t-card) !important; border-color:var(--t-line) !important}
+
+
+/* theme v2 收口：去掉残留渐变/蓝调 */
+.tabs .tab,.ftab,.rtabs .rt,.btn,.panel,.pg-page-sec{background-image:none !important}
+.tabs .tab.on{background-image:none !important}
+.tabs .tab{background:var(--t-card) !important}
+.tabs .tab:hover{background:var(--t-panel) !important}
+.statusbar{border-top:1px solid var(--t-line) !important}
+#pg-dock{background:var(--t-card) !important; border:1px solid var(--t-line) !important; color:var(--t-ink2) !important}
+#pg-dock .dock-ic{background:var(--t-primary-soft) !important; color:var(--t-primary) !important}
+#pg-dock .dock-n{background:var(--t-primary) !important}
+#pg-dock .dock-n.zero{background:#C9CCC6 !important}
