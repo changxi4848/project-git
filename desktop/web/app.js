@@ -405,10 +405,13 @@ function drawCardLod(it, hot) {
   const dead = n.status === 'abandoned' || n.status === 'superseded';
   const col = dead ? '#A9AFB5' : (COLOR[n.type] || '#536A7D');
   const x0 = x - w / 2, y0 = y - h / 2, r = 10;
+  ctx.save();
   roundRect(x0, y0, w, h, r);
-  ctx.fillStyle = dead ? '#F4F4F2' : '#FFFFFF'; ctx.fill();
+  ctx.shadowColor = 'rgba(28,38,31,0.10)'; ctx.shadowBlur = 2; ctx.shadowOffsetY = 1;
+  ctx.fillStyle = dead ? '#F7F7F5' : '#FFFFFF'; ctx.fill();
+  ctx.restore();
   // 悬停/选中在简化视图里也要有反馈
-  ctx.strokeStyle = hot ? '#1F3A5F' : (dead ? '#DEDEDA' : '#D6D8D3');
+  ctx.strokeStyle = hot ? '#1F3A5F' : (dead ? '#D8DDD3' : '#C3CAC1');
   ctx.lineWidth = hot ? 2.2 : 1.2;
   ctx.stroke();
   if (hot) {
@@ -452,13 +455,21 @@ function drawCard(it, hot) {
   const two = h >= 110;
   const padX = x0 + 16, innerW = w - 32;
 
-  ctx.save(); ctx.fillStyle = 'rgba(32,36,42,0.05)';
-  roundRect(x0 + 1, y0 + 3, w, h, r); ctx.fill(); ctx.restore();
+  // 双层轻阴影（扩散 0）：近边切割 + 远景空间
+  ctx.save();
   roundRect(x0, y0, w, h, r);
-  ctx.fillStyle = dead ? '#F4F4F2' : '#FFFFFF'; ctx.fill();
+  ctx.shadowColor = 'rgba(28,38,31,0.10)';
+  ctx.shadowBlur = 2; ctx.shadowOffsetY = 1;
+  ctx.fillStyle = dead ? '#F7F7F5' : '#FFFFFF';
+  ctx.fill();
+  ctx.shadowColor = 'rgba(28,38,31,0.07)';
+  ctx.shadowBlur = 14; ctx.shadowOffsetY = 5;
+  ctx.fill();
+  ctx.restore();
+  roundRect(x0, y0, w, h, r);
   const isSel = !!hot;
-  ctx.lineWidth = isSel ? 2.2 : 1;
-  ctx.strokeStyle = isSel ? '#1F3A5F' : (dead ? '#DEDEDA' : '#D6D8D3');
+  ctx.lineWidth = isSel ? 2 : 1;
+  ctx.strokeStyle = isSel ? '#1F3A5F' : (dead ? '#D8DDD3' : '#C3CAC1');
   if (dead) ctx.setLineDash([5, 4]);
   ctx.stroke(); ctx.setLineDash([]);
   if (it.unread) {
@@ -700,7 +711,27 @@ function drawBody() {
   window.__DRAWN__ = (window.__DRAWN__ || 0) + 1;
   const __t0 = (typeof performance !== 'undefined' ? performance.now() : Date.now());
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#F2F1EE'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#E8EBE5'; ctx.fillRect(0, 0, W, H);
+  // 点阵：空间提示，随缩放变稀并淡出；一次 path 填充，避免逐点开销
+  (function drawDots() {
+    const step = 24 * cam.k;
+    if (step < 8) return;
+    const alpha = Math.min(0.12, 0.10 * Math.min(1, (step - 8) / 8));
+    if (alpha <= 0.01) return;
+    const ox = ((cam.x % step) + step) % step;
+    const oy = ((cam.y % step) + step) % step;
+    const r = Math.max(0.6, Math.min(1.3, 0.75 * cam.k));
+    ctx.save();
+    ctx.beginPath();
+    for (let x = ox - step; x < W + step; x += step) {
+      for (let y = oy - step; y < H + step; y += step) {
+        ctx.rect(x, y, r, r);
+      }
+    }
+    ctx.fillStyle = 'rgba(69,84,72,' + alpha.toFixed(3) + ')';
+    ctx.fill();
+    ctx.restore();
+  })();
   if (!model.items || !model.items.length) { drawEmpty(); return; }
 
   ctx.save();
@@ -1835,6 +1866,7 @@ function renderTabbar() {
   tabList.forEach((t) => {
     const el = document.createElement('div');
     el.className = 'ftab' + (t.key === activeTab ? ' on' : '');
+    el.dataset.kind = t.kind;
     el.innerHTML = '<span class="ic">' + (t.kind === 'graph' ? '⌘' : '▤') + '</span><span class="nm">' + esc2(t.title) + '</span>' +
       (t.closable ? '<span class="x">×</span>' : '');
     el.onclick = (e) => {

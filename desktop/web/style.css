@@ -1721,3 +1721,105 @@ input:focus,textarea:focus,select:focus{outline:none !important; border-color:va
 #pg-dock .dock-ic{background:var(--t-primary-soft) !important; color:var(--t-primary) !important}
 #pg-dock .dock-n{background:var(--t-primary) !important}
 #pg-dock .dock-n.zero{background:#C9CCC6 !important}
+
+/* ==========================================================================
+   主题 v3：明度阶梯（外壳 → 画布 → 侧栏 → 卡片）
+   顾问结论：画布比侧栏深、卡片纯白浮起；用明度差分区，不靠重阴影
+   ========================================================================== */
+:root{
+  --t-chrome:#DDE1DA;   /* 顶部标签栏 / 状态栏（应用外壳） */
+  --t-canvas:#E8EBE5;   /* 画布（凹进去） */
+  --t-rail:#F2F4EF;     /* 左右栏 */
+  --t-group:#E8EBE5;    /* 栏内分组标题条 */
+  --t-card:#FFFFFF;
+  --t-sel:#DDE8DE;      /* 侧栏选中项 */
+  --t-line3:#CDD5CB;    /* 侧栏分隔线 */
+  --t-line4:#C7CEC5;    /* 外壳分隔线 */
+  --t-card-line:#C3CAC1;/* 画布卡片描边 */
+  --t-ink:#20242A;
+  --t-ink2:#4A5450;
+  --t-ink3:#5B655F;
+  --t-primary:#1F3A5F;
+}
+
+/* 外壳 */
+html,body{background:var(--t-chrome) !important}
+.app{background:var(--t-chrome) !important}
+.mid{background:var(--t-canvas) !important}
+.topbar{background:var(--t-chrome) !important; border-bottom:1px solid var(--t-line4) !important}
+.statusbar{background:var(--t-chrome) !important; border-top:1px solid var(--t-line4) !important; color:var(--t-ink3) !important}
+
+/* 侧栏 */
+.left,.right{background:var(--t-rail) !important; border-color:var(--t-line3) !important}
+.left{border-right:1px solid var(--t-line3) !important}
+.right{border-left:1px solid var(--t-line3) !important}
+.brand{border-bottom:1px solid var(--t-line3) !important; background:var(--t-chrome) !important}
+.rail-sec{background:var(--t-rail) !important}
+.rail-t{color:var(--t-ink3) !important; background:var(--t-group) !important; border-top:1px solid var(--t-line3) !important; border-bottom:1px solid var(--t-line3) !important; padding:5px 10px !important}
+.rail-sep{border-top:1px solid var(--t-line3) !important}
+.rail-nav{background:var(--t-rail) !important}
+.rail-foot{background:var(--t-rail) !important; border-top:1px solid var(--t-line3) !important}
+.rail-search input,.rail-search textarea{background:var(--t-card) !important; border:1px solid var(--t-line3) !important}
+
+/* 侧栏项目卡片：白卡 + 分隔线，不加阴影 */
+.tabs .tab{background:var(--t-card) !important; border:1px solid var(--t-line3) !important; box-shadow:none !important}
+.tabs .tab:hover{background:#FAFBF8 !important; border-color:#B9C3B7 !important}
+.tabs .tab.on{background:var(--t-sel) !important; border-color:var(--t-primary) !important;
+  box-shadow:inset 3px 0 0 var(--t-primary) !important}
+.tabs .tab.on .nm{color:var(--t-primary) !important; font-weight:700}
+.tabs .tab .cnt,.tabs .tab .cnt-date{color:var(--t-ink3) !important}
+
+/* 导航项 */
+.rn{color:var(--t-ink2) !important; border-bottom:1px solid transparent}
+.rn:hover{background:var(--t-group) !important; color:var(--t-ink) !important}
+.rn.on{background:var(--t-sel) !important; color:var(--t-primary) !important; box-shadow:inset 3px 0 0 var(--t-primary)}
+.rn .n{background:#DCE3D8 !important; color:var(--t-ink2) !important}
+
+/* 顶部标签页：外框色条带 + 与内容同色的活动页 */
+.tabbar{background:var(--t-chrome) !important; border-bottom:1px solid var(--t-line4) !important}
+.ftab{background:transparent !important; border:1px solid transparent !important; color:var(--t-ink2) !important}
+.ftab:hover{background:rgba(255,255,255,.55) !important}
+.ftab.on{background:var(--t-canvas) !important; border:1px solid var(--t-line4) !important; border-bottom-color:var(--t-canvas) !important;
+  color:var(--t-ink) !important; box-shadow:inset 0 2px 0 var(--t-primary) !important}
+.ftab.on[data-kind="file"],.ftab.on[data-kind="page"]{background:var(--t-card) !important; border-bottom-color:var(--t-card) !important}
+
+/* 右栏面板：白面浮在栏底上 */
+.panel,.files-panel,.pg-page-sec,#preview{background:var(--t-card) !important}
+.rtabs{background:var(--t-group) !important; border-bottom:1px solid var(--t-line3) !important}
+.rtabs .rt{color:var(--t-ink2) !important}
+.rtabs .rt:hover{background:rgba(255,255,255,.6) !important}
+.rtabs .rt.on{background:var(--t-card) !important; color:var(--t-ink) !important; box-shadow:inset 0 -2px 0 var(--t-primary) !important}
+
+/* 列表行：白卡 + 分隔线（侧栏内不加阴影） */
+.fb-row,.pd-row,.res-row,.recent-row,.pending-card,.audit-row,.dt-file{
+  background:var(--t-card) !important; border:1px solid var(--t-line3) !important; box-shadow:none !important}
+.fb-row:hover,.pd-row:hover,.res-row:hover,.dt-file:hover,.recent-row:hover{background:#FAFBF8 !important; border-color:#B9C3B7 !important}
+.fb-row.sel,.pd-row.sel{background:var(--t-sel) !important; border-color:var(--t-primary) !important}
+
+/* 按钮在浅底上要立得住 */
+.btn{background:var(--t-card) !important; border:1px solid var(--t-line3) !important}
+.btn:hover{background:#F7F8F4 !important; border-color:#B9C3B7 !important}
+
+/* 弹窗更亮，与外壳形成强对比 */
+.pg-mask{background:rgba(28,38,31,.38) !important}
+.pg-dlg,.pg-ctx,.pg-menu{background:var(--t-card) !important; border:1px solid var(--t-line3) !important;
+  box-shadow:0 20px 50px rgba(28,38,31,.22) !important}
+
+/* 画布上的浮动控件 */
+#pg-dock{background:var(--t-card) !important; border:1px solid var(--t-line3) !important;
+  box-shadow:0 4px 14px rgba(28,38,31,.12) !important}
+#reset,.reset-btn{background:var(--t-card) !important; border:1px solid var(--t-line3) !important}
+
+
+/* theme v3 收口：右栏用极浅灰面，白行才浮得出来 */
+.panel,.files-panel{background:#FAFBF8 !important}
+#preview{background:#FAFBF8 !important}
+.pg-page-sec{background:#FFFFFF !important; border:1px solid var(--t-line3) !important; box-shadow:0 1px 2px rgba(28,38,31,.05) !important}
+#panel .body h4{color:var(--t-ink2) !important; border-bottom:1px solid var(--t-line3) !important}
+.dt-sum,.pg-sum-block{background:#FFFFFF !important; border:1px solid var(--t-line3) !important; border-left:3px solid #9AA79A !important}
+.dt-kv{border-top:1px solid var(--t-line3); padding-top:6px}
+.fb-row.fb-dir,.fb-row.fb-up{background:#F4F6F1 !important}
+.fb-row.fb-dir .fb-name,.fb-row.fb-up .fb-name{color:var(--t-primary) !important}
+.pd-bar{background:#F4F6F1 !important}
+.rtabs{background:var(--t-group) !important; border-bottom:1px solid var(--t-line4) !important}
+.statusbar{border-top:1px solid var(--t-line4) !important}
