@@ -2216,3 +2216,15 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .pd-f-chk input[type=checkbox]{flex:0 0 auto; width:14px; height:14px; margin:0}
 .pd-f-chk > span{flex:1 1 auto; color:var(--v5-ink2) !important}
 .search-dlg .pd-f-chk{margin-left:66px}
+
+
+/* theme v9：左栏纵向布局收口——导航吃满、待处理紧贴底部栏，中间不留空 */
+.left{display:flex !important; flex-direction:column !important}
+.left .brand{flex:0 0 auto}
+.left .rail-search-top{flex:0 0 auto}
+.left .rail-sec{flex:0 1 auto; overflow-y:auto; min-height:0}
+.left .rail-sep{flex:0 0 auto}
+.left .rail-nav{flex:1 1 auto !important; overflow-y:auto !important; min-height:0; padding-bottom:6px}
+.left .rail-bottom{flex:0 0 auto !important; margin-top:0 !important; padding:6px 10px 6px !important}
+.left .rail-foot{flex:0 0 auto !important; margin-top:0 !important}
+.left .rail-foot .btn{height:26px !important; padding:0 8px !important; font-size:11px !important}
