@@ -2971,7 +2971,9 @@ function webUserBar() {
   caret.textContent = '›';
   box.appendChild(ava); box.appendChild(nm); box.appendChild(caret);
   box.onclick = () => openPageTab('profile');
-  foot.parentNode.insertBefore(box, foot);
+  const bar = foot.querySelector('.rail-foot-bar');
+  if (bar && bar !== foot) foot.insertBefore(box, bar);
+  else foot.insertBefore(box, foot.firstChild);
 
   // 底部只剩设置与版本，退出已进个人页
   foot.querySelectorAll('button').forEach((b) => {
@@ -3888,7 +3890,7 @@ async function bundleExport(mode) {
   const ra = document.getElementById('rail-audit');
   if (ra) ra.onclick = renderAudit;
   const rp = document.getElementById('rail-pending');
-  if (rp) rp.onclick = () => switchRight('pending');
+  if (rp) rp.onclick = () => openPageTab('pending');
   const meBox = document.getElementById('rail-me');
   if (meBox) meBox.onclick = () => openPageTab('profile');
   const me0 = (window.__PG_ME__ && window.__PG_ME__()) || null;
@@ -6462,24 +6464,15 @@ function renderPendingPage(box) {
 }
 
 function ensureDock() {
-  if (document.getElementById('pg-dock')) return document.getElementById('pg-dock');
-  const d = document.createElement('div');
-  d.id = 'pg-dock';
-  d.innerHTML = '<span class="dock-ic">⇩</span><span class="dock-t">待处理</span><span class="dock-n" id="dock-n">0</span>';
-  d.onclick = () => openPageTab('pending');
-  d.title = '待处理库（全局）';
-  document.body.appendChild(d);
-  return d;
+  return document.getElementById('rail-pending') || null;
 }
 
 async function refreshDock() {
-  const d = ensureDock();
   try {
     const r = await fetch('/api/pending', { credentials: 'same-origin' }).then((x) => x.json());
     const n = (r.items || []).filter((x) => x.status !== 'applied').length;
-    const el = d.querySelector('#dock-n');
-    if (el) { el.textContent = n; el.classList.toggle('zero', n === 0); }
-    d.classList.toggle('has', n > 0);
+    const el = document.getElementById('pending-n');
+    if (el) { el.textContent = n ? String(n) : ''; el.title = n ? (n + ' 个待处理文件') : ''; }
   } catch (e) {}
 }
 
@@ -6590,6 +6583,7 @@ function initDropOverlay() {
 /* 文件飞向左下角停靠点的过渡动画 */
 function flyToDock(files, x, y) {
   const dock = ensureDock();
+  if (!dock) { uploadToPending(files); return; }
   const target = dock.getBoundingClientRect();
   const chip = document.createElement('div');
   chip.className = 'pg-fly';

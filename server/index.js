@@ -772,6 +772,19 @@ const SHIM = `
     }, 2600);
   }
 
+  if (location.search.indexOf('footdbg=1') >= 0) {
+    setTimeout(function () {
+      try {
+        var f = document.querySelector('.rail-foot');
+        var me = document.querySelector('.rail-me');
+        var r = me ? me.getBoundingClientRect() : null;
+        document.title = 'FOOT kids=' + (f ? f.children.length : 'no') + ' me=' + (me ? 'yes' : 'no')
+          + (r ? (' rect=' + Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height)) : '')
+          + ' html=' + (f ? f.innerHTML.replace(/\s+/g, ' ').slice(0, 160) : '');
+      } catch (e) { document.title = 'FOOTERR ' + e.message; }
+    }, 2600);
+  }
+
   if (location.search.indexOf('probechat=1') >= 0) {
     setTimeout(function () {
       try {

@@ -2123,3 +2123,41 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 #pg-dock{box-shadow:0 4px 14px rgba(16,40,80,.12) !important; border-color:#D3DFEE !important}
 #pg-dock .dock-ic{background:var(--v5-accent-soft) !important; color:var(--v5-accent) !important}
 #pg-dock .dock-n{background:var(--v5-accent) !important}
+
+
+/* theme v6：左栏留存/间距/无边框项目卡 + 底部同一行 */
+#pg-dock{display:none !important}
+.left .rail-nav{padding:6px 8px 8px}
+.left .rn{padding:7px 10px !important; margin:1px 0 3px !important; border-radius:7px}
+.left .rn + .rn{margin-top:2px !important}
+.left .rail-search{margin:2px 0 8px}
+.left .rail-search input,.left .rail-search textarea{height:32px !important; border-radius:8px !important}
+.left .rail-sec{padding-bottom:4px}
+.left .rail-t{margin-bottom:6px}
+
+/* 项目卡片：未选中不画框，只留排版间距 */
+.left .tabs{gap:7px}
+.left .tabs .tab{background:transparent !important; border-color:transparent !important; border-radius:8px !important;
+  padding:7px 9px !important; box-shadow:none !important}
+.left .tabs .tab .nm{color:#EAF2FF !important}
+.left .tabs .tab:hover{background:rgba(255,255,255,.14) !important; border-color:transparent !important}
+.left .tabs .tab.on{background:rgba(255,255,255,.22) !important; border:1px solid rgba(255,255,255,.34) !important;
+  box-shadow:inset 3px 0 0 #9EC6FF !important}
+.left .tabs .tab .cnt,.left .tabs .tab .cnt-date{color:#C9DCF4 !important}
+
+/* 底部：头像 + 设置 + 版本 同一行 */
+.left .rail-foot{display:flex !important; align-items:center !important; gap:6px !important;
+  padding:6px 8px !important; background:#1B5AB4 !important}
+.left .rail-me{position:static !important; left:auto !important; right:auto !important; bottom:auto !important;
+  flex:1 1 auto; min-width:0; height:28px !important; padding:0 4px !important; border:1px solid transparent !important;
+  background:transparent !important}
+.left .rail-me:hover{background:rgba(255,255,255,.14) !important; border-color:rgba(255,255,255,.20) !important}
+.left .rail-me .me-ava{width:20px !important; height:20px !important; font-size:10.5px !important}
+.left .rail-me .me-name{font-size:11.5px !important}
+.left .rail-foot-bar{display:flex !important; align-items:center !important; gap:6px !important; flex:0 0 auto}
+.left .rail-foot .btn{height:28px !important; padding:0 9px !important; font-size:11.5px !important; border-radius:7px !important}
+.left #ver{font-size:10.5px !important; color:#C9DCF4 !important}
+
+/* 待处理行高亮态 */
+.left #rail-pending.on{background:rgba(255,255,255,.22) !important}
+.left #rail-pending .n{background:rgba(255,255,255,.26) !important; color:#fff !important}
