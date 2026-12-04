@@ -2460,3 +2460,11 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
   border-radius:8px; padding:8px 10px; font-size:10.5px; line-height:1.5; color:var(--v5-ink2); white-space:pre-wrap}
 .pg-diff{margin:4px 0 6px}
 .audit-ops .audit-op{width:auto; padding:0 6px}
+
+
+/* 聊天输入框 v21：默认一行高度，随内容自动增高 */
+.msg-page .msg-input{align-items:flex-end}
+.msg-page .msg-input textarea{flex:1 1 auto; height:34px; min-height:34px; max-height:132px;
+  overflow-y:auto; resize:none; line-height:1.5; padding:6px 9px; border-color:#C9D5E3}
+.msg-page .msg-input textarea:focus{outline:none; border-color:#8FA6C0}
+.msg-page .msg-input .btn{height:34px}

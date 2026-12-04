@@ -196,7 +196,7 @@ button:disabled{opacity:.6;cursor:default}
 </style></head><body>
 <form class="card" id="f">
   <h1>项目Git · 团队版</h1>
-  <p class="s">用账号登录；没有账号可以<a href="/register">申请一个</a></p>
+  <p class="s">用账号登录；没有账号可以<a href="/register" id="reg-link">申请一个</a><span id="reg-off" style="display:none">（当前不开放注册，请联系管理员）</span></p>
   <div class="notice" id="hint"></div>
   <label>账号</label><input id="email" type="text" autocomplete="username" required>
   <label>密码</label><input id="pwd" type="password" autocomplete="current-password" required>
@@ -204,13 +204,28 @@ button:disabled{opacity:.6;cursor:default}
   <div class="err" id="err"></div>
 </form>
 <script>
+fetch('/api/config/public', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
+  if (d && d.registrationOpen === false) {
+    var a = document.getElementById('reg-link'); if (a) a.style.display = 'none';
+    var o = document.getElementById('reg-off'); if (o) o.style.display = '';
+  }
+}).catch(function () {});
 if (new URLSearchParams(location.search).get('expired')) {
     const h2 = document.getElementById('hint');
     h2.textContent = '登录已过期，请重新登录。';
     h2.classList.add('on');
   }
+var regOpen = true;
+fetch('/api/config/public', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
+  if (d && d.registrationOpen === false) {
+    regOpen = false;
+    var c = document.getElementById('reg-closed'); if (c) c.style.display = '';
+    var g = document.getElementById('go'); if (g) { g.disabled = true; g.textContent = '暂不开放注册'; }
+  }
+}).catch(function () {});
 document.getElementById('f').onsubmit = async (e) => {
   e.preventDefault();
+  if (!regOpen) return;
   const err = document.getElementById('err'); err.textContent = '';
   const go = document.getElementById('go'); go.disabled = true;
   try {
@@ -250,6 +265,7 @@ a{color:#2C5C8F;font-size:12px;text-decoration:none}a:hover{text-decoration:unde
   <div id="extra-fields"></div>
   <label>确认密码</label><input id="pwd2" type="password" autocomplete="new-password" minlength="8" required>
   <button id="go">提交申请</button>
+  <div class="err" id="reg-closed" style="display:none">当前不开放注册，请联系管理员开通账号。</div>
   <div class="err" id="err"></div>
   <div class="ok" id="ok"></div>
   <div class="foot"><a href="/">返回登录</a></div>
@@ -1352,8 +1368,16 @@ async function handleApi(req, res, url, user) {
     });
   }
 
+  /* 公开配置：是否允许注册 */
+  if (p === '/api/config/public' && req.method === 'GET') {
+    return sendJson(res, 200, { registrationOpen: String(FILES.getSetting(db, 'registration_open') || '1') !== '0' });
+  }
+
   /* 注册：公开，落库为 pending，等管理员审核 */
   if (p === '/api/register' && req.method === 'POST') {
+    if (String(FILES.getSetting(db, 'registration_open') || '1') === '0') {
+      return sendJson(res, 403, { error: '当前不开放注册，请联系管理员开通账号' });
+    }
     const b = await readJson(req);
     const r = AUTH.register(db, {
       email: b.account || b.email, name: b.name, password: b.password, fields: b.fields || {},
@@ -2156,6 +2180,17 @@ async function handleApi(req, res, url, user) {
     });
   }
 
+  if (p === '/api/config/public') {
+    if (req.method === 'PATCH') {
+      if (!need(AUTH.can.admin(user), '只有管理员能修改注册开关')) return;
+      const b = await readJson(req);
+      const open = b.registrationOpen ? '1' : '0';
+      FILES.putSetting(db, 'registration_open', open);
+      DB.writeAudit(db, { user, action: 'config.registration', after: { open: open === '1' } });
+      return sendJson(res, 200, { ok: true, registrationOpen: open === '1' });
+    }
+    return sendJson(res, 200, { registrationOpen: String(FILES.getSetting(db, 'registration_open') || '1') !== '0' });
+  }
   if (p === '/api/config/files') {
     if (!PERMS.can(user, 'config.system.view')) return sendJson(res, 403, { error: '只有管理员能看存储设置' });
     if (req.method === 'PATCH') {

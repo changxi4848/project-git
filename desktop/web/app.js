@@ -6093,6 +6093,29 @@ function renderSettingsPage(box) {
     toast(r.error ? r.error : ('已压缩：' + r.beforeKb + ' → ' + r.afterKb + ' KB'));
   };
 
+  // 公开访问：注册开关
+  const pub = pageSection(box, '公开访问', '公网/外网访问时建议关闭注册，改由管理员建号');
+  pub.innerHTML += '<div class="pg-page-row"><label>开放注册</label><select id="pgcfg-reg" class="pg-mini">'
+    + '<option value="1">允许（提交后需审核）</option><option value="0">关闭（只能管理员建号）</option></select>'
+    + '<button class="btn ghost small" id="pgcfg-reg-save">保存</button></div>'
+    + '<div class="pg-tip" id="pgcfg-pubtip">读取中…</div>';
+  fetch('/api/config/public', { credentials: 'same-origin' }).then((r) => r.json()).then((d) => {
+    const sel = box.querySelector('#pgcfg-reg');
+    if (sel) sel.value = d.registrationOpen ? '1' : '0';
+    const tip = box.querySelector('#pgcfg-pubtip');
+    if (tip) tip.textContent = '当前访问地址：' + location.origin;
+  }).catch(() => {});
+  const regSave = box.querySelector('#pgcfg-reg-save');
+  if (regSave) regSave.onclick = async () => {
+    const sel = box.querySelector('#pgcfg-reg');
+    const r = await fetch('/api/config/public', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin', body: JSON.stringify({ registrationOpen: sel.value === '1' }),
+    }).then((x) => x.json());
+    if (r.error) return toast(r.error);
+    toast(r.registrationOpen ? '已开放注册' : '已关闭注册');
+  };
+
   const me0 = (window.__PG_ME__ && window.__PG_ME__()) || {};
   if (me0.isRoot) {
     const af = pageSection(box, '账号信息标签', '0 号可定义成员需要填写的标签，并决定哪些是申请必填');
@@ -7297,9 +7320,16 @@ async function paintMsgThread(box, wrap) {
   /* 输入区固定在底部 */
   const bar = document.createElement('div');
   bar.className = 'msg-input';
-  bar.innerHTML = '<textarea id="msg-body" rows="2" placeholder="输入消息，回车发送"></textarea>'
+  bar.innerHTML = '<textarea id="msg-body" rows="1" placeholder="输入消息，回车发送"></textarea>'
     + '<button class="btn primary small" id="msg-send">发送</button>';
   wrap.appendChild(bar);
+  const ta = bar.querySelector('#msg-body');
+  const grow = () => {
+    ta.style.height = 'auto';
+    ta.style.height = Math.min(132, Math.max(34, ta.scrollHeight)) + 'px';
+  };
+  ta.addEventListener('input', grow);
+  setTimeout(grow, 30);
   const send = async () => {
     const tf = bar.querySelector('#msg-body');
     const body = tf.value.trim();

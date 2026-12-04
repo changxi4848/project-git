@@ -42,7 +42,7 @@ $dbg = Join-Path $desktopDst 'web\debug-panel.js'
 if (Test-Path $dbg) { Remove-Item $dbg -Force -ErrorAction SilentlyContinue }
 
 # ---------- 3) 启动脚本、说明、工具 ----------
-foreach ($item in @('scripts', '一键启动.bat', '项目Git-控制台.bat', '部署说明.md')) {
+foreach ($item in @('scripts', '一键启动.bat', '项目Git-控制台.bat', '公网访问.bat', '部署说明.md')) {
   $src = Join-Path $root $item
   if (-not (Test-Path $src)) { continue }
   if ((Get-Item $src).PSIsContainer) { Copy-Item $src -Destination $stage -Recurse -Force }
@@ -54,7 +54,7 @@ $resetTool = Join-Path $root 'tools\reset-root.js'
 if (Test-Path $resetTool) { Copy-Item $resetTool -Destination $toolsDst -Force }
 
 # ---------- 4) 排除本机运行时文件 ----------
-foreach ($rel in @('setup.json', 'repos.json', '访问信息.txt', 'scripts\pack.ps1')) {
+foreach ($rel in @('setup.json', 'repos.json', '访问信息.txt', 'tunnel.pid', 'scripts\pack.ps1')) {
   $f = Join-Path $stage $rel
   if (Test-Path $f) { Remove-Item $f -Force -ErrorAction SilentlyContinue }
 }
