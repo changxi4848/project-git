@@ -2605,3 +2605,25 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .fb-row.drop-hot{outline:2px dashed #1A6BD1;outline-offset:-2px;background:#F2F8FF}
 .fb-row.flash{animation:pgflash 1.5s ease}
 @keyframes pgflash{0%{background:#FFE9A8}100%{background:transparent}}
+
+
+/* 聊天布局/气泡/红点修正 v33 */
+.msg-page .msg-input{display:flex; flex-direction:column; align-items:stretch; gap:3px}
+.msg-page .msg-input .msg-sendrow{display:flex; flex-direction:row; align-items:flex-end; gap:6px}
+.msg-page .msg-input .msg-sendrow textarea{flex:1 1 auto; width:auto; min-height:34px}
+.msg-page .msg-b{max-width:72%; align-items:flex-start}
+.msg-page .msg-b.mine{align-items:flex-end}
+.msg-b .msg-txt,.msg-b .msg-imgs,.msg-b .msg-files,.msg-b .msg-time{width:fit-content; max-width:100%}
+.msg-b.other .msg-txt{align-self:flex-start}
+.msg-b.mine .msg-txt{align-self:flex-end}
+.msg-item{position:relative; overflow:visible}
+.msg-unread{right:8px; top:8px; z-index:2}
+.fb-more-menu{position:fixed; display:none; z-index:300; min-width:132px; padding:7px;
+  border:1px solid var(--v5-line); border-radius:10px; background:#fff; box-shadow:0 10px 26px rgba(20,40,70,.16)}
+.fb-more-menu.open{display:flex; flex-direction:column; gap:5px}
+.fb-more-menu .btn{width:100%; text-align:left}
+
+
+/* 更多菜单宽度约束 */
+.fb-more-menu{width:158px; min-width:0}
+.fb-more-menu select{width:100%; box-sizing:border-box}

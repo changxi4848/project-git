@@ -5469,6 +5469,7 @@ function fdate(t) {
 function fjoin(dir, name) { return dir ? dir + '/' + name : name; }
 
 async function renderFiles() {
+  document.querySelectorAll('body > .fb-more-menu').forEach((x) => x.remove());
   const title = document.getElementById('files-title');
   const meta = document.getElementById('files-meta');
   const body = document.getElementById('files-body');
@@ -5546,15 +5547,27 @@ async function renderFiles() {
   moreBtn.textContent = '⋯ 更多';
   const moreWrap = document.createElement('span');
   moreWrap.className = 'fb-more';
-  moreBtn.onclick = (e) => { e.stopPropagation(); moreWrap.classList.toggle('open'); };
-  document.addEventListener('click', () => moreWrap.classList.remove('open'), { once: true });
   moreWrap.appendChild(moreBtn);
+  bar.appendChild(moreWrap);
   const moreMenu = document.createElement('div');
   moreMenu.className = 'fb-more-menu';
   moreMenu.appendChild(sortSel);
   moreMenu.appendChild(sortDir);
-  moreWrap.appendChild(moreMenu);
-  bar.appendChild(moreWrap);
+  const closeMore = () => { moreMenu.classList.remove('open'); };
+  moreBtn.onclick = (e) => {
+    e.stopPropagation();
+    const was = moreMenu.classList.contains('open');
+    closeMore();
+    if (was) return;
+    document.body.appendChild(moreMenu);
+    const r = moreBtn.getBoundingClientRect();
+    moreMenu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 150)) + 'px';
+    moreMenu.style.top = (r.bottom + 4) + 'px';
+    moreMenu.classList.add('open');
+    setTimeout(() => document.addEventListener('click', closeMore, { once: true }), 0);
+  };
+  window.addEventListener('resize', closeMore);
+  moreMenu.addEventListener('click', (e) => e.stopPropagation());
 
   const tr = document.createElement('button');
   tr.className = 'btn ghost small';
@@ -6970,66 +6983,9 @@ async function collectDropped(dt) {
   return out;
 }
 
-/* 全屏投放层：只有拖文件进窗口才出现 */
-function initDropOverlay() {
-  if (document.getElementById('pg-drop-overlay')) return;
-  const ov = document.createElement('div');
-  ov.id = 'pg-drop-overlay';
-  ov.innerHTML = '<div class="dz-card"><div class="dz-big">松手放进待处理库</div>'
-    + '<div class="dz-hint">文件会先进待处理，再由 AI 判断属于哪个项目、该长成什么卡片</div></div>';
-  document.body.appendChild(ov);
-
-  let depth = 0;
-  const hasFiles = (e) => {
-    const dt = e.dataTransfer;
-    if (!dt) return false;
-    if (dt.types && Array.prototype.indexOf.call(dt.types, 'Files') >= 0) return true;
-    return !!(dt.items && Array.prototype.some.call(dt.items, (i) => i.kind === 'file'));
-  };
-  const handleDrop = async (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    depth = 0;
-    ov.classList.remove('on');
-    let files = [];
-    try { files = Array.prototype.slice.call((e.dataTransfer && e.dataTransfer.files) || []); } catch (err) { files = []; }
-    let expanded = null;
-    try {
-      if (e.dataTransfer && e.dataTransfer.items && e.dataTransfer.items.length) {
-        expanded = await collectDropped(e.dataTransfer);
-      }
-    } catch (err) {}
-    const list = (expanded && expanded.length) ? expanded : files;
-    reportClient('drop', { count: list.length, types: (e.dataTransfer && e.dataTransfer.types) ? Array.prototype.slice.call(e.dataTransfer.types) : null });
-    if (list.length) {
-      if (list.length > 200) toast('文件较多（' + list.length + ' 个），会逐个上传，请稍候');
-      flyToDock(list, e.clientX, e.clientY);
-    } else {
-      toast('没有读到文件，试试拖文件或文件夹，别拖快捷方式');
-    }
-  };
-
-  window.addEventListener('dragenter', (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    depth++;
-    ov.classList.add('on');
-  });
-  window.addEventListener('dragover', (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
-  });
-  window.addEventListener('dragleave', (e) => {
-    if (!hasFiles(e)) return;
-    depth = Math.max(0, depth - 1);
-    if (!depth) ov.classList.remove('on');
-  });
-  // 蒙层本身就是投放目标，避免 drop 落在别处被吞
-  ov.addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
-  ov.addEventListener('drop', handleDrop);
-  window.addEventListener('drop', handleDrop);
-}
+/* 全局投放层已废弃：拖拽由具体落点处理（聊天/流程图/文件区），
+   只有 AI 处理完仍不确定归属的文件才会进待处理库 */
+function initDropOverlay() { /* no-op */ }
 
 /* 文件飞向左下角停靠点的过渡动画 */
 function flyToDock(files, x, y) {
