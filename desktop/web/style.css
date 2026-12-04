@@ -2468,3 +2468,21 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
   overflow-y:auto; resize:none; line-height:1.5; padding:6px 9px; border-color:#C9D5E3}
 .msg-page .msg-input textarea:focus{outline:none; border-color:#8FA6C0}
 .msg-page .msg-input .btn{height:34px}
+
+
+/* 聊天输入与右侧问句框对齐 v22 */
+.msg-page{height:calc(100vh - 140px)}
+.msg-page .msg-input{padding-top:6px; border-top:1px solid var(--v5-line); gap:6px; align-items:flex-end}
+.msg-page .msg-input textarea{
+  flex:1 1 auto; min-width:0; height:35px; min-height:35px; max-height:132px;
+  resize:none; overflow-y:auto; box-sizing:border-box;
+  border:1px solid #C9D5E3; border-radius:8px; padding:7px 12px;
+  font:13px/1.6 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  color:#1F2933; background:#fff;
+}
+.msg-page .msg-input textarea:focus{outline:none; border-color:#8FA6C0}
+.msg-page .msg-input .btn{height:35px}
+
+
+/* 与右侧问句框底部完全对齐 */
+.msg-page .msg-input{padding-bottom:4px}

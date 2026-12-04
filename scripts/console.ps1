@@ -292,6 +292,7 @@ function Show-Level1 {
   }
   HR
   Say '   N) 新建仓库'
+  Say '   W) 公网访问（让外网也能连）'
   Say '   S) 设置'
   Say '   0) 退出'
   HR
@@ -613,6 +614,10 @@ while ($true) {
   Show-Level1
   $c = Read-Host '   请选择'
   if ($c -match '^[Nn]$') { Create-Repo; continue }
+  if ($c -match '^[Ww]$') {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'tunnel.ps1')
+    continue
+  }
   if ($c -match '^[Ss]$') { Show-Settings; continue }
   if ($c -eq '0') { exit 0 }
   $n = 0
