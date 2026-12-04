@@ -2486,3 +2486,12 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 
 /* 与右侧问句框底部完全对齐 */
 .msg-page .msg-input{padding-bottom:4px}
+
+
+/* 消息页贴底 v23：高度完全取自 #pv-body，不用 vh 计算 */
+#pv-body.pv-msg-mode{display:flex; flex-direction:column; min-height:0; overflow:hidden; padding:14px 20px 0}
+#pv-body.pv-msg-mode > .msg-page{display:flex; flex-direction:column; flex:1 1 0%; height:auto !important; min-height:0; overflow:hidden}
+#pv-body.pv-msg-mode .msg-thead,#pv-body.pv-msg-mode .msg-input{flex:0 0 auto}
+#pv-body.pv-msg-mode .msg-list{flex:1 1 0%; min-height:0 !important; max-height:none !important; overflow-y:auto}
+#pv-body.pv-msg-mode .msg-input{padding:6px 0 0}
+#pv-body.pv-msg-mode .msg-list{min-height:0}

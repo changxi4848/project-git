@@ -1705,6 +1705,8 @@ function sanitizeHtml(html) {
 }
 
 function renderFilePreview(f, box, nameEl) {
+  const pvBodyMode2 = document.getElementById('pv-body');
+  if (pvBodyMode2) pvBodyMode2.classList.remove('pv-msg-mode');
   const externBtn1 = document.getElementById('pv-extern');
   if (externBtn1) externBtn1.style.display = '';
   const closeBtn1 = document.getElementById('pv-close');
@@ -5940,6 +5942,8 @@ function openPageTab(kind) {
 }
 
 function renderPage(kind) {
+  const pvBodyMode = document.getElementById('pv-body');
+  if (pvBodyMode) pvBodyMode.classList.toggle('pv-msg-mode', kind === 'messages');
   const cv = document.getElementById('c');
   if (cv) cv.style.visibility = 'hidden';
   const pv = document.getElementById('preview');
