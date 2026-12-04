@@ -34,6 +34,13 @@ const OCR_BASE = 'https://opencode.ai/inference/openai/v1';
 const OCR_SESSION = require('crypto').randomUUID();
 
 function isOpenCode(base) { return /opencode\.ai/i.test(String(base || '')); }
+function isLocalBase(base) { return /localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|:11434|ollama/i.test(String(base || '')); }
+function modelEnabled(cfg) { return !!(cfg && (cfg.apiKey || isLocalBase(cfg.baseURL))); }
+function authHeaders(cfg) {
+  const h = { 'Content-Type': 'application/json' };
+  if (cfg.apiKey) h.Authorization = 'Bearer ' + cfg.apiKey;
+  return h;
+}
 
 function normModel(m) {
   if (m == null) return null;
@@ -419,7 +426,7 @@ async function chatStream(cfg, messages, tools, onDelta) {
   try {
     const r = await fetch(cfg.baseURL.replace(/\/$/, '') + '/chat/completions', {
       method: 'POST',
-      headers: Object.assign({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
+      headers: Object.assign(authHeaders(cfg),
         isOpenCode(cfg.baseURL) ? { 'x-opencode-session': OCR_SESSION } : {}),
       body: JSON.stringify(body),
       signal: ctrl.signal,
@@ -481,10 +488,7 @@ async function chat(cfg, messages, tools) {
   try {
     const r = await fetch(cfg.baseURL.replace(/\/$/, '') + '/chat/completions', {
       method: 'POST',
-      headers: Object.assign({
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer ' + cfg.apiKey,
-      }, isOpenCode(cfg.baseURL) ? { 'x-opencode-session': OCR_SESSION } : {}),
+      headers: Object.assign(authHeaders(cfg), isOpenCode(cfg.baseURL) ? { 'x-opencode-session': OCR_SESSION } : {}),
       body: JSON.stringify(body),
       signal: ctrl.signal,
     });
@@ -664,13 +668,13 @@ function askLocal(question) {
 async function ask(question, onEvent) {
   const cfg = config();
   const started = Date.now();
-  if (cfg.apiKey) {
+  if (modelEnabled(cfg)) {
     try {
       const r = await askWithModel(cfg, question, onEvent);
       return { ok: true, ...r, ms: Date.now() - started };
     } catch (e) {
       const fb = askLocal(question);
-      return { ok: true, ...fb, mode: 'local（模型未授权或不可用，已用本地兜底）', ms: Date.now() - started };
+      return { ok: true, ...fb, mode: 'local（模型调用失败：' + String((e && e.message) || e).slice(0, 160) + '；已用本地兜底）', error: String((e && e.message) || e), ms: Date.now() - started };
     }
   }
   const r = askLocal(question);
@@ -683,14 +687,14 @@ async function testModel(overrides) {
   if (overrides.baseURL) cfg.baseURL = overrides.baseURL;
   if (overrides.model) cfg.model = overrides.model;
   if (overrides.apiKey) cfg.apiKey = overrides.apiKey;
-  if (!cfg.apiKey) return { ok: false, error: '还没有配置 API Key' };
+  if (!cfg.apiKey && !isLocalBase(cfg.baseURL)) return { ok: false, error: '还没有配置 API Key' };
   const base = String(cfg.baseURL || '').replace(/\/$/, '');
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 20000);
   try {
     const r = await fetch(base + '/chat/completions', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
+      headers: authHeaders(cfg),
       body: JSON.stringify({ model: cfg.model, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1, stream: false }),
       signal: ctrl.signal,
     });
@@ -709,7 +713,7 @@ async function testModel(overrides) {
 function describe() {
   const cfg = config();
   return {
-    mode: cfg.apiKey ? 'model' : 'local',
+    mode: modelEnabled(cfg) ? 'model' : 'local', localBase: isLocalBase(cfg.baseURL),
     baseURL: cfg.baseURL, model: cfg.model,
     tools: TOOLS.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })),
   };

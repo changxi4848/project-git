@@ -8035,12 +8035,19 @@ function pgChatToProject(project, dir, attachId, name, auto) {
 function initDragMatrix() {
   let hoverTabTimer = null;
   let hintEl = null;
-  const showHint = (text, x, y) => {
+  const clearGlow = () => {
+    ['files', 'stage', 'pv-body'].forEach((id) => { const el = document.getElementById(id); if (el) el.classList.remove('pg-drop-glow'); });
+  };
+  const showHint = (text, anchorEl) => {
     if (!text) { if (hintEl) hintEl.style.display = 'none'; return; }
     if (!hintEl) { hintEl = document.createElement('div'); hintEl.id = 'pg-drag-hint'; document.body.appendChild(hintEl); }
     hintEl.textContent = text;
-    hintEl.style.left = Math.min(window.innerWidth - 260, x + 16) + 'px';
-    hintEl.style.top = Math.min(window.innerHeight - 44, y + 16) + 'px';
+    const el = anchorEl || null;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      hintEl.style.left = Math.max(8, Math.min(window.innerWidth - 270, r.left + Math.max(12, (r.width - 250) / 2))) + 'px';
+      hintEl.style.top = (r.top + 12) + 'px';
+    }
     hintEl.style.display = 'block';
   };
   document.addEventListener('dragend', () => showHint(null));
@@ -8060,9 +8067,10 @@ function initDragMatrix() {
     const graphZone0 = e.target.closest && (e.target.closest('#stage') || e.target.closest('#c'));
     const msgZone0 = e.target.closest && e.target.closest('#pv-body');
     const messagesOpen0 = tabList.some((t) => t.key === activeTab && t.kind === 'page' && t.page === 'messages');
-    if (filesZone0) showHint('松手：放入当前文件夹，并自动建卡', e.clientX, e.clientY);
-    else if (graphZone0) showHint('松手：交给 AI 自动落位并建卡', e.clientX, e.clientY);
-    else if (msgZone0 && messagesOpen0) showHint('松手：暂存到聊天输入框，等待发送', e.clientX, e.clientY);
+    clearGlow();
+    if (filesZone0) { const el = document.getElementById('files'); if (el) el.classList.add('pg-drop-glow'); showHint('松手：放入当前文件夹，并自动建卡', el); }
+    else if (graphZone0) { const el = document.getElementById('stage') || e.target.closest('#c'); if (el) el.classList.add('pg-drop-glow'); showHint('松手：交给 AI 自动落位并建卡', el); }
+    else if (msgZone0 && messagesOpen0) { const el = document.getElementById('pv-body'); if (el) el.classList.add('pg-drop-glow'); showHint('松手：暂存到聊天输入框，等待发送', el); }
     else if (hoverTabTimer === null) showHint(null);
   });
   document.addEventListener('drop', async (e) => {
@@ -8072,6 +8080,7 @@ function initDragMatrix() {
     if (!filesZone && !graphZone && !msgZone) return;
     e.preventDefault();
     showHint(null);
+    clearGlow();
     const dt = e.dataTransfer;
     const txt = dt.getData('text/plain') || '';
     const localFiles = Array.prototype.slice.call(dt.files || []);
@@ -8127,3 +8136,28 @@ function initDragMatrix() {
   });
 }
 window.addEventListener('DOMContentLoaded', () => setTimeout(initDragMatrix, 800));
+
+
+/* ================= 文件与树状图同步 ================= */
+let __pgStateHash = '';
+async function refreshCanvasState(force) {
+  try {
+    const s = await window.api.state();
+    if (!s || !s.nodes) return;
+    const hash = JSON.stringify({ p: (s.projects || []).map((x) => [x.id, x.name]), n: (s.nodes || []).map((x) => [x.id, x._version, x.updated_at]) });
+    if (!force && hash === __pgStateHash) return;
+    __pgStateHash = hash;
+    S = s;
+    try { renderTabs(); } catch (e) {}
+    try { draw(); } catch (e) {}
+    try { if (typeof selected === 'string' && selected) { const n = (S.nodes || []).find((x) => x.id === selected); if (n && typeof renderDetailV2 === 'function') renderDetailV2(n); } } catch (e) {}
+  } catch (e) {}
+}
+window.__PG_REFRESH_CANVAS__ = refreshCanvasState;
+setInterval(() => { refreshCanvasState(false); }, 8000);
+const __origRenderFiles = renderFiles;
+renderFiles = async function () {
+  const r = await __origRenderFiles.apply(this, arguments);
+  try { await refreshCanvasState(true); } catch (e) {}
+  return r;
+};
