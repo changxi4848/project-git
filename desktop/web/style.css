@@ -2507,3 +2507,19 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 /* 右侧输入框再下沉一点 */
 #ask .ask-bar{padding-bottom:4px !important}
 #ask .floating-composer{bottom:48px !important}
+
+
+/* 底栏 v25：中间输入框上下留白一致；右侧输入框回到底部、设置条在其下方 */
+#pv-body.pv-msg-mode{padding-bottom:0 !important}
+#pv-body.pv-msg-mode .msg-input{padding:12px 0 12px !important; border-top:1px solid #D6E0EA !important}
+#ask .ask-bar{top:auto !important; bottom:40px !important; left:0; right:0; margin:0;
+  padding:6px 12px 4px !important; border-top:1px solid #EEF2F6 !important; z-index:4}
+#ask .floating-composer{top:auto !important; bottom:0 !important; left:0; right:0; margin:0;
+  padding:4px 12px 6px !important; border-top:1px solid #F3F6FA !important; border-bottom:0 !important; z-index:4}
+#ask .ask-body{padding-bottom:104px !important}
+
+
+/* 右栏 #ask 被 max-height 限制出 80px 空隙，这里解除 */
+#ask{max-height:none !important}
+#ask .ask-bar{bottom:36px !important}
+#ask .floating-composer{bottom:0 !important}
