@@ -1424,6 +1424,234 @@ async function handleApi(req, res, url, user) {
     });
   }
 
+  /* ================= 本地 Agent（skill）接口：只开「读 + 上传 + 回执」 ================= */
+  if (p.startsWith('/api/skill/')) {
+    const ctx = skillCtx(db, req);
+    if (!ctx) return sendJson(res, 401, { error: '令牌无效或已过期，请重新生成' });
+    const su = ctx.user;
+    const scopes = String(ctx.token.scopes || '');
+    const hasUpload = scopes.split(',').indexOf('upload') >= 0;
+
+    /* 令牌信息（skill 用来确认账号） */
+    if (p === '/api/skill/me' && req.method === 'GET') {
+      return sendJson(res, 200, { account: su.email, name: su.name || su.email, role: su.role, scopes, agentName: ctx.token.name });
+    }
+
+    /* 仓库列表 */
+    if (p === '/api/skill/repos' && req.method === 'GET') {
+      const rows = db.prepare('SELECT * FROM projects ORDER BY updated_at DESC').all();
+      const counts = db.prepare("SELECT project_id, COUNT(*) c FROM files WHERE deleted_at IS NULL GROUP BY project_id").all();
+      const cmap = {};
+      counts.forEach((x) => { cmap[x.project_id] = x.c; });
+      const nodes = db.prepare("SELECT project_id, COUNT(*) c FROM nodes GROUP BY project_id").all();
+      const nmap = {};
+      nodes.forEach((x) => { nmap[x.project_id] = x.c; });
+      return sendJson(res, 200, {
+        items: rows.map((r) => ({ id: r.id, name: r.name, description: r.description || '', updatedAt: r.updated_at, files: cmap[r.id] || 0, cards: nmap[r.id] || 0 })),
+      });
+    }
+
+    /* 目录树 */
+    let m = /^\/api\/skill\/repos\/([^/]+)\/tree$/.exec(p);
+    if (m && req.method === 'GET') {
+      const proj = skillProject(db, decodeURIComponent(m[1]));
+      if (!proj) return sendJson(res, 404, { error: '仓库不存在' });
+      const t = FILES.tree(db, proj.id);
+      const want = url.searchParams.get('path') || '';
+      if (!want) return sendJson(res, 200, { project: proj, tree: t });
+      const clean = want.replace(/^\/+|\/+$/g, '');
+      const find = (node) => {
+        if (node.type === 'dir' && node.path === clean) return node;
+        if (node.children) { for (const c of node.children) { const r = find(c); if (r) return r; } }
+        return null;
+      };
+      const node = find({ type: 'dir', path: '', children: t.children });
+      if (!node) return sendJson(res, 404, { error: '路径不存在' });
+      return sendJson(res, 200, { project: proj, tree: node });
+    }
+
+    /* 按路径下载 */
+    m = /^\/api\/skill\/repos\/([^/]+)\/raw$/.exec(p);
+    if (m && req.method === 'GET') {
+      const proj = skillProject(db, decodeURIComponent(m[1]));
+      if (!proj) return sendJson(res, 404, { error: '仓库不存在' });
+      const p2 = skillSafeRel(url.searchParams.get('path') || '');
+      if (!p2) return sendJson(res, 400, { error: '路径不合法' });
+      const file = FILES.findLive(db, proj.id, p2);
+      if (!file) return sendJson(res, 404, { error: '文件不存在' });
+      AUTH.logAuth(db, 'skill.download', { email: su.email, userId: su.id, ip: (req.socket && req.socket.remoteAddress) || null, meta: { project: proj.id, path: p2, via: ctx.token.name } });
+      return skillStreamFile(res, file, db);
+    }
+
+    /* 按 fileId 下载 */
+    m = /^\/api\/skill\/repos\/([^/]+)\/files\/([^/]+)$/.exec(p);
+    if (m && req.method === 'GET') {
+      const proj = skillProject(db, decodeURIComponent(m[1]));
+      if (!proj) return sendJson(res, 404, { error: '仓库不存在' });
+      const file = FILES.getFile(db, decodeURIComponent(m[2]));
+      if (!file || file.project !== proj.id) return sendJson(res, 404, { error: '文件不存在' });
+      AUTH.logAuth(db, 'skill.download', { email: su.email, userId: su.id, ip: (req.socket && req.socket.remoteAddress) || null, meta: { project: proj.id, fileId: file.id, via: ctx.token.name } });
+      return skillStreamFile(res, file, db);
+    }
+
+    /* 整目录/整仓库打包下载 */
+    m = /^\/api\/skill\/repos\/([^/]+)\/archive$/.exec(p);
+    if (m && req.method === 'GET') {
+      const proj = skillProject(db, decodeURIComponent(m[1]));
+      if (!proj) return sendJson(res, 404, { error: '仓库不存在' });
+      const base = (url.searchParams.get('path') || '').replace(/^\/+|\/+$/g, '');
+      const prefix = base ? base + '/' : '';
+      const rows = db.prepare('SELECT * FROM files WHERE project_id = ? AND deleted_at IS NULL ORDER BY path').all(proj.id);
+      const picked = rows.filter((r) => !base || r.path === base || r.path.startsWith(prefix));
+      if (!picked.length) return sendJson(res, 404, { error: '没有可打包的文件' });
+      if (picked.length > 2000) return sendJson(res, 400, { error: '文件太多，请按目录分批下载' });
+      let total = 0;
+      const entries = [];
+      for (const r of picked) {
+        const bp = FILES.blobPath(r.sha256);
+        if (!fs.existsSync(bp)) continue;
+        total += r.size || 0;
+        if (total > 300 * 1024 * 1024) return sendJson(res, 400, { error: '打包内容超过 300MB，请按目录下载' });
+        entries.push({ name: base ? r.path.slice(prefix.length) : r.path, data: fs.readFileSync(bp) });
+      }
+      const buf = ZIP.buildZip(entries);
+      AUTH.logAuth(db, 'skill.download', { email: su.email, userId: su.id, ip: (req.socket && req.socket.remoteAddress) || null, meta: { project: proj.id, archive: base || '/', files: entries.length, via: ctx.token.name } });
+      res.writeHead(200, {
+        'Content-Type': 'application/zip',
+        'Content-Length': buf.length,
+        'Content-Disposition': 'attachment; filename="' + encodeURIComponent(proj.name) + '.zip"; filename*=UTF-8\'\'' + encodeURIComponent(proj.name) + '.zip',
+        'Cache-Control': 'no-store',
+      });
+      return res.end(buf);
+    }
+
+    /* 建上传任务 */
+    if (p === '/api/skill/tasks' && req.method === 'POST') {
+      if (!hasUpload) return sendJson(res, 403, { error: '这个令牌只有读取权限' });
+      if (!skillCanUpload(su)) return sendJson(res, 403, { error: '只读账号不能上传' });
+      const b = await readJson(req);
+      const mf = b && b.manifest ? b.manifest : b;
+      if (!mf || mf.schema !== 'pg.upload/v1') return sendJson(res, 400, { error: 'manifest.schema 必须是 pg.upload/v1' });
+      const title = String(mf.taskTitle || '').trim();
+      if (!title) return sendJson(res, 400, { error: 'manifest.taskTitle 必填' });
+      if (!mf.consent || mf.consent.userApproved !== true) return sendJson(res, 403, { error: '缺少用户确认（consent.userApproved）' });
+      const uploader = mf.uploader && String(mf.uploader.account || '').trim().toLowerCase();
+      if (!uploader || (uploader !== String(su.email || '').toLowerCase())) {
+        return sendJson(res, 403, { error: 'manifest.uploader.account 与令牌账号不一致' });
+      }
+      const files = Array.isArray(mf.files) ? mf.files : [];
+      if (!files.length) return sendJson(res, 400, { error: 'manifest.files 不能为空' });
+      if (files.length > 200) return sendJson(res, 400, { error: '单次最多 200 个文件，请分批上传' });
+      const seen = {};
+      for (const f of files) {
+        const rel = skillSafeRel(f.path);
+        if (!rel) return sendJson(res, 400, { error: '文件路径不合法：' + f.path });
+        if (seen[rel]) return sendJson(res, 400, { error: '文件路径重复：' + rel });
+        if (!/^[a-f0-9]{64}$/i.test(String(f.sha256 || ''))) return sendJson(res, 400, { error: '文件缺少 sha256：' + rel });
+        if (Number(f.size || 0) > 50 * 1024 * 1024) return sendJson(res, 400, { error: '单文件超过 50MB：' + rel });
+        seen[rel] = 1;
+        f.__rel = rel;
+      }
+      const agent = (mf.agent && mf.agent.name) ? String(mf.agent.name).slice(0, 40) : 'agent';
+      const id = 'sk_' + crypto.randomBytes(8).toString('hex');
+      db.prepare('INSERT INTO skill_tasks (id, user_id, agent, manifest_json, uploaded_json, status, message, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
+        .run(id, su.id, agent, JSON.stringify(mf), '{}', 'uploading', '等待文件上传', new Date().toISOString(), new Date().toISOString());
+      return sendJson(res, 200, {
+        taskId: id, status: 'uploading', message: '任务已创建，请逐个上传文件后 commit',
+        files: files.map((f) => ({ path: f.__rel, sha256: f.sha256, size: f.size || 0 })),
+      });
+    }
+
+    /* 上传单个文件 */
+    m = /^\/api\/skill\/tasks\/([^/]+)\/files$/.exec(p);
+    if (m && req.method === 'POST') {
+      if (!hasUpload) return sendJson(res, 403, { error: '这个令牌只有读取权限' });
+      if (!skillCanUpload(su)) return sendJson(res, 403, { error: '只读账号不能上传' });
+      const task = db.prepare('SELECT * FROM skill_tasks WHERE id = ? AND user_id = ?').get(decodeURIComponent(m[1]), su.id);
+      if (!task) return sendJson(res, 404, { error: '任务不存在' });
+      if (task.status !== 'uploading') return sendJson(res, 409, { error: '任务状态不是上传中：' + task.status });
+      const rel = skillSafeRel(url.searchParams.get('path') || '');
+      if (!rel) return sendJson(res, 400, { error: 'path 不合法' });
+      const mf = JSON.parse(task.manifest_json);
+      const wanted = (mf.files || []).find((f) => skillSafeRel(f.path) === rel);
+      if (!wanted) return sendJson(res, 400, { error: '这个文件不在 manifest 里：' + rel });
+      const up = await FILES.receiveTmp(req);
+      if (up.error) return sendJson(res, 400, { error: up.error });
+      if (!up.size) { try { fs.unlinkSync(up.tmp); } catch (e) {} return sendJson(res, 400, { error: '空文件' }); }
+      if (String(up.sha256) !== String(wanted.sha256).toLowerCase()) {
+        try { fs.unlinkSync(up.tmp); } catch (e) {}
+        return sendJson(res, 400, { error: 'sha256 与 manifest 不一致：' + rel });
+      }
+      FILES.storeBlob(db, up.tmp, up.sha256, up.size, FILES.mimeOf(rel));
+      const uploaded = JSON.parse(task.uploaded_json || '{}');
+      uploaded[rel] = { sha256: up.sha256, size: up.size, mime: FILES.mimeOf(rel) };
+      db.prepare('UPDATE skill_tasks SET uploaded_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(uploaded), new Date().toISOString(), task.id);
+      return sendJson(res, 200, { ok: true, path: rel, size: up.size, uploaded: Object.keys(uploaded).length });
+    }
+
+    /* 提交任务：校验完整 → 归档到项目收件箱 */
+    m = /^\/api\/skill\/tasks\/([^/]+)\/commit$/.exec(p);
+    if (m && req.method === 'POST') {
+      if (!hasUpload) return sendJson(res, 403, { error: '这个令牌只有读取权限' });
+      if (!skillCanUpload(su)) return sendJson(res, 403, { error: '只读账号不能上传' });
+      const task = db.prepare('SELECT * FROM skill_tasks WHERE id = ? AND user_id = ?').get(decodeURIComponent(m[1]), su.id);
+      if (!task) return sendJson(res, 404, { error: '任务不存在' });
+      if (task.status !== 'uploading') return sendJson(res, 200, { ok: true, status: task.status, message: task.message || '' });
+      const mf = JSON.parse(task.manifest_json);
+      const uploaded = JSON.parse(task.uploaded_json || '{}');
+      const missing = (mf.files || []).filter((f) => !uploaded[skillSafeRel(f.path)]);
+      if (missing.length) return sendJson(res, 400, { error: '还有 ' + missing.length + ' 个文件没上传', missing: missing.map((f) => skillSafeRel(f.path)) });
+
+      /* 项目匹配：hint 精确名/id → 包含匹配 */
+      const hint = String(mf.projectHint || '').trim();
+      let proj = null;
+      if (hint) {
+        proj = db.prepare('SELECT id, name FROM projects WHERE id = ? OR lower(name) = lower(?)').get(hint, hint);
+        if (!proj) proj = db.prepare("SELECT id, name FROM projects WHERE name LIKE ? ORDER BY length(name) LIMIT 1").get('%' + hint + '%');
+      }
+      if (!proj) {
+        db.prepare('UPDATE skill_tasks SET status = ?, message = ?, updated_at = ? WHERE id = ?')
+          .run('needs_review', '没找到匹配的仓库（projectHint：' + (hint || '空') + '），文件已收下，等待确认归入哪个项目', new Date().toISOString(), task.id);
+        return sendJson(res, 200, { ok: true, status: 'needs_review', taskId: task.id, message: '没找到匹配的仓库，已转人工确认' });
+      }
+      const placements = [];
+      for (const f of mf.files || []) {
+        const rel = skillSafeRel(f.path);
+        const name = rel.split('/').pop();
+        const target = '00_收件箱/' + task.id + '/' + rel;
+        const r = FILES.upsertFile(db, {
+          projectId: proj.id, path: target, sha256: f.sha256, size: uploaded[rel].size,
+          mime: uploaded[rel].mime || FILES.mimeOf(name), user: su, origin: 'skill',
+          ip: (req.socket && req.socket.remoteAddress) || null,
+        });
+        if (r && r.file) placements.push({ path: target, fileId: r.file.id, size: uploaded[rel].size });
+        else if (r && r.error) console.error('[skill.commit] upsert failed', rel, r.error);
+      }
+      const message = '已归入「' + proj.name + '」→ 00_收件箱（' + placements.length + ' 个文件），等服务器 AI 整理';
+      db.prepare('UPDATE skill_tasks SET status = ?, message = ?, project_id = ?, plan_json = ?, updated_at = ? WHERE id = ?')
+        .run('done', message, proj.id, JSON.stringify({ project: proj, placements }), new Date().toISOString(), task.id);
+      DB.writeAudit(db, { user: su, action: 'skill.upload', projectId: proj.id, after: { taskId: task.id, agent: task.agent, files: placements.length } });
+      return sendJson(res, 200, { ok: true, status: 'done', taskId: task.id, message, project: proj, files: placements });
+    }
+
+    /* 任务状态 */
+    m = /^\/api\/skill\/tasks\/([^/]+)$/.exec(p);
+    if (m && req.method === 'GET') {
+      const task = db.prepare('SELECT * FROM skill_tasks WHERE id = ? AND user_id = ?').get(decodeURIComponent(m[1]), su.id);
+      if (!task) return sendJson(res, 404, { error: '任务不存在' });
+      const uploaded = JSON.parse(task.uploaded_json || '{}');
+      return sendJson(res, 200, {
+        taskId: task.id, status: task.status, message: task.message || '', agent: task.agent,
+        projectId: task.project_id || null,
+        uploaded: Object.keys(uploaded).length,
+        plan: task.plan_json ? JSON.parse(task.plan_json) : null,
+        createdAt: task.created_at, updatedAt: task.updated_at,
+      });
+    }
+
+    return sendJson(res, 404, { error: '未知接口: ' + p });
+  }
+
   /* 以下都需要登录 */
   if (!user && p !== '/api/clientlog') return sendJson(res, 401, { error: '未登录' });
 
@@ -1719,6 +1947,27 @@ async function handleApi(req, res, url, user) {
     return sendJson(res, 200, r);
   }
 
+  /* ---------- 本地 Agent 访问令牌（网页内管理） ---------- */
+  if (p === '/api/tokens' && req.method === 'GET') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    return sendJson(res, 200, { items: AUTH.listApiTokens(db, user.id), canUpload: user.role === 'admin' || user.role === 'editor' });
+  }
+  if (p === '/api/tokens' && req.method === 'POST') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    const b = await readJson(req);
+    const days = Math.max(0, Math.min(3650, Number(b.days || 0)));
+    const r = AUTH.createApiToken(db, user, { name: b.name, days });
+    if (r.error) return sendJson(res, 400, r);
+    AUTH.logAuth(db, 'token.create', { email: user.email, userId: user.id, meta: { name: r.name, scopes: r.scopes, expiresAt: r.expiresAt } });
+    return sendJson(res, 200, r);
+  }
+  if (/^\/api\/tokens\/[^/]+$/.test(p) && req.method === 'DELETE') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    const id = decodeURIComponent(p.split('/')[3]);
+    const r = AUTH.revokeApiToken(db, user.id, id);
+    if (r.error) return sendJson(res, 400, r);
+    return sendJson(res, 200, r);
+  }
   if (p === '/api/me/fields' && req.method === 'GET') {
     if (!user) return sendJson(res, 401, { error: '未登录' });
     return sendJson(res, 200, {
@@ -2988,6 +3237,54 @@ function serveStatic(req, res, url, user) {
     return send(res, 200, html, MIME['.html']);
   }
   return send(res, 200, fs.readFileSync(file), MIME[ext] || 'application/octet-stream');
+}
+
+/* ---------- 本地 Agent（skill）接入：令牌鉴权与文件流 ---------- */
+function skillCtx(db, req) {
+  const raw = req.headers['authorization'] || req.headers['x-pg-token'] || '';
+  return AUTH.verifyApiToken(db, raw);
+}
+function skillCanUpload(user) {
+  return !!user && (user.role === 'admin' || user.role === 'editor');
+}
+function skillProject(db, id) {
+  return db.prepare('SELECT id, name FROM projects WHERE id = ?').get(id) || null;
+}
+function skillSafeRel(p) {
+  const s = String(p || '').replace(/\\/g, '/').replace(/^payload\//, '').replace(/^\/+/, '');
+  if (!s || s.indexOf('..') >= 0 || /^[a-zA-Z]:/.test(s)) return null;
+  if (s.length > 400) return null;
+  return s;
+}
+function skillStreamFile(res, file, db) {
+  const blob = FILES.blobPath(file.sha256);
+  if (!fs.existsSync(blob)) { res.writeHead(404); res.end('missing blob'); return; }
+  const total = fs.statSync(blob).size;
+  const range = String(res.req && res.req.headers ? res.req.headers.range : '');
+  const name = file.name || 'file';
+  const asciiName = name.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
+  const disp = 'attachment; filename="' + asciiName + '"; filename*=UTF-8\'\'' + encodeURIComponent(name);
+  let start = 0; let end = total - 1; let code = 200;
+  if (range) {
+    const m = /bytes=(\d*)-(\d*)/.exec(range);
+    if (m) {
+      if (m[1]) start = Number(m[1]);
+      if (m[2]) end = Math.min(Number(m[2]), total - 1);
+      if (!m[1] && m[2]) { start = Math.max(0, total - Number(m[2])); end = total - 1; }
+      if (start > end || start >= total) { res.writeHead(416, { 'Content-Range': 'bytes */' + total }); res.end(); return; }
+      code = 206;
+    }
+  }
+  const headers = {
+    'Content-Type': file.mime || 'application/octet-stream',
+    'Content-Length': end - start + 1,
+    'Content-Disposition': disp,
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'no-store',
+  };
+  if (code === 206) headers['Content-Range'] = 'bytes ' + start + '-' + end + '/' + total;
+  res.writeHead(code, headers);
+  fs.createReadStream(blob, { start, end }).pipe(res);
 }
 
 const server = http.createServer(async (req, res) => {

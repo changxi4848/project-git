@@ -6169,6 +6169,64 @@ function renderProfilePage(box) {
     };
   }).catch(() => { const host = extraSec.querySelector('#pg-fields'); if (host) host.textContent = '读取失败'; });
 
+  /* 接入本地 Agent（API 令牌） */
+  const ag = pageSection(box, '接入本地 Agent', '给 WorkBuddy / 千问办公 / Codex 等本地 agent 装 skill 后，用它上传和下载');
+  ag.innerHTML += '<div class="pg-page-row pg-row-tight"><label>令牌名</label>'
+    + '<input id="pg-token-name" class="pg-mini" placeholder="例如 codex-办公电脑" maxlength="40">'
+    + '<select id="pg-token-days" class="pg-mini" style="width:110px">'
+    + '<option value="90">90 天</option><option value="30">30 天</option><option value="365">1 年</option><option value="0">长期有效</option></select>'
+    + '<button class="btn primary small" id="pg-token-add">生成令牌</button></div>'
+    + '<div class="bk-list" id="pg-token-list"></div>'
+    + '<div class="pg-tip" id="pg-token-tip">生成后只会显示一次；令牌可随时撤销。</div>';
+  const paintTokens = (d) => {
+    const list = ag.querySelector('#pg-token-list');
+    const tip = ag.querySelector('#pg-token-tip');
+    if (!list) return;
+    const items = d.items || [];
+    if (!items.length) { list.innerHTML = '<div class="pg-tip">还没有令牌</div>'; }
+    else {
+      list.innerHTML = items.map((t) => '<div class="bk-row"><span class="bk-name">' + esc2(t.name) + ' · ' + esc2(t.scopes) + (t.revoked ? ' · 已撤销' : '') + '</span>'
+        + '<span class="bk-meta">' + (t.expiresAt ? ('到期 ' + String(t.expiresAt).slice(0, 10)) : '长期') + (t.lastUsedAt ? (' · 最近使用 ' + String(t.lastUsedAt).slice(5, 16).replace('T', ' ')) : '')
+        + ' <button class="btn ghost small" data-tk="' + esc2(t.id) + '">撤销</button></span></div>').join('');
+      list.querySelectorAll('[data-tk]').forEach((b) => b.onclick = async () => {
+        if (!confirm('撤销这个令牌？撤销后对应 agent 立即无法访问。')) return;
+        await fetch('/api/tokens/' + encodeURIComponent(b.dataset.tk), { method: 'DELETE', credentials: 'same-origin' });
+        loadTokens();
+      });
+    }
+    if (tip) tip.textContent = d.canUpload ? '当前账号可以上传（可编辑/管理员）' : '当前账号是只读：令牌只能下载，不能上传';
+  };
+  const loadTokens = () => fetch('/api/tokens', { credentials: 'same-origin' }).then((r) => r.json()).then(paintTokens).catch(() => {});
+  loadTokens();
+  const addTk = ag.querySelector('#pg-token-add');
+  if (addTk) addTk.onclick = async () => {
+    const name = (ag.querySelector('#pg-token-name').value || '').trim() || '本地 Agent';
+    const days = Number(ag.querySelector('#pg-token-days').value || 0);
+    const r = await fetch('/api/tokens', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin', body: JSON.stringify({ name, days }),
+    }).then((x) => x.json());
+    if (r.error) return toast(r.error);
+    loadTokens();
+    const mask = document.createElement('div');
+    mask.className = 'pg-mask';
+    const bx = document.createElement('div');
+    bx.className = 'pg-dlg';
+    bx.innerHTML = '<h3>令牌已生成（只显示这一次）</h3>'
+      + '<div class="pg-dlg-sub">' + esc2(r.name) + ' · ' + (r.expiresAt ? ('到期 ' + String(r.expiresAt).slice(0, 10)) : '长期有效') + ' · 权限 ' + esc2(r.scopes) + '</div>'
+      + '<div class="pg-dlg-body"><p class="pg-tip">在本地 agent 里执行：</p>'
+      + '<pre class="audit-raw" id="pg-token-cmd">pg config set --server ' + esc2(location.origin) + ' --token ' + esc2(r.token) + '</pre></div>'
+      + '<div class="pg-dlg-actions"><button class="btn primary small" data-a="copy">复制命令</button><button class="btn ghost small" data-a="close">关闭</button></div>';
+    mask.appendChild(bx);
+    document.body.appendChild(mask);
+    bx.querySelector('[data-a="close"]').onclick = () => mask.remove();
+    bx.querySelector('[data-a="copy"]').onclick = () => {
+      const t = bx.querySelector('#pg-token-cmd').textContent;
+      navigator.clipboard ? navigator.clipboard.writeText(t).then(() => toast('已复制')) : toast('复制失败，请手动选中');
+    };
+    mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
+  };
+
   const pw = pageSection(box, '修改密码', '改完所有设备需要重新登录');
   pw.innerHTML += '<div class="pg-page-row"><label>原密码</label><input id="pgme-old" type="password" autocomplete="current-password"></div>'
     + '<div class="pg-page-row"><label>新密码</label><input id="pgme-new" type="password" autocomplete="new-password" placeholder="至少 8 位"></div>'

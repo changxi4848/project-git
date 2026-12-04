@@ -42,7 +42,7 @@ $dbg = Join-Path $desktopDst 'web\debug-panel.js'
 if (Test-Path $dbg) { Remove-Item $dbg -Force -ErrorAction SilentlyContinue }
 
 # ---------- 3) 启动脚本、说明、工具 ----------
-foreach ($item in @('scripts', '项目Git-控制台.bat', '部署说明.md')) {
+foreach ($item in @('scripts', 'skill', '项目Git-控制台.bat', '部署说明.md')) {
   $src = Join-Path $root $item
   if (-not (Test-Path $src)) { continue }
   if ((Get-Item $src).PSIsContainer) { Copy-Item $src -Destination $stage -Recurse -Force }

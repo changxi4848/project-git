@@ -363,6 +363,44 @@ function logoutOthers(db, userId, keepToken) {
   return { ok: true, removed: r.changes };
 }
 
+/* ---------- 本地 Agent 访问令牌 ---------- */
+function hashToken(raw) { return crypto.createHash('sha256').update(String(raw)).digest('hex'); }
+function createApiToken(db, user, { name, days } = {}) {
+  name = String(name || '').trim().slice(0, 40) || '本地 Agent';
+  const scopes = user.role === 'viewer' ? 'read' : 'read,upload';
+  const raw = 'pg_' + crypto.randomBytes(24).toString('base64url');
+  const id = 'tk_' + crypto.randomBytes(6).toString('hex');
+  const d = Number(days || 0);
+  const expiresAt = d > 0 ? new Date(Date.now() + d * 864e5).toISOString() : null;
+  db.prepare('INSERT INTO api_tokens (id, user_id, name, token_hash, scopes, expires_at, created_at) VALUES (?,?,?,?,?,?,?)')
+    .run(id, user.id, name, hashToken(raw), scopes, expiresAt, nowIso());
+  return { ok: true, id, name, token: raw, scopes, expiresAt };
+}
+function listApiTokens(db, userId) {
+  return db.prepare('SELECT id, name, scopes, created_at, expires_at, last_used_at, revoked_at FROM api_tokens WHERE user_id = ? ORDER BY rowid DESC')
+    .all(userId).map((r) => ({
+      id: r.id, name: r.name, scopes: r.scopes, createdAt: r.created_at,
+      expiresAt: r.expires_at, lastUsedAt: r.last_used_at, revoked: !!r.revoked_at,
+    }));
+}
+function revokeApiToken(db, userId, id) {
+  const r = db.prepare('UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND user_id = ?').run(nowIso(), id, userId);
+  if (!r.changes) return { error: '令牌不存在' };
+  return { ok: true };
+}
+function verifyApiToken(db, raw) {
+  const token = String(raw || '').replace(/^Bearer\s+/i, '').trim();
+  if (!/^pg_[A-Za-z0-9_-]{20,}$/.test(token)) return null;
+  const h = hashToken(token);
+  const row = db.prepare('SELECT * FROM api_tokens WHERE token_hash = ? AND revoked_at IS NULL').get(h);
+  if (!row) return null;
+  if (row.expires_at && new Date(row.expires_at) < new Date()) return null;
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(row.user_id);
+  if (!user || (user.status && user.status !== 'active')) return null;
+  db.prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?').run(nowIso(), row.id);
+  return { user, token: row };
+}
+
 /* ---------- 站内消息（通知/回复） ---------- */
 function sendMessage(db, fromUser, toId, body) {
   body = String(body || '').trim();
@@ -514,7 +552,8 @@ module.exports = {
   hash, verify, normAccount, accountError,
   FIELD_TYPES, listAccountFields, createAccountField, updateAccountField, deleteAccountField,
   getUserFieldValues, setUserFieldValues, validateRequiredFields, validateFieldValue,
-  sendMessage, listThreads, listMessages, markMessagesRead, unreadMessageCount, migrate, seedAdmin, createUser, register, listPending, approve, reject,
+  sendMessage, listThreads, listMessages, markMessagesRead, unreadMessageCount,
+  hashToken, createApiToken, listApiTokens, revokeApiToken, verifyApiToken, migrate, seedAdmin, createUser, register, listPending, approve, reject,
   login, logout, logoutAll, userFromToken, parseCookies, cookieHeader, clearCookie,
   listUsers, setRole, setStatus, removeUser, transferRoot,
   changePassword, resetPassword, publicUser, logAuth, can, updateName, listSessions, logoutOthers, COOKIE, SESSION_DAYS,

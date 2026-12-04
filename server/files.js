@@ -196,6 +196,8 @@ function findLive(db, projectId, p) {
 
 /* 上传/覆盖：同路径已存在 → 新版本；否则新建 */
 function upsertFile(db, { projectId, path: rawPath, sha256, size, mime, user, origin, ip }) {
+  // origin 允许传字符串（如 'skill'）或对象 { project, fileId }
+  const orgRow = (origin && typeof origin === 'object') ? origin : null;
   const n = normPath(rawPath);
   if (n.error) return { error: n.error };
   const now = new Date().toISOString();
@@ -219,7 +221,7 @@ function upsertFile(db, { projectId, path: rawPath, sha256, size, mime, user, or
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`)
     .run(id, projectId, n.path, n.dir, n.name, extOf(n.name), sha256, size, mime || mimeOf(n.name),
       user ? user.id : null, user ? (user.name || user.email) : null,
-      origin ? origin.project : null, origin ? origin.fileId : null, now, now);
+      orgRow ? orgRow.project : null, orgRow ? orgRow.fileId : null, now, now);
   db.prepare(`INSERT INTO file_versions (file_id, version, sha256, size, uploaded_by, uploaded_by_name, created_at, note)
               VALUES (?, 1, ?, ?, ?, ?, ?, ?)`)
     .run(id, sha256, size, user ? user.id : null, user ? (user.name || user.email) : null, now, '首次上传');
