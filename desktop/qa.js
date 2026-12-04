@@ -11,6 +11,18 @@ let engine = null;
 
 function init(s, e) { store = s; engine = e; }
 
+/* 服务端 AI 特化工具（文件/卡片/落位）注入 */
+let aiTools = null;
+function setAiTools(t) { aiTools = t; }
+function resolveProject(v) {
+  const key = String(v || '').trim();
+  if (!key) return null;
+  const st = store.get();
+  const hit = (st.projects || []).find((p) => p.id === key || p.name === key)
+    || (st.projects || []).find((p) => p.name && p.name.indexOf(key) >= 0);
+  return hit ? hit.id : null;
+}
+
 /* 资源层注入（主进程在启动时调用） */
 let resRepo = null;
 function setResourceRepo(r) { resRepo = r; }
@@ -203,6 +215,156 @@ const TOOLS = [
       };
     },
   },
+
+  /* ---------- 文件与卡片操作（服务端特化工具，避免 AI 现想） ---------- */
+  {
+    name: 'project_overview',
+    description: '仓库总览：文件数/卡片数/引用数/目录、最近卡片、未关联文件的文件（重要：大项目先看总览）。',
+    parameters: {
+      type: 'object',
+      properties: { project: { type: 'string', description: '仓库 id 或名称' } },
+      required: ['project'],
+    },
+    run({ project }) {
+      if (!aiTools) return { error: '工具层未初始化' };
+      const pid = resolveProject(project);
+      if (!pid) return { error: '找不到仓库：' + project };
+      return aiTools.AI.overview(aiTools, pid);
+    },
+  },
+  {
+    name: 'list_files',
+    description: '按目录分页列出文件（含 id/路径/大小）。大项目一次只看一页，默认 50 条；需要细节再用 read_file。',
+    parameters: {
+      type: 'object',
+      properties: {
+        project: { type: 'string' },
+        path: { type: 'string', description: '目录路径，可选；不填为全仓库' },
+        limit: { type: 'number' },
+        offset: { type: 'number' },
+      },
+      required: ['project'],
+    },
+    run({ project, path, limit, offset }) {
+      if (!aiTools) return { error: '工具层未初始化' };
+      const pid = resolveProject(project);
+      if (!pid) return { error: '找不到仓库：' + project };
+      return aiTools.AI.listFiles(aiTools, { projectId: pid, path, limit, offset });
+    },
+  },
+  {
+    name: 'read_file',
+    description: '读文件文本，分页返回（默认 2 万字符）。二进制文件返回元数据与提示。禁止一次性读超大文件。',
+    parameters: {
+      type: 'object',
+      properties: {
+        fileId: { type: 'string', description: '文件 id，优先使用' },
+        project: { type: 'string' },
+        path: { type: 'string' },
+        offset: { type: 'number' },
+        limit: { type: 'number' },
+      },
+      required: [],
+    },
+    run({ fileId, project, path, offset, limit }) {
+      if (!aiTools) return { error: '工具层未初始化' };
+      const pid = project ? resolveProject(project) : null;
+      if (!fileId && (!pid || !path)) return { error: '需要 fileId，或 project + path' };
+      return aiTools.AI.readFileText(aiTools, { fileId, projectId: pid, path, offset, limit });
+    },
+  },
+  {
+    name: 'create_card',
+    description: '按模板创建卡片（decision/plan/retro/doc/data/code/output 各有预设字段），可同时挂文件。所有卡片都必须能对应到文件或明确说明来源。',
+    parameters: {
+      type: 'object',
+      properties: {
+        project: { type: 'string' },
+        title: { type: 'string' },
+        type: { type: 'string', enum: ['decision', 'plan', 'retro', 'doc', 'data', 'code', 'output'] },
+        summary: { type: 'string' },
+        date: { type: 'string', description: 'YYYY-MM-DD，默认今天' },
+        parent: { type: 'string', description: '父卡片 id，可选（用于形成树枝）' },
+        files: { type: 'array', items: { type: 'string' }, description: '要挂到此卡片的文件路径或 fileId 列表' },
+      },
+      required: ['project', 'title', 'type'],
+    },
+    run({ project, title, type, summary, date, parent, files }) {
+      if (!aiTools) return { error: '工具层未初始化' };
+      const pid = resolveProject(project);
+      if (!pid) return { error: '找不到仓库：' + project };
+      const r = aiTools.AI.createCard(aiTools, { project: pid, title, type, summary, date, parent });
+      if (r.error) return r;
+      const attached = [];
+      (files || []).forEach((f) => {
+        const a = aiTools.AI.attachFileToCard(aiTools, {
+          nodeId: r.node.id, path: String(f).startsWith('f_') ? null : f, fileId: String(f).startsWith('f_') ? f : null,
+        });
+        attached.push(a.error ? { target: f, error: a.error } : { target: f, ok: true, path: a.path });
+      });
+      return { ok: true, card: { id: r.node.id, title: r.node.title, type: r.node.type }, attached };
+    },
+  },
+  {
+    name: 'attach_file',
+    description: '把已有文件挂到已有卡片上（会创建资源与引用，卡片 source 自动补文件出处）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        nodeId: { type: 'string' },
+        path: { type: 'string' },
+        fileId: { type: 'string' },
+      },
+      required: ['nodeId'],
+    },
+    run({ nodeId, path, fileId }) {
+      if (!aiTools) return { error: '工具层未初始化' };
+      if (!path && !fileId) return { error: '需要 path 或 fileId' };
+      return aiTools.AI.attachFileToCard(aiTools, { nodeId, path, fileId });
+    },
+  },
+  {
+    name: 'list_unlinked_files',
+    description: '列出还没有任何卡片关联的文件（用于维护“每个文件都能通过卡片找到”的约束）。',
+    parameters: {
+      type: 'object',
+      properties: { project: { type: 'string' } },
+      required: ['project'],
+    },
+    run({ project }) {
+      if (!aiTools) return { error: '工具层未初始化' };
+      const pid = resolveProject(project);
+      if (!pid) return { error: '找不到仓库：' + project };
+      const items = aiTools.AI.unlinkedFiles(aiTools, pid);
+      return { total: items.length, items: items.slice(0, 50) };
+    },
+  },
+  {
+    name: 'file_to_card',
+    description: '一步完成“文件→落位→建卡→挂接”：自动按类型把文件放进对应目录，建一张卡并关联。用于整理收件箱或补建卡片。',
+    parameters: {
+      type: 'object',
+      properties: {
+        project: { type: 'string' },
+        fileId: { type: 'string' },
+        path: { type: 'string' },
+        title: { type: 'string' },
+        summary: { type: 'string' },
+        parent: { type: 'string' },
+      },
+      required: ['project'],
+    },
+    run({ project, fileId, path, title, summary, parent }) {
+      if (!aiTools) return { error: '工具层未初始化' };
+      const pid = resolveProject(project);
+      if (!pid) return { error: '找不到仓库：' + project };
+      if (!fileId && !path) return { error: '需要 fileId 或 path' };
+      return aiTools.AI.ensureCardForFile(aiTools, {
+        projectId: pid, fileId, path, title, summary, parent,
+      });
+    },
+  },
+
 ];
 
 const TOOL_MAP = new Map(TOOLS.map((t) => [t.name, t]));
@@ -220,7 +382,14 @@ const SYSTEM = `你是「项目Git」的问答助手，服务一个同时推进�
    回答“为什么”时，要说清是哪一条、什么状态、依据是什么。
 3. 如果用户问的是“后来怎么样了”，用 get_timeline 说明主线与分支（含终止）。
 4. 每个结论都要带引用：文件名 + 定位（第几字/第几页）。没有出处的结论要标注“无原文”。
-5. 回答用中文，先给结论，再给依据，最后列出引用清单。不超过 300 字。`;
+5. 回答用中文，先给结论，再给依据，最后列出引用清单。不超过 300 字。
+6. 涉及文件整理/建卡/挂文件时，必须调用专用工具，不要凭空描述方案：
+   - 先 project_overview 看规模，再 list_files 分页浏览；大项目禁止一次性读全部文件。
+   - 读文件用 read_file 分页（默认 2 万字符），二进制文件只报元数据，不要猜测内容。
+   - 建卡用 create_card（按 decision/plan/retro/doc/data/code/output 模板），并用 files 参数挂上来源文件。
+   - 已有文件补关联用 attach_file / file_to_card；整理收件箱用 file_to_card 批量处理。
+7. 每个文件都必须能通过某张卡片找到：发现 list_unlinked_files 有未关联文件时，先建卡挂接再回答。
+8. 形成树枝：批次/主题卡作为 parent，具体文件卡挂在其下（create_card 的 parent 参数），不要把文件卡孤立成一片。`;
 
 /* ================= 模型调用（OpenAI 兼容） ================= */
 async function chatStream(cfg, messages, tools, onDelta) {
@@ -531,5 +700,5 @@ async function classify(prompt) {
   return { ok: true, text: String(text || '') };
 }
 
-module.exports = { init, setResourceRepo, ask, classify, describe, TOOLS, runTool, configForUi, saveConfig, getConfig };
+module.exports = { init, setResourceRepo, setAiTools, ask, classify, describe, TOOLS, runTool, configForUi, saveConfig, getConfig };
 module.exports._repo = () => resRepo;

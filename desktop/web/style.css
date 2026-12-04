@@ -2545,3 +2545,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .skill-install-line{font-size:11.5px; color:var(--v5-ink2); margin-top:2px}
 .skill-url{margin:5px 0 3px; padding:6px 8px; border:1px dashed #B9CDE2; border-radius:7px; background:#fff;
   font:11.5px/1.5 Consolas, "Courier New", monospace; color:#1F3A5F; user-select:all; word-break:break-all}
+
+
+/* 分步标题 v29 */
+.step-head{font-size:12.5px; font-weight:600; color:var(--v5-ink); margin:10px 0 6px}

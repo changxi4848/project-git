@@ -15,6 +15,7 @@ const PERMS = require('./perms');
 const FILES = require('./files');
 const BACKUP = require('./backup');
 const ZIP = require('./zip');
+const AI = require('./ai-tools');
 const qa = require('../desktop/qa');
 const engine = require('../desktop/engine');
 const TPL = require('../desktop/export-template');
@@ -117,6 +118,7 @@ const storeAdapter = {
   save() {}, pushUndo() {}, undo() { return false; }, redo() { return false; },
 };
 qa.init(storeAdapter, engine);
+try { qa.setAiTools({ DB, db, FILES, AI }); } catch (e) {}
 qa.setResourceRepo({
   list: (projectId) => DB.listResources(db, projectId || null),
   refsOf: (f) => DB.listRefs(db, f && f.projectId).filter((r) =>
@@ -1615,6 +1617,14 @@ async function handleApi(req, res, url, user) {
         return sendJson(res, 200, { ok: true, status: 'needs_review', taskId: task.id, message: '没找到匹配的仓库，已转人工确认' });
       }
       const placements = [];
+      const agentName = (mf.agent && mf.agent.name) || 'agent';
+      const batch = AI.createCard({ DB, db, FILES }, {
+        project: proj.id, type: 'output', title: mf.taskTitle || ('上传 ' + task.id),
+        summary: mf.summary || '',
+        extra: { 来源: agentName, 任务号: task.id, 说明: mf.instruction || '' },
+        user: su,
+      });
+      const batchId = batch && batch.node ? batch.node.id : null;
       for (const f of mf.files || []) {
         const rel = skillSafeRel(f.path);
         const name = rel.split('/').pop();
@@ -1624,12 +1634,21 @@ async function handleApi(req, res, url, user) {
           mime: uploaded[rel].mime || FILES.mimeOf(name), user: su, origin: 'skill',
           ip: (req.socket && req.socket.remoteAddress) || null,
         });
-        if (r && r.file) placements.push({ path: target, fileId: r.file.id, size: uploaded[rel].size });
-        else if (r && r.error) console.error('[skill.commit] upsert failed', rel, r.error);
+        if (!r || !r.file) { if (r && r.error) console.error('[skill.commit] upsert failed', rel, r.error); continue; }
+        const ensured = AI.ensureCardForFile({ DB, db, FILES }, {
+          fileId: r.file.id, role: f.role, parent: batchId, user: su,
+          summary: String(mf.instruction || mf.summary || '').slice(0, 300),
+        });
+        if (ensured && ensured.card) {
+          placements.push({ path: ensured.path, fileId: r.file.id, cardId: ensured.card.id, type: ensured.type, size: uploaded[rel].size });
+        } else {
+          placements.push({ path: target, fileId: r.file.id, cardId: null, size: uploaded[rel].size, error: (ensured && ensured.error) || '建卡失败' });
+        }
       }
-      const message = '已归入「' + proj.name + '」→ 00_收件箱（' + placements.length + ' 个文件），等服务器 AI 整理';
+      const message = '已归入「' + proj.name + '」：新增 ' + placements.filter((x) => x.cardId).length
+        + ' 张卡片、' + placements.length + ' 个文件，可在时间轴和文件页查看';
       db.prepare('UPDATE skill_tasks SET status = ?, message = ?, project_id = ?, plan_json = ?, updated_at = ? WHERE id = ?')
-        .run('done', message, proj.id, JSON.stringify({ project: proj, placements }), new Date().toISOString(), task.id);
+        .run('done', message, proj.id, JSON.stringify({ project: proj, batchCardId: batchId, placements }), new Date().toISOString(), task.id);
       DB.writeAudit(db, { user: su, action: 'skill.upload', projectId: proj.id, after: { taskId: task.id, agent: task.agent, files: placements.length } });
       return sendJson(res, 200, { ok: true, status: 'done', taskId: task.id, message, project: proj, files: placements });
     }
@@ -1650,6 +1669,12 @@ async function handleApi(req, res, url, user) {
     }
 
     return sendJson(res, 404, { error: '未知接口: ' + p });
+  }
+
+  /* 仅开发模式：直接调用 AI 工具，便于验证（PG_DEV_LOGIN=1 时存在） */
+  if (p === '/api/dev/ai-tool' && req.method === 'POST' && process.env.PG_DEV_LOGIN) {
+    const b = await readJson(req);
+    return sendJson(res, 200, { result: qa.runTool(String(b.name || ''), b.args || {}) });
   }
 
   /* 以下都需要登录 */

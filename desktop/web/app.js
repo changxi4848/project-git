@@ -6268,15 +6268,14 @@ function renderProfilePage(box) {
   }).catch(() => { const host = extraSec.querySelector('#pg-fields'); if (host) host.textContent = '读取失败'; });
 
   /* 衔接本地 Agent（API 令牌） */
-  const ag = pageSection(box, '衔接本地 Agent', '把项目Git 接到你日常用的本地 agent（WorkBuddy / 千问办公 / Codex 等）：装上 skill 后，它能把你任务的产出自动上传、也能拉取仓库里的资料。令牌相当于这个 agent 的身份凭证，只能在你的账号权限范围内操作，可随时撤销。');
+  const ag = pageSection(box, '衔接本地 Agent', '给常用的本地 agent（WorkBuddy / 千问办公 / Codex 等）装一个 skill，就能方便地上传产出、抓取仓库资料。令牌是这个 agent 的身份凭证，只在你账号权限内生效，可随时撤销。');
   ag.innerHTML += '<div class="skill-install"><b>第 1 步 · 安装 skill</b>'
     + '<div class="skill-install-line">把下面这个地址贴给你的本地 agent，让它安装到全局：</div>'
     + '<div class="skill-url" id="pg-skill-url">https://github.com/changxi4848/project-git-skill</div>'
-    + '<div class="pg-tip">也可以点下面按钮复制一句安装说明，直接粘给 agent。</div>'
     + '<div class="pg-row" style="margin-top:4px"><button class="btn ghost small" id="pg-skill-copy">复制安装说明</button><span class="pg-tip" id="pg-skill-copytip"></span></div>'
-    + '<div class="skill-install-line" style="margin-top:6px">它让 agent 能把你任务的产出上传到项目Git、并拉取仓库资料。</div>'
     + '</div>'
-    + '<div class="pg-page-row pg-row-tight" style="margin-top:8px"><label><b>第 2 步 · 生成令牌</b></label>'
+    + '<div class="step-head" style="margin-top:10px">第 2 步 · 生成令牌</div>'
+    + '<div class="pg-page-row pg-row-tight">'
     + '<input id="pg-token-name" class="pg-mini" placeholder="例如 codex-办公电脑" maxlength="40">'
     + '<select id="pg-token-days" class="pg-mini" style="width:110px">'
     + '<option value="90">90 天</option><option value="30">30 天</option><option value="365">1 年</option><option value="0">长期有效</option></select>'
