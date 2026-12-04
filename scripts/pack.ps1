@@ -58,7 +58,7 @@ foreach ($rel in @('setup.json', 'repos.json', '访问信息.txt', 'tunnel.pid',
   $f = Join-Path $stage $rel
   if (Test-Path $f) { Remove-Item $f -Force -ErrorAction SilentlyContinue }
 }
-Get-ChildItem $stage -Recurse -Include '访问信息*.txt', '*.bak', '*.log', '*.tmp' -File -ErrorAction SilentlyContinue |
+Get-ChildItem $stage -Recurse -Include '访问信息*.txt', '*.bak*', '*.log', '*.tmp', 'bench.js' -File -ErrorAction SilentlyContinue |
   Remove-Item -Force -ErrorAction SilentlyContinue
 
 # ps1 必须是 UTF-8 BOM，否则 Windows PowerShell 5.1 中文乱码
