@@ -16,6 +16,7 @@ const FILES = require('./files');
 const BACKUP = require('./backup');
 const ZIP = require('./zip');
 const AI = require('./ai-tools');
+const PROJECTGIT = require('./project-git');
 const qa = require('../desktop/qa');
 const engine = require('../desktop/engine');
 const TPL = require('../desktop/export-template');
@@ -88,6 +89,7 @@ const imported = DB.importLegacy(db);
 const seeded = AUTH.seedAdmin(db);
 FILES.init(process.env.PG_DATA_DIR ? path.resolve(process.env.PG_DATA_DIR) : path.join(__dirname, 'data'));
 FILES.ensure(db);
+try { PROJECTGIT.ensure(db); } catch (e) {}
 db.exec(`CREATE TABLE IF NOT EXISTS pending_files (
   id TEXT PRIMARY KEY, at TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0,
   mime TEXT, sha256 TEXT, status TEXT NOT NULL DEFAULT 'new', error TEXT,
@@ -1618,8 +1620,10 @@ async function handleApi(req, res, url, user) {
       }
       const placements = [];
       const agentName = (mf.agent && mf.agent.name) || 'agent';
+      const mode = String(mf.mode || 'upload');
+      const batchTitle = (mode === 'history' ? '历史导入：' : (mode === 'sync' ? '同步：' : '')) + (mf.taskTitle || ('上传 ' + task.id));
       const batch = AI.createCard({ DB, db, FILES }, {
-        project: proj.id, type: 'output', title: mf.taskTitle || ('上传 ' + task.id),
+        project: proj.id, type: 'output', title: batchTitle,
         summary: mf.summary || '',
         extra: { 来源: agentName, 任务号: task.id, 说明: mf.instruction || '' },
         user: su,
@@ -1635,21 +1639,43 @@ async function handleApi(req, res, url, user) {
           ip: (req.socket && req.socket.remoteAddress) || null,
         });
         if (!r || !r.file) { if (r && r.error) console.error('[skill.commit] upsert failed', rel, r.error); continue; }
+        let targetFile = r.file;
+        // 同步模式：如果仓库里已有同名文件（更新日常内容），更新原文件而不是新建 _v2
+        if (mode === 'sync') {
+          const existing = db.prepare("SELECT * FROM files WHERE project_id = ? AND deleted_at IS NULL AND name = ? AND path NOT LIKE '00_收件箱/%' ORDER BY rowid LIMIT 1").get(proj.id, r.file.name);
+          if (existing && existing.id !== r.file.id) {
+            const upd = FILES.upsertFile(db, {
+              projectId: proj.id, path: existing.path, sha256: f.sha256, size: uploaded[rel].size,
+              mime: uploaded[rel].mime || FILES.mimeOf(existing.name), user: su, origin: 'skill',
+            });
+            if (upd && upd.file) {
+              targetFile = upd.file;
+              // 收件箱里的临时条目删掉（内容已并在原文件版本里）
+              FILES.softDelete(db, r.file.id, su);
+            }
+          }
+        }
+        const mtimeDate = f.mtime ? new Date(Number(f.mtime)).toISOString().slice(0, 10) : null;
+        // 有已关联卡片就复用（同步更新时不重复建卡），否则新建并挂到批次卡下
         const ensured = AI.ensureCardForFile({ DB, db, FILES }, {
-          fileId: r.file.id, role: f.role, parent: batchId, user: su,
+          fileId: targetFile.id, role: f.role, user: su,
+          parent: mode === 'sync' ? null : batchId,
+          date: mtimeDate || undefined,
           summary: String(mf.instruction || mf.summary || '').slice(0, 300),
         });
         if (ensured && ensured.card) {
-          placements.push({ path: ensured.path, fileId: r.file.id, cardId: ensured.card.id, type: ensured.type, size: uploaded[rel].size });
+          placements.push({ path: ensured.path, fileId: targetFile.id, cardId: ensured.card.id, existing: !!ensured.existing, type: ensured.type, size: uploaded[rel].size });
         } else {
-          placements.push({ path: target, fileId: r.file.id, cardId: null, size: uploaded[rel].size, error: (ensured && ensured.error) || '建卡失败' });
+          placements.push({ path: target, fileId: targetFile.id, cardId: null, size: uploaded[rel].size, error: (ensured && ensured.error) || '建卡失败' });
         }
       }
-      const message = '已归入「' + proj.name + '」：新增 ' + placements.filter((x) => x.cardId).length
-        + ' 张卡片、' + placements.length + ' 个文件，可在时间轴和文件页查看';
+      const newCards = placements.filter((x) => x.cardId && !x.existing).length;
+      const message = '已归入「' + proj.name + '」：' + (newCards ? ('新增 ' + newCards + ' 张卡片、') : '')
+        + placements.length + ' 个文件' + (mode === 'sync' ? '（同步更新）' : (mode === 'history' ? '（历史导入）' : ''));
       db.prepare('UPDATE skill_tasks SET status = ?, message = ?, project_id = ?, plan_json = ?, updated_at = ? WHERE id = ?')
         .run('done', message, proj.id, JSON.stringify({ project: proj, batchCardId: batchId, placements }), new Date().toISOString(), task.id);
       DB.writeAudit(db, { user: su, action: 'skill.upload', projectId: proj.id, after: { taskId: task.id, agent: task.agent, files: placements.length } });
+      try { PROJECTGIT.snapshot(db, FILES, proj.id, 'agent 上传：' + (mf.taskTitle || task.id), su); } catch (e) {}
       return sendJson(res, 200, { ok: true, status: 'done', taskId: task.id, message, project: proj, files: placements });
     }
 
@@ -2259,13 +2285,13 @@ async function handleApi(req, res, url, user) {
     if (!PERMS.can(user, 'file.download')) return sendJson(res, 403, { error: '没有权限' });
     const nodeId = decodeURIComponent(p.split('/')[3]);
     const rows = db.prepare(`
-      SELECT DISTINCT f.id, f.name, f.path, f.size, f.mime, f.sha256, f.updated_at, f.owner_name
+      SELECT DISTINCT f.id, f.name, f.path, f.size, f.mime, f.sha256, f.updated_at, f.owner_name, f.kind, f.url
       FROM refs r JOIN resources s ON s.id = r.resource_id JOIN files f ON f.id = s.file_id
       WHERE r.node_id = ? AND f.deleted_at IS NULL`).all(nodeId);
     return sendJson(res, 200, {
       files: rows.map((r) => ({
         id: r.id, name: r.name, path: r.path, size: r.size, mime: r.mime, sha256: r.sha256,
-        updatedAt: r.updated_at, ownerName: r.owner_name,
+        updatedAt: r.updated_at, ownerName: r.owner_name, kind: r.kind || 'file', url: r.url || null,
       })),
     });
   }
@@ -2282,6 +2308,20 @@ async function handleApi(req, res, url, user) {
     });
   }
 
+  if (/^\/api\/projects\/[^/]+\/git\/log$/.test(p) && req.method === 'GET') {
+    if (!PERMS.can(user, 'file.download')) return sendJson(res, 403, { error: '没有权限' });
+    const pid = decodeURIComponent(p.split('/')[3]);
+    return sendJson(res, 200, { items: PROJECTGIT.log(db, pid, Number(url.searchParams.get('limit') || 100)) });
+  }
+  if (/^\/api\/projects\/[^/]+\/git\/restore$/.test(p) && req.method === 'POST') {
+    if (!need(PERMS.can(user, 'file.move'), '没有权限回退版本')) return;
+    const pid = decodeURIComponent(p.split('/')[3]);
+    const b = await readJson(req);
+    const r = PROJECTGIT.restore(db, FILES, pid, String(b.hash || ''), user);
+    if (r.error) return sendJson(res, 400, r);
+    DB.writeAudit(db, { user, action: 'project.git.restore', projectId: pid, after: { hash: r.hash, added: r.added, updated: r.updated, removed: r.removed } });
+    return sendJson(res, 200, r);
+  }
   if (p === '/api/files/tree') {
     const pid = String(url.searchParams.get('project') || '');
     if (!PERMS.can(user, 'file.download')) return sendJson(res, 403, { error: '没有查看文件的权限' });
@@ -2322,7 +2362,56 @@ async function handleApi(req, res, url, user) {
     });
     if (r.error) return sendJson(res, 400, r);
     DB.writeAudit(db, { user, action: 'file.upload', projectId: pid, nodeId: null, after: { path: r.file.path, size: up.size } });
-    return sendJson(res, 200, { ok: true, file: r.file, dedup: existed, version: r.version, unchanged: !!r.unchanged });
+    // 约束：文件夹里的每个文件都必须能通过卡片找到
+    let cardId = null;
+    try {
+      const linked = db.prepare('SELECT 1 FROM resources WHERE file_id = ? LIMIT 1').get(r.file.id);
+      if (!linked) {
+        const ensured = AI.ensureCardForFile({ DB, db, FILES }, {
+          fileId: r.file.id, place: false, title: r.file.name, summary: '上传文件：' + r.file.path, user,
+        });
+        if (ensured && ensured.card) cardId = ensured.card.id;
+      }
+    } catch (e) {}
+    try { gitSnapshot(pid, '上传 ' + r.file.path, user); } catch (e) {}
+    return sendJson(res, 200, { ok: true, file: r.file, dedup: existed, version: r.version, unchanged: !!r.unchanged, cardId });
+  }
+
+  if (p === '/api/files/link' && req.method === 'POST') {
+    if (!PERMS.can(user, 'file.upload')) return sendJson(res, 403, { error: '只读账号不能添加链接' });
+    const b = await readJson(req);
+    const pid = String(b.project || '');
+    if (!pid) return sendJson(res, 400, { error: '缺少 project' });
+    const url = String(b.url || '').trim();
+    if (!/^https?:\/\//i.test(url)) return sendJson(res, 400, { error: '链接必须以 http(s):// 开头' });
+    const name = String(b.name || url).slice(0, 120);
+    let nodeId = b.nodeId || null;
+    let cardId = null;
+    if (!nodeId) {
+      const created = AI.createCard({ DB, db, FILES }, {
+        project: pid, type: b.type || 'output', title: String(b.title || name),
+        summary: String(b.summary || url), user,
+      });
+      if (created.error) return sendJson(res, 400, created);
+      cardId = created.node.id;
+      nodeId = cardId;
+    }
+    const result = AI.ensureCardForLink({ DB, db, FILES }, {
+      project: pid, name, url, title: String(b.title || name), summary: String(b.summary || url),
+      parent: nodeId && !cardId ? null : (b.parent || null), user,
+    });
+    if (result.error) return sendJson(res, 400, result);
+    if (cardId) {
+      // 已有卡片时把链接挂到该卡片
+      const att = AI.attachFileToCard({ DB, db, FILES }, { nodeId: cardId, fileId: result.fileId, user });
+      if (att.error) return sendJson(res, 400, att);
+      DB.writeAudit(db, { user, action: 'file.link', projectId: pid, nodeId: cardId, after: { url, path: result.path } });
+      try { gitSnapshot(pid, '添加链接 ' + result.path, user); } catch (e) {}
+      return sendJson(res, 200, { ok: true, file: result.fileId, path: result.path, cardId, url });
+    }
+    DB.writeAudit(db, { user, action: 'file.link', projectId: pid, nodeId: result.card.id, after: { url, path: result.path } });
+    try { gitSnapshot(pid, '添加链接 ' + result.path, user); } catch (e) {}
+    return sendJson(res, 200, { ok: true, file: result.fileId, path: result.path, cardId: result.card.id, url });
   }
 
   if (p === '/api/files/reuse' && req.method === 'POST') {
@@ -2357,6 +2446,10 @@ async function handleApi(req, res, url, user) {
     const id = decodeURIComponent(p.split('/')[3]);
     const f = FILES.getFile(db, id);
     if (!f) return sendJson(res, 404, { error: '文件不存在' });
+    if ((f.kind || 'file') === 'link') {
+      res.writeHead(302, { Location: String(f.url || '') });
+      return res.end();
+    }
     const bp = FILES.blobPath(f.sha256);
     if (!fs.existsSync(bp)) return sendJson(res, 404, { error: '内容已丢失，请从备份恢复' });
     const total = fs.statSync(bp).size;
@@ -2410,6 +2503,7 @@ async function handleApi(req, res, url, user) {
     if (!b.path) return sendJson(res, 400, { error: '缺少新路径' });
     const r = FILES.moveFile(db, id, b.path, user);
     if (r.error) return sendJson(res, 400, r);
+    try { gitSnapshot(f.project, '重命名/移动 ' + b.path, user); } catch (e) {}
     return sendJson(res, 200, r);
   }
 
@@ -2421,6 +2515,7 @@ async function handleApi(req, res, url, user) {
       if (!PERMS.can(user, 'file.purge')) return sendJson(res, 403, { error: '只有管理员能彻底删除' });
       const r = FILES.purge(db, id, user);
       DB.writeAudit(db, { user, action: 'file.purge', projectId: f.project, after: { path: f.path } });
+      try { gitSnapshot(f.project, '彻底删除 ' + f.path, user); } catch (e) {}
       return sendJson(res, 200, r);
     }
     if (!canTouchFile(f)) return sendJson(res, 403, { error: '这是「' + (f.ownerName || '别人') + '」上传的，只有本人或管理员能删' });
@@ -2428,6 +2523,7 @@ async function handleApi(req, res, url, user) {
     const r = FILES.softDelete(db, id, user, clientIp);
     if (r.error) return sendJson(res, 400, r);
     DB.writeAudit(db, { user, action: 'file.delete', projectId: f.project, after: { path: f.path } });
+    try { gitSnapshot(f.project, '删除 ' + f.path, user); } catch (e) {}
     return sendJson(res, 200, r);
   }
 
@@ -3189,6 +3285,15 @@ async function handleApi(req, res, url, user) {
     });
   }
 
+  if (p === '/api/admin/link-files' && req.method === 'POST') {
+    if (!need(AUTH.can.admin(user), '只有管理员能修复关联')) return;
+    const b = await readJson(req);
+    const projectId = String(b.project || '');
+    if (!projectId) return sendJson(res, 400, { error: '缺少 project' });
+    const r = AI.repairUnlinked({ DB, db, FILES }, projectId, user);
+    DB.writeAudit(db, { user, action: 'files.repair_links', projectId, after: { total: r.total } });
+    return sendJson(res, 200, { ok: true, total: r.total, done: r.done });
+  }
   if (p === '/api/admin/backups') {
     if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能看备份' });
     return sendJson(res, 200, { dir: BACKUP.backupDir(DB.DATA_DIR), items: BACKUP.listBackups(DB.DATA_DIR), snapshots: BACKUP.listSnapshots(DB.DATA_DIR), fileSets: BACKUP.listFileBackups(DB.DATA_DIR) });
@@ -3362,6 +3467,13 @@ function skillStreamFile(res, file, db) {
   if (code === 206) headers['Content-Range'] = 'bytes ' + start + '-' + end + '/' + total;
   res.writeHead(code, headers);
   fs.createReadStream(blob, { start, end }).pipe(res);
+}
+
+function gitSnapshot(projectId, message, user) {
+  try {
+    if (!projectId) return null;
+    return PROJECTGIT.snapshot(db, FILES, projectId, message || '更新', user);
+  } catch (e) { return { error: String(e.message || e) }; }
 }
 
 const server = http.createServer(async (req, res) => {

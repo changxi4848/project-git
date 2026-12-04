@@ -131,21 +131,40 @@ async function main() {
     ok('✔ 完成');
     return;
   }
-  if (cmd === 'upload') {
-    const dir = pos[0];
-    if (!dir) die('用法：pg upload <目录> --repo <仓库> --title "标题" [--note "说明"] --yes');
+  /* upload / sync / import 共用：打包 → 预览 → 用户确认 → 上传 → commit */
+  async function collectLocal(dir) {
     const abs = path.resolve(dir);
     if (!fs.existsSync(abs)) die('目录不存在：' + abs);
     let ignore = [];
     const ig = path.join(abs, '.pgignore');
     if (fs.existsSync(ig)) ignore = fs.readFileSync(ig, 'utf8').split(/\r?\n/).map((x) => x.trim()).filter((x) => x && !x.startsWith('#'));
-    const out = walk(abs, '', { files: [], skipped: [] }, ignore);
-    if (!out.files.length) die('目录里没有可上传的文件');
-    const totalMb = out.files.reduce((s, f) => s + f.size, 0) / 1048576;
-    console.log(`将上传 ${out.files.length} 个文件（${totalMb.toFixed(1)} MB）→ 仓库提示：${opt.repo || '（未指定）'}`);
-    out.files.forEach((f) => console.log('  + ' + f.rel + '  ' + (f.size / 1024).toFixed(1) + ' KB'));
-    if (out.skipped.length) { console.log('已跳过：'); out.skipped.forEach((s) => console.log('  - ' + s)); }
-    if (!opt.yes) {
+    return { abs, out: walk(abs, '', { files: [], skipped: [] }, ignore) };
+  }
+  async function flattenRemote(repoId) {
+    const d = await api(cfg, `/api/skill/repos/${encodeURIComponent(repoId)}/tree`);
+    const map = new Map();      // 全路径 → sha
+    const byName = new Map();   // 文件名 → sha（服务器会把文件整理进分类目录，用文件名兜底匹配）
+    const rec = (node) => {
+      if (node.type === 'file') {
+        const p = String(node.path).replace(/\\/g, '/');
+        map.set(p, node.sha256 || '');
+        byName.set(p.split('/').pop(), node.sha256 || '');
+        return;
+      }
+      (node.children || []).forEach(rec);
+    };
+    rec(d.tree);
+    map.byName = byName;
+    return map;
+  }
+  async function runUpload(files, opts2) {
+    const { out, mode, title, note, repo, summary } = opts2;
+    if (!files.length) { ok('没有需要上传的文件（和服务器一致）'); return; }
+    const totalMb = files.reduce((s, f) => s + f.size, 0) / 1048576;
+    console.log(`${mode === 'sync' ? '同步' : (mode === 'history' ? '历史导入' : '上传')} ${files.length} 个文件（${totalMb.toFixed(1)} MB）→ 仓库提示：${repo || '（未指定）'}`);
+    files.forEach((f) => console.log('  + ' + f.rel + '  ' + (f.size / 1024).toFixed(1) + ' KB'));
+    if (out && out.skipped.length) { console.log('已跳过：'); out.skipped.forEach((s) => console.log('  - ' + s)); }
+    if (!opts2.yes) {
       console.log('\n⚠ 还没有上传。请向用户确认上面这份清单，用户同意后再加 --yes 重新执行。');
       process.exit(2);
     }
@@ -153,23 +172,27 @@ async function main() {
     if (me.scopes.indexOf('upload') < 0) die('当前令牌只有读取权限，不能上传');
     const manifest = {
       schema: 'pg.upload/v1',
-      taskTitle: String(opt.title || ('上传 ' + path.basename(abs))),
-      summary: String(opt.summary || path.basename(abs)),
-      instruction: String(opt.note || ''),
-      projectHint: String(opt.repo || ''),
+      mode,
+      taskTitle: String(title || ('上传 ' + path.basename(opts2.abs || '.'))),
+      summary: String(summary || path.basename(opts2.abs || '.')),
+      instruction: String(note || ''),
+      projectHint: String(repo || ''),
       agent: { name: cfg.agent || 'local-agent', version: VERSION },
       uploader: { account: me.account },
       consent: { userApproved: true, approvedAt: new Date().toISOString() },
       files: [],
     };
-    for (const f of out.files) {
+    for (const f of files) {
       const buf = fs.readFileSync(f.full);
-      manifest.files.push({ path: 'payload/' + f.rel, role: guessRole(f.rel), sha256: sha256(buf), size: buf.length });
+      manifest.files.push({
+        path: 'payload/' + f.rel, role: guessRole(f.rel), sha256: sha256(buf), size: buf.length,
+        mtime: fs.statSync(f.full).mtimeMs,
+      });
       f.buf = buf;
     }
     const t = await api(cfg, '/api/skill/tasks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ manifest }) });
     ok('任务已创建：' + t.taskId + '，开始上传…');
-    for (const f of out.files) {
+    for (const f of files) {
       const rel = 'payload/' + f.rel;
       await api(cfg, `/api/skill/tasks/${encodeURIComponent(t.taskId)}/files?path=${encodeURIComponent(rel)}`, {
         method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f.buf,
@@ -179,6 +202,40 @@ async function main() {
     const r = await api(cfg, `/api/skill/tasks/${encodeURIComponent(t.taskId)}/commit`, { method: 'POST' });
     ok('✔ ' + (r.message || r.status));
     ok('任务号：' + t.taskId + '（可用 pg status 查询后续处理结果）');
+  }
+
+  if (cmd === 'upload') {
+    const dir = pos[0];
+    if (!dir) die('用法：pg upload <目录> --repo <仓库> --title "标题" [--note "说明"] --yes');
+    const { abs, out } = await collectLocal(dir);
+    if (!out.files.length) die('目录里没有可上传的文件');
+    await runUpload(out.files, { out, abs, mode: 'upload', title: opt.title, note: opt.note, repo: opt.repo, summary: opt.summary, yes: opt.yes });
+    return;
+  }
+  if (cmd === 'sync') {
+    const dir = pos[0];
+    if (!dir) die('用法：pg sync <目录> --repo <仓库> [--note "说明"] --yes（只上传新增/改过的文件）');
+    const { abs, out } = await collectLocal(dir);
+    if (!out.files.length) die('目录里没有可上传的文件');
+    const repoId = await resolveRepo(cfg, opt.repo || '');
+    const remote = await flattenRemote(repoId);
+    const changed = [];
+    out.files.forEach((f) => {
+      const buf = fs.readFileSync(f.full);
+      f.sha = sha256(buf);
+      const remoteSha = remote.get(f.rel) || (remote.byName && remote.byName.get(f.rel.split('/').pop()));
+      if (remoteSha !== f.sha) changed.push(f);
+    });
+    ok(`本地 ${out.files.length} 个文件，其中 ${changed.length} 个新增/变更`);
+    await runUpload(changed, { out, abs, mode: 'sync', title: opt.title || ('同步 ' + path.basename(abs)), note: opt.note, repo: opt.repo, summary: opt.summary, yes: opt.yes });
+    return;
+  }
+  if (cmd === 'import') {
+    const dir = pos[0];
+    if (!dir) die('用法：pg import <目录> --repo <仓库> [--title "标题"] --yes（把已有项目历史一次性导入）');
+    const { abs, out } = await collectLocal(dir);
+    if (!out.files.length) die('目录里没有可上传的文件');
+    await runUpload(out.files, { out, abs, mode: 'history', title: opt.title || ('历史导入 ' + path.basename(abs)), note: opt.note || '历史项目导入：卡片日期按文件修改时间', repo: opt.repo, summary: opt.summary, yes: opt.yes });
     return;
   }
   if (cmd === 'status') {
@@ -188,7 +245,7 @@ async function main() {
     ok(`状态：${d.status}\n提示：${d.message || '-'}\n项目：${d.projectId || '-'}\n已上传：${d.uploaded}`);
     return;
   }
-  console.log('可用命令：me / repos / ls / pull / upload / status / config set');
+  console.log('可用命令：me / repos / ls / pull / upload / sync / import / status / config set');
 }
 
 function guessRole(rel) {

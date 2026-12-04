@@ -2549,3 +2549,14 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 
 /* 分步标题 v29 */
 .step-head{font-size:12.5px; font-weight:600; color:var(--v5-ink); margin:10px 0 6px}
+
+
+/* 多类型文件 UI + 版本历史 v30 */
+.fb-thumb{width:20px;height:20px;object-fit:cover;border-radius:3px;display:block}
+.fb-row.fb-link .fb-name{color:var(--v5-accent)}
+.fb-row.fb-link:hover{background:#F3F9FF}
+.gh-row{display:flex;align-items:center;gap:10px;padding:7px 8px;border:1px solid var(--v5-line);border-radius:8px;margin:0 0 5px;background:#fff}
+.gh-hash{flex:0 0 74px;font:11px/1 Consolas,monospace;color:var(--v5-ink3)}
+.gh-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}
+.gh-main b{font-size:12px;color:var(--v5-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gh-meta{font-size:10.5px;color:var(--v5-ink3)}

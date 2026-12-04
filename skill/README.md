@@ -42,6 +42,8 @@ node scripts/pg.js repos               # 可访问的仓库
 node scripts/pg.js ls <仓库> [路径]     # 目录树
 node scripts/pg.js pull <仓库> [路径] -o ./dir
 node scripts/pg.js upload <目录> --repo <仓库> --title "标题" --note "说明" --yes
+node scripts/pg.js sync <目录> --repo <仓库>          # 日常增量同步
+node scripts/pg.js import <历史项目目录> --repo <仓库>  # 历史项目导入
 node scripts/pg.js status <taskId>
 ```
 

@@ -77,6 +77,9 @@ function ensure(db) {
 
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
+  const fcols = db.prepare('PRAGMA table_info(files)').all().map((c) => c.name);
+  if (fcols.indexOf('kind') < 0) db.exec("ALTER TABLE files ADD COLUMN kind TEXT NOT NULL DEFAULT 'file'");
+  if (fcols.indexOf('url') < 0) db.exec('ALTER TABLE files ADD COLUMN url TEXT');
   const cols = db.prepare('PRAGMA table_info(resources)').all().map((c) => c.name);
   if (cols.indexOf('file_id') < 0) db.exec('ALTER TABLE resources ADD COLUMN file_id TEXT');
   putSetting(db, 'trash_retention_days', getSetting(db, 'trash_retention_days') || '30');
@@ -183,6 +186,7 @@ function fileRow(row) {
   return {
     id: row.id, project: row.project_id, path: row.path, dir: row.dir, name: row.name, ext: row.ext,
     sha256: row.sha256, size: row.size, mime: row.mime, version: row.version,
+    kind: row.kind || 'file', url: row.url || null,
     ownerId: row.owner_id, ownerName: row.owner_name,
     originProject: row.origin_project, originFileId: row.origin_file_id,
     createdAt: row.created_at, updatedAt: row.updated_at,
@@ -195,7 +199,7 @@ function findLive(db, projectId, p) {
 }
 
 /* 上传/覆盖：同路径已存在 → 新版本；否则新建 */
-function upsertFile(db, { projectId, path: rawPath, sha256, size, mime, user, origin, ip }) {
+function upsertFile(db, { projectId, path: rawPath, sha256, size, mime, user, origin, ip, kind, url }) {
   // origin 允许传字符串（如 'skill'）或对象 { project, fileId }
   const orgRow = (origin && typeof origin === 'object') ? origin : null;
   const n = normPath(rawPath);
@@ -217,16 +221,41 @@ function upsertFile(db, { projectId, path: rawPath, sha256, size, mime, user, or
   }
   const id = 'f_' + crypto.randomBytes(8).toString('hex');
   db.prepare(`INSERT INTO files (id, project_id, path, dir, name, ext, sha256, size, mime, version, owner_id, owner_name,
-              origin_project, origin_file_id, created_at, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`)
+              origin_project, origin_file_id, created_at, updated_at, kind, url)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(id, projectId, n.path, n.dir, n.name, extOf(n.name), sha256, size, mime || mimeOf(n.name),
       user ? user.id : null, user ? (user.name || user.email) : null,
-      orgRow ? orgRow.project : null, orgRow ? orgRow.fileId : null, now, now);
+      orgRow ? orgRow.project : null, orgRow ? orgRow.fileId : null, now, now,
+      kind || 'file', url || null);
   db.prepare(`INSERT INTO file_versions (file_id, version, sha256, size, uploaded_by, uploaded_by_name, created_at, note)
               VALUES (?, 1, ?, ?, ?, ?, ?, ?)`)
     .run(id, sha256, size, user ? user.id : null, user ? (user.name || user.email) : null, now, '首次上传');
   logEvent(db, { user, action: 'upload', projectId, fileId: id, pathAfter: n.path, shaAfter: sha256, size, ip, meta: origin || null });
   return { ok: true, file: getFile(db, id), version: 1, dedup: false };
+}
+
+/* 外链条目（URL 也是一种"文件"，可在文件夹里看到、必须挂到卡片） */
+function upsertLink(db, { projectId, path: rawPath, name, url, user }) {
+  const n = normPath(rawPath || name || '链接');
+  if (n.error) return { error: n.error };
+  const linkUrl = String(url || '').trim();
+  if (!/^https?:\/\//i.test(linkUrl)) return { error: '链接必须以 http(s):// 开头' };
+  const exist = findLive(db, projectId, n.path);
+  if (exist) {
+    if (exist.kind === 'link' && exist.url === linkUrl) return { ok: true, file: exist, dedup: true };
+    const v = exist.version + 1;
+    db.prepare("UPDATE files SET kind='link', url=?, mime='text/uri-list', size=0, name=?, ext=?, dir=?, version=?, updated_at=? WHERE id=?")
+      .run(linkUrl, n.name, extOf(n.name), n.dir, v, new Date().toISOString(), exist.id);
+    return { ok: true, file: getFile(db, exist.id), version: v };
+  }
+  const id = 'f_' + crypto.randomBytes(8).toString('hex');
+  db.prepare(`INSERT INTO files (id, project_id, path, dir, name, ext, sha256, size, mime, version,
+              owner_id, owner_name, created_at, updated_at, kind, url)
+              VALUES (?, ?, ?, ?, ?, ?, '', 0, 'text/uri-list', 1, ?, ?, ?, ?, 'link', ?)`)
+    .run(id, projectId, n.path, n.dir, n.name, extOf(n.name),
+      user ? user.id : null, user ? (user.name || user.email) : null,
+      new Date().toISOString(), new Date().toISOString(), linkUrl);
+  return { ok: true, file: getFile(db, id), version: 1 };
 }
 
 /* 目录树：显式空目录 + 文件路径推导出的隐式目录 */
@@ -252,6 +281,7 @@ function tree(db, projectId) {
     const item = {
       type: 'file', id: file.id, name: file.name, path: file.path, size: file.size,
       mime: file.mime, version: file.version, updatedAt: file.updatedAt,
+      kind: file.kind || 'file', url: file.url || null,
       ownerId: file.ownerId, ownerName: file.ownerName, originProject: file.originProject,
       sha256: file.sha256,
     };
@@ -377,6 +407,11 @@ function purge(db, id, user) {
 function gcBlob(db, sha) {
   const used = db.prepare('SELECT COUNT(*) AS c FROM files WHERE sha256 = ?').get(sha).c;
   if (used > 0) return { kept: true };
+  // 历史版本（pg_commits）里仍可能引用这个 blob，不能删
+  try {
+    const inHistory = db.prepare("SELECT 1 FROM pg_commits WHERE files_json LIKE ? LIMIT 1").get('%' + sha + '%');
+    if (inHistory) return { kept: true, history: true };
+  } catch (e) {}
   try { fs.unlinkSync(blobPath(sha)); } catch (e) {}
   db.prepare('DELETE FROM blobs WHERE sha256 = ?').run(sha);
   return { removed: true };
@@ -442,5 +477,5 @@ module.exports = {
   receiveTmp, storeBlob, blobPath, hasBlob, logEvent,
   getFile, findLive, upsertFile, tree, listFlat, createFolder, moveFile, moveFolder,
   softDelete, restore, purge, gcBlob, trash, gcTrash, listVersions, listEvents, refCount,
-  getSetting, putSetting, backfillBlobs,
+  getSetting, putSetting, backfillBlobs, upsertLink,
 };

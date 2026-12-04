@@ -5537,7 +5537,34 @@ async function renderFiles() {
   tr.className = 'btn ghost small';
   tr.textContent = '回收站';
   tr.onclick = () => { filesState.trash = true; renderFiles(); };
-  bar.appendChild(up); bar.appendChild(nf); bar.appendChild(tr);
+  const lk = document.createElement('button');
+  lk.className = 'btn ghost small';
+  lk.textContent = '添加链接';
+  lk.onclick = async () => {
+    const v = await pgDialog({
+      title: '添加链接',
+      sub: 'GitHub 仓库、群公告、在线文档都可以；会自动生成一张卡片并关联',
+      fields: [
+        { key: 'name', label: '名称', placeholder: '例如：GitHub 仓库 / 群里那条决策' },
+        { key: 'url', label: '链接', placeholder: 'https://' },
+        { key: 'title', label: '卡片标题', placeholder: '可选，默认用名称' },
+      ],
+      okText: '添加',
+    });
+    if (!v) return;
+    const r = await fetch('/api/files/link', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({ project: curProject, name: String(v.name || '').trim(), url: String(v.url || '').trim(), title: String(v.title || '').trim() }),
+    }).then((x) => x.json());
+    if (r.error) return toast(r.error);
+    toast('已添加链接并生成卡片');
+    renderFiles();
+  };
+  const vh = document.createElement('button');
+  vh.className = 'btn ghost small';
+  vh.textContent = '版本历史';
+  vh.onclick = () => showProjectHistory();
+  bar.appendChild(up); bar.appendChild(nf); bar.appendChild(lk); bar.appendChild(vh); bar.appendChild(tr);
   body.appendChild(bar);
 
   const dirsSorted = (d.dirs || []).slice().sort((p, q) => (filesState.desc ? -1 : 1) * p.name.localeCompare(q.name, 'zh'));
@@ -5584,12 +5611,26 @@ async function renderFiles() {
   filesSorted.forEach((f) => {
     const row = document.createElement('div');
     row.className = 'fb-row fb-file';
+    if (f.kind === 'link') row.classList.add('fb-link');
     tagNarrow(row);
-    row.innerHTML = '<span class="fb-ico">📄</span>'
+    const ext = String(f.ext || '').toLowerCase();
+    const isImg = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'].includes(ext) || /^image\//.test(f.mime || '');
+    let icon = '📄';
+    if (f.kind === 'link') icon = '🔗';
+    else if (isImg) icon = '<img class="fb-thumb" src="/api/files/' + encodeURIComponent(f.id) + '/raw" alt="">';
+    else if (ext === 'pdf') icon = '📕';
+    else if (['doc', 'docx'].includes(ext)) icon = '📘';
+    else if (['xls', 'xlsx', 'csv'].includes(ext)) icon = '📊';
+    else if (['zip', 'rar', '7z'].includes(ext)) icon = '🗜';
+    else if (['js', 'ts', 'py', 'go', 'java', 'sh', 'ps1', 'c', 'cpp', 'h'].includes(ext)) icon = '🧾';
+    const metaText = f.kind === 'link'
+      ? ('链接 · ' + esc2(String(f.url || '').replace(/^https?:\/\//, '').slice(0, 40)))
+      : (fsize(f.size) + ' · ' + esc2((f.ownerName || '-').replace('（导入）', '')) + (f.refs ? ' · ' + f.refs + ' 引用' : ''));
+    row.innerHTML = '<span class="fb-ico">' + icon + '</span>'
       + '<span class="fb-main" title="' + esc2(f.path) + '">'
       + '<span class="fb-name">' + esc2(f.name) + '</span>'
       + '<span class="fb-meta" title="' + esc2(f.ownerName || '-') + ' · ' + fdate(f.updatedAt || f.createdAt) + '">'
-      + fsize(f.size) + ' · ' + esc2((f.ownerName || '-').replace('（导入）', '')) + (f.refs ? ' · ' + f.refs + ' 引用' : '') + '</span></span>';
+      + metaText + '</span></span>';
     row.dataset.file = f.id;
     if (filesState.sel.has(f.id)) row.classList.add('sel');
     row.onclick = (e) => {
@@ -5617,7 +5658,10 @@ async function renderFiles() {
       });
       if (filesState.sel.size > 1) toast('已选 ' + filesState.sel.size + ' 个文件');
     };
-    row.ondblclick = () => openFileById(f);
+    row.ondblclick = () => {
+      if (f.kind === 'link') { window.open(String(f.url || ''), '_blank'); return; }
+      openFileById(f);
+    };
     row.oncontextmenu = (e) => {
       e.preventDefault();
       if (!filesState.sel.has(f.id)) { filesState.sel = new Set([f.id]); document.querySelectorAll('.fb-row[data-file]').forEach((r) => r.classList.toggle('sel', r.dataset.file === f.id)); }
@@ -7185,10 +7229,11 @@ function renderDetailV2(n) {
     files.forEach((f) => {
       const row = document.createElement('div');
       row.className = 'dt-file';
-      row.innerHTML = '<span class="dt-file-ic">📄</span><span class="dt-file-nm">' + esc2(f.name) + '</span>'
-        + '<span class="dt-file-sz">' + fsize(f.size) + '</span>';
-      row.title = '点击打开（和文件页双击一样）';
-      row.onclick = () => openFileById(f);
+      const isLink = f.kind === 'link';
+      row.innerHTML = '<span class="dt-file-ic">' + (isLink ? '🔗' : '📄') + '</span><span class="dt-file-nm">' + esc2(f.name) + '</span>'
+        + '<span class="dt-file-sz">' + (isLink ? '链接' : fsize(f.size)) + '</span>';
+      row.title = isLink ? ('打开链接：' + (f.url || '')) : '点击打开（和文件页双击一样）';
+      row.onclick = () => { if (isLink) window.open(String(f.url || ''), '_blank'); else openFileById(f); };
       list.appendChild(row);
     });
     body.appendChild(list);
@@ -7675,3 +7720,45 @@ function showAuditDetail(it) {
   mask.onclick = (e) => { if (e.target === mask) close(); };
 }
 function safeJson(s) { try { return s ? JSON.parse(s) : null; } catch (e) { return s; } }
+
+/* 项目文件夹版本历史 */
+async function showProjectHistory() {
+  const d = await fetch('/api/projects/' + encodeURIComponent(curProject) + '/git/log', { credentials: 'same-origin' })
+    .then((r) => r.json()).catch(() => ({}));
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg pg-dlg3';
+  box.innerHTML = '<h3>版本历史</h3><div class="pg-dlg-sub">每次文件变更都会记录一个版本，可以回退到任意一版</div><div class="pg-dlg-body" id="gh-list"></div>'
+    + '<div class="pg-dlg-actions"><button class="btn ghost small" data-a="close">关闭</button></div>';
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  const close = () => mask.remove();
+  box.querySelector('[data-a="close"]').onclick = close;
+  mask.onclick = (e) => { if (e.target === mask) close(); };
+  const list = box.querySelector('#gh-list');
+  const items = d.items || [];
+  if (!items.length) list.appendChild(div('pg-tip', '还没有版本记录'));
+  items.forEach((it, i) => {
+    const row = document.createElement('div');
+    row.className = 'gh-row';
+    row.innerHTML = '<span class="gh-hash">' + esc2(String(it.hash || '').slice(0, 8)) + '</span>'
+      + '<span class="gh-main"><b>' + esc2(it.message || '') + '</b>'
+      + '<span class="gh-meta">' + esc2(it.author || '-') + ' · ' + esc2(String(it.at || '').replace('T', ' ').slice(0, 16))
+      + ' · ' + (it.files || 0) + ' 个文件' + (i === 0 ? ' · 当前' : '') + '</span></span>'
+      + (i === 0 ? '' : '<button class="btn ghost small" data-h="' + esc2(it.hash) + '">回退</button>');
+    list.appendChild(row);
+    const b = row.querySelector('[data-h]');
+    if (b) b.onclick = async () => {
+      if (!confirm('回退到这个版本？当前文件夹内容会被替换（回退本身也会记成一个新版本）。')) return;
+      const r = await fetch('/api/projects/' + encodeURIComponent(curProject) + '/git/restore', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ hash: b.dataset.h }),
+      }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+      toast('已回退：新增 ' + r.added + ' / 更新 ' + r.updated + ' / 删除 ' + r.removed);
+      close();
+      renderFiles();
+    };
+  });
+}

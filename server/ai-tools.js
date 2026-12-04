@@ -94,6 +94,7 @@ function ensureResource(ctx, projectId, file, user) {
     id: rid, project: projectId, absPath: FILES.blobPath(file.sha256),
     relPath: file.path, name: file.name, ext: FILES.extOf(file.name),
     size: file.size, mtime: Date.now(), sha256: file.sha256,
+    kind: file.kind || 'file', url: file.url || null,
     origin: 'ai', createdAt: Date.now(), fileId: file.id,
   };
   db.prepare('INSERT OR REPLACE INTO resources (id, project_id, json, file_id) VALUES (?, ?, ?, ?)')
@@ -151,18 +152,29 @@ function placeFile(ctx, opts) {
 
 /* 保证「每个文件都有一张卡」：建卡 + 落位 + 挂载；返回卡片与最终路径 */
 function ensureCardForFile(ctx, opts) {
-  const { db, FILES } = ctx;
+  const { DB, db, FILES } = ctx;
   const o = opts || {};
   const file = o.fileId ? FILES.getFile(db, o.fileId) : FILES.findLive(db, o.projectId, o.path);
   if (!file || file.deletedAt) return { error: '文件不存在' };
+  // 已经有卡片关联这个文件 → 直接复用，避免每次更新都新建卡
+  if (!o.forceNew && !o.parent) {
+    const linked = db.prepare('SELECT r.node_id AS id FROM refs r JOIN resources s ON s.id = r.resource_id WHERE s.file_id = ? AND r.node_id IS NOT NULL LIMIT 1').get(file.id);
+    if (linked && linked.id) {
+      const node = DB.getNode(db, linked.id);
+      if (node) return { ok: true, existing: true, card: node, fileId: file.id, path: file.path, type: node.type };
+    }
+  }
   const type = typeByRole(o.role, file.name);
   const stem = (function () {
     const n = file.name;
     const ext = extOf(n);
     return ext ? n.slice(0, -(ext.length + 1)) : n;
   })();
-  const placed = placeFile(ctx, { fileId: file.id, type, role: o.role, user: o.user });
-  if (placed.error) return placed;
+  let placed = { path: file.path, moved: false, type };
+  if (o.place !== false && file.kind !== 'link') {
+    placed = placeFile(ctx, { fileId: file.id, type, role: o.role, user: o.user });
+    if (placed.error) return placed;
+  }
   const after = FILES.getFile(db, file.id) || file;
   const card = createCard(ctx, {
     project: after.project,
@@ -179,6 +191,39 @@ function ensureCardForFile(ctx, opts) {
   const att = attachFileToCard(ctx, { nodeId: card.node.id, fileId: after.id, user: o.user });
   if (att.error) return { error: att.error, card: card.node };
   return { ok: true, card: card.node, fileId: after.id, path: after.path, type };
+}
+
+/* 外链 → 文件条目 + 卡片 + 引用（链接也必须挂卡片） */
+function ensureCardForLink(ctx, opts) {
+  const { db, FILES } = ctx;
+  const o = opts || {};
+  const name = String(o.name || '链接').slice(0, 100);
+  const targetPath = o.path || ('30_产出/' + safeName(name) + '.url');
+  const r = FILES.upsertLink(db, { projectId: o.project, path: targetPath, name, url: o.url, user: o.user });
+  if (r.error) return r;
+  const file = r.file;
+  const type = o.type && TYPE_TEMPLATES[o.type] ? o.type : 'output';
+  const card = createCard(ctx, {
+    project: o.project, type, title: o.title || name, summary: o.summary || String(o.url),
+    parent: o.parent || null, date: o.date, user: o.user,
+    source: { file: file.name, path: file.path, locator: { kind: 'link' } },
+  });
+  if (card.error) return card;
+  const att = attachFileToCard(ctx, { nodeId: card.node.id, fileId: file.id, user: o.user });
+  if (att.error) return { error: att.error, card: card.node };
+  return { ok: true, card: card.node, fileId: file.id, path: file.path, url: file.url };
+}
+
+/* 修复：给所有未关联文件补建卡片（不移动文件） */
+function repairUnlinked(ctx, projectId, user) {
+  const { db, FILES } = ctx;
+  const items = unlinkedFiles(ctx, projectId);
+  const done = [];
+  items.forEach((it) => {
+    const r = ensureCardForFile(ctx, { fileId: it.id, place: false, user });
+    done.push(r.error ? { path: it.path, error: r.error } : { path: it.path, cardId: r.card.id });
+  });
+  return { total: done.length, done };
 }
 
 /* ---------- 读取 ---------- */
@@ -262,5 +307,5 @@ function overview(ctx, projectId) {
 
 module.exports = {
   TYPE_TEMPLATES, folderByType, typeByRole, createCard, attachFileToCard,
-  placeFile, ensureCardForFile, readFileText, listFiles, unlinkedFiles, overview, flattenTree,
+  placeFile, ensureCardForFile, ensureCardForLink, repairUnlinked, readFileText, listFiles, unlinkedFiles, overview, flattenTree,
 };
