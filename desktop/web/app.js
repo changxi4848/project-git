@@ -2589,6 +2589,17 @@ function initComposer() {
     }
   };
   fill([], saved.model || '');
+  const refreshComposerModels = () => {
+    if (!window.api || !window.api.qaConfig) return;
+    window.api.qaConfig().then((cfg) => {
+      if (!cfg) return;
+      const ids = (Array.isArray(cfg.models) && cfg.models.length)
+        ? cfg.models.map((x) => (typeof x === 'string' ? x : x.id)).filter(Boolean)
+        : (cfg.model ? [cfg.model] : []);
+      fill(ids, saved.model || cfg.model || ids[0]);
+    }).catch(() => {});
+  };
+  window.addEventListener('pg:models-changed', refreshComposerModels);
 
   const save = () => {
     localStorage.setItem('pg.composer', JSON.stringify({
@@ -6069,7 +6080,7 @@ function renderSettingsPage(box) {
         + '<span class="ml-id" title="' + esc2(m.id) + '">' + esc2(m.name || m.id) + '</span>'
         + '<label class="ml-chk"><input type="checkbox" data-i="' + i + '" data-k="text"' + (m.text !== false ? ' checked' : '') + '>文本</label>'
         + '<label class="ml-chk"><input type="checkbox" data-i="' + i + '" data-k="vision"' + (m.vision ? ' checked' : '') + '>图片</label>'
-        + '<input class="ml-ctx" type="number" min="1000" max="20000000" step="1000" data-i="' + i + '" value="' + (m.context || '') + '" placeholder="上下文 如 128000 / 1000000">'
+        + '<input class="ml-ctx" type="number" min="1000" max="20000000" step="1000" data-i="' + i + '" value="' + (m.context || 1000000) + '" placeholder="上下文（默认最大 1000000）">'
         + '<button class="btn ghost small" data-del="' + i + '">删</button></div>').join('');
       listEl.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
         cb.onchange = () => {
@@ -6080,7 +6091,7 @@ function renderSettingsPage(box) {
         };
       });
       listEl.querySelectorAll('.ml-ctx').forEach((inp) => {
-        inp.onchange = () => { const m = enabled[Number(inp.dataset.i)]; if (m) m.context = Number(inp.value) > 0 ? Number(inp.value) : null; };
+        inp.onchange = () => { const m = enabled[Number(inp.dataset.i)]; if (m) m.context = Number(inp.value) > 0 ? Number(inp.value) : 1000000; };
       });
       listEl.querySelectorAll('[data-del]').forEach((b) => {
         b.onclick = () => { enabled.splice(Number(b.dataset.del), 1); paintModels(defSel && defSel.value); paintDefault(defSel && defSel.value); };
@@ -6098,7 +6109,7 @@ function renderSettingsPage(box) {
     const exist = new Set(enabled.map((m) => m.id));
     (ids || []).forEach((id) => {
       if (!id || exist.has(id)) return;
-      enabled.push({ id, name: id, text: true, vision: false, context: null });
+      enabled.push({ id, name: id, text: true, vision: false, context: 1000000 });
       exist.add(id);
     });
     paintModels(defSel && defSel.value);
@@ -6132,9 +6143,9 @@ function renderSettingsPage(box) {
     }
     if (bInp) bInp.value = c.baseURL || '';
     enabled = (Array.isArray(c.models) ? c.models : []).map((m) => (typeof m === 'string'
-      ? { id: m, name: m, text: true, vision: false, context: null }
-      : { id: m.id, name: m.name || m.id, text: m.text !== false, vision: !!m.vision, context: m.context || null }));
-    if (!enabled.length && c.model) enabled = [{ id: c.model, name: c.model, text: true, vision: false, context: null }];
+      ? { id: m, name: m, text: true, vision: false, context: 1000000 }
+      : { id: m.id, name: m.name || m.id, text: m.text !== false, vision: !!m.vision, context: m.context || 1000000 }));
+    if (!enabled.length && c.model) enabled = [{ id: c.model, name: c.model, text: true, vision: false, context: 1000000 }];
     paintModels(c.model);
     if (kInp) {
       kInp.value = '';
@@ -6223,6 +6234,7 @@ function renderSettingsPage(box) {
       if (saved.hasKey) kInp.placeholder = '已保存：' + (saved.maskedKey || saved.keyMask || 'sk-****') + '（留空则不修改，输入新 Key 可更新）';
     }
     if (tip) tip.textContent = '已保存：' + v.name + ' · ' + payload.model + ' · ' + enabled.length + ' 个模型';
+    try { window.dispatchEvent(new Event('pg:models-changed')); } catch (e) {}
     toast('模型设置已保存');
   };
   const testBtn = box.querySelector('#pgcfg-test');
@@ -6256,8 +6268,8 @@ function renderSettingsPage(box) {
     toast('保留期已改为 ' + r.retentionDays + ' 天');
   };
 
-  const bk = pageSection(box, '备份');
-  bk.innerHTML += '<div class="pg-row"><button class="btn ghost small" id="pgcfg-backup">立即备份</button>'
+  st.innerHTML += '<div class="pg-subhead">备份</div>'
+    + '<div class="pg-row"><button class="btn ghost small" id="pgcfg-backup">立即备份</button>'
     + '<button class="btn ghost small" id="pgcfg-vacuum">压缩数据库</button></div>'
     + '<div class="bk-path" id="pgcfg-bkdir">备份位置：读取中…</div>'
     + '<div class="bk-list" id="pgcfg-bklist"></div>';
