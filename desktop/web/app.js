@@ -3573,6 +3573,7 @@ async function openAccountFieldsDialog(after) {
   box.querySelector('[data-a="close"]').onclick = close;
   mask.onclick = (e) => { if (e.target === mask) close(); };
 
+  let dragId = null;
   const draw = () => {
     list.innerHTML = '';
     if (!fields.length) { list.appendChild(div('pg-tip', '还没有标签')); return; }
@@ -3580,9 +3581,39 @@ async function openAccountFieldsDialog(after) {
       const row = document.createElement('div');
       row.className = 'af-row';
       const typeName = { text: '文本', select: '固定选项', number: '数字', email: '邮箱' }[f.type] || f.type;
-      row.innerHTML = '<label class="pd-f-chk"><input type="checkbox"' + (f.required ? ' checked' : '') + '><span>' + esc2(f.label) + '</span></label>'
+      row.draggable = true;
+      row.dataset.fid = f.id;
+      row.innerHTML = '<span class="af-handle" title="拖动排序">≡</span>'
+        + '<label class="pd-f-chk"><input type="checkbox"' + (f.required ? ' checked' : '') + '><span>' + esc2(f.label) + '</span></label>'
         + '<span class="af-type">' + esc2(typeName) + (f.options && f.options.length ? '：' + esc2(f.options.join(' / ')) : '') + (f.length ? ' · ' + f.length + ' 位' : '') + '</span>'
         + '<button class="btn ghost small" data-a="del">删除</button>';
+      row.addEventListener('dragstart', (e) => {
+        dragId = f.id;
+        row.classList.add('dragging');
+        try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', f.id); } catch (err) {}
+      });
+      row.addEventListener('dragend', () => { dragId = null; row.classList.remove('dragging'); list.querySelectorAll('.af-row').forEach((r2) => r2.classList.remove('drag-over')); });
+      row.addEventListener('dragover', (e) => { e.preventDefault(); row.classList.add('drag-over'); });
+      row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
+      row.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        row.classList.remove('drag-over');
+        const fromId = dragId || e.dataTransfer.getData('text/plain');
+        if (!fromId || fromId === f.id) return;
+        const from = fields.findIndex((x) => x.id === fromId);
+        const to = fields.findIndex((x) => x.id === f.id);
+        if (from < 0 || to < 0) return;
+        const moved = fields.splice(from, 1)[0];
+        fields.splice(to, 0, moved);
+        draw();
+        for (let i = 0; i < fields.length; i++) {
+          await fetch('/api/account-fields/' + encodeURIComponent(fields[i].id), {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin', body: JSON.stringify({ sort: i + 1 }),
+          }).catch(function () {});
+        }
+        toast('顺序已保存');
+      });
       row.querySelector('input[type=checkbox]').onchange = async (e) => {
         await fetch('/api/account-fields/' + encodeURIComponent(f.id), {
           method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -3652,9 +3683,9 @@ async function openUserDialog(u) {
         + '<option value="admin"' + (u.role === 'admin' ? ' selected' : '') + '>管理员</option>'
         + '</select></label>'
         + '<div class="pg-tip">只有 0 号能授予/撤销管理员</div>')
-    + '<div class="pd-f"><span>状态</span><select id="ud-status" class="pg-mini">'
-    + '<option value="active"' + (u.status === 'active' ? ' selected' : '') + '>启用</option>'
-    + '<option value="disabled"' + (u.status === 'disabled' ? ' selected' : '') + '>停用</option></select></div>'
+    + (isRootTarget ? '' : '<div class="pd-f"><span>状态</span><select id="ud-status" class="pg-mini">'
+      + '<option value="active"' + (u.status === 'active' ? ' selected' : '') + '>启用</option>'
+      + '<option value="disabled"' + (u.status === 'disabled' ? ' selected' : '') + '>停用</option></select></div>')
     + (fields.length ? '<h4>账号信息</h4><div class="ud-fields">'
       + fields.map((f) => '<label class="pd-f"><span>' + esc2(f.label) + '</span><input class="pg-mini" data-fid="' + esc2(f.id) + '" value="' + esc2(values[f.id] || '') + '"></label>').join('')
       + '</div>' : '')
@@ -5946,8 +5977,9 @@ function renderSettingsPage(box) {
     toast('模型设置已保存');
   };
 
-  const st = pageSection(box, '存储与备份', '保留期、占用与备份都在这里管');
-  st.innerHTML += '<div class="pg-page-row"><label>回收站保留</label><input id="pgcfg-retention" type="number" min="0" max="3650" style="width:90px"> <span class="pg-tip">天（0 = 永久保留）</span>'
+  const st = pageSection(box, '存储与备份');
+  st.innerHTML += '<div class="pg-page-row pg-row-tight"><label>回收站保留</label><input id="pgcfg-retention" class="pg-in-short" type="number" min="0" max="3650">'
+    + '<span class="pg-tip">天（0 = 永久）</span>'
     + '<button class="btn ghost small" id="pgcfg-retention-save">保存</button></div>'
     + '<div class="pg-tip" id="pgcfg-storage">读取中…</div>';
   fetch('/api/config/files', { credentials: 'same-origin' }).then((r) => r.json()).then((d) => {
@@ -5968,17 +6000,42 @@ function renderSettingsPage(box) {
     toast('保留期已改为 ' + r.retentionDays + ' 天');
   };
 
-  const bk = pageSection(box, '备份', '每日自动快照，也可立即备份');
+  const bk = pageSection(box, '备份');
   bk.innerHTML += '<div class="pg-row"><button class="btn ghost small" id="pgcfg-backup">立即备份</button>'
-    + '<button class="btn ghost small" id="pgcfg-vacuum">压缩数据库</button><span class="pg-tip" id="pgcfg-bkinfo"></span></div>';
-  fetch('/api/admin/backups', { credentials: 'same-origin' }).then((r) => r.json()).then((d) => {
-    const el = box.querySelector('#pgcfg-bkinfo');
-    if (el) el.textContent = '共 ' + ((d.items || []).length) + ' 份备份 · 存档 ' + ((d.snapshots || []).length) + ' 份';
-  }).catch(() => {});
+    + '<button class="btn ghost small" id="pgcfg-vacuum">压缩数据库</button></div>'
+    + '<div class="bk-path" id="pgcfg-bkdir">备份位置：读取中…</div>'
+    + '<div class="bk-list" id="pgcfg-bklist"></div>';
+  const fmtT = (s) => String(s || '').replace('T', ' ').slice(0, 16);
+  const paintBackups = (d) => {
+    const dirEl = box.querySelector('#pgcfg-bkdir');
+    if (dirEl) {
+      dirEl.textContent = '备份位置：' + (d.dir || '-');
+      dirEl.title = d.dir || '';
+    }
+    const listEl = box.querySelector('#pgcfg-bklist');
+    if (!listEl) return;
+    const items = (d.items || []).slice(0, 5);
+    const sets = (d.fileSets || []).slice(0, 3);
+    let html = (items.length || sets.length) ? '<div class="bk-title">最近备份</div>' : '';
+    if (!items.length && !sets.length) html += '<div class="pg-tip">还没有备份，点「立即备份」生成一份</div>';
+    items.forEach((x) => {
+      html += '<div class="bk-row"><span class="bk-name" title="' + esc2(x.file) + '">' + esc2(x.file) + '</span>'
+        + '<span class="bk-meta">' + fmtT(x.mtime) + ' · ' + x.sizeKb + ' KB</span></div>';
+    });
+    sets.forEach((x) => {
+      const name = typeof x === 'string' ? x : (x.file || x.name || '');
+      html += '<div class="bk-row"><span class="bk-name" title="' + esc2(name) + '">' + esc2(name) + '</span>'
+        + '<span class="bk-meta">文件打包</span></div>';
+    });
+    listEl.innerHTML = html;
+  };
+  fetch('/api/admin/backups', { credentials: 'same-origin' }).then((r) => r.json()).then(paintBackups).catch(() => {});
   const bb = box.querySelector('#pgcfg-backup');
   if (bb) bb.onclick = async () => {
     const r = await fetch('/api/admin/backup', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
-    toast(r.error ? r.error : ('已备份：' + r.file));
+    if (r.error) return toast(r.error);
+    toast('已备份：' + r.file);
+    fetch('/api/admin/backups', { credentials: 'same-origin' }).then((x) => x.json()).then(paintBackups).catch(() => {});
   };
   const vb = box.querySelector('#pgcfg-vacuum');
   if (vb) vb.onclick = async () => {

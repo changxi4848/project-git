@@ -2319,3 +2319,47 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .audit-ops{gap:2px}
 .audit-ops .audit-op{width:20px; padding:0; text-align:center}
 #p-body{overflow-x:hidden}
+
+
+/* 成员密度 v13 + 备份列表 + 拖拽 */
+.mem-apply{padding:6px 9px; margin:0 0 6px; border-radius:8px}
+.mem-apply .ma-t{font-size:12.5px}
+.mem-list{gap:1px}
+.mem-row{padding:4px 8px; gap:6px; border-radius:7px}
+.mem-row .mem-ava{width:21px;height:21px;font-size:10.5px}
+.mem-main b{font-size:11.5px}
+.mem-sub{font-size:9.5px}
+.mem-role{font-size:10px;padding:0 5px}
+#p-body h4{margin:8px 0 4px; font-size:12px}
+#p-body .pg-tip{margin:1px 0}
+.mem-list + .pg-tip{margin-top:2px}
+
+.af-handle{cursor:grab; color:#9AA6B4; font-size:12px; padding:0 2px; user-select:none}
+.af-row.dragging{opacity:.45}
+.af-row.drag-over{border-color:var(--v5-accent); background:#F2F8FF}
+
+.bk-dir{display:flex; gap:6px; align-items:baseline; margin:4px 0 3px}
+.bk-k{flex:0 0 auto; font-size:10.5px; color:var(--v5-ink3)}
+.bk-path{flex:1 1 auto; min-width:0; font-size:10.5px; color:var(--v5-ink2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.bk-list{display:flex; flex-direction:column; gap:1px}
+.bk-row{display:flex; gap:8px; align-items:baseline; font-size:10.5px; padding:1px 0}
+.bk-name{flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--v5-ink)}
+.bk-meta{flex:0 0 auto; color:var(--v5-ink3)}
+.pg-in-short{width:64px !important; flex:0 0 64px !important; min-width:64px !important; max-width:64px !important}
+.pg-row-tight{gap:6px}
+
+
+/* 备份块 v14 */
+.bk-path{font-size:10.5px; color:var(--v5-ink2); word-break:break-all; line-height:1.5; margin:4px 0 2px}
+.bk-title{font-size:10.5px; color:var(--v5-ink3); margin:4px 0 1px}
+.bk-row{display:flex; justify-content:space-between; gap:8px; font-size:10.5px; padding:1px 0}
+.bk-name{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.bk-meta{flex:0 0 auto; color:var(--v5-ink3)}
+
+
+/* 成员单行 v15 */
+.mem-row{padding:3px 8px; min-height:28px}
+.mem-main{flex-direction:row; align-items:baseline; gap:6px; display:flex}
+.mem-main b{flex:0 1 auto; min-width:0}
+.mem-sub{flex:1 1 auto; min-width:0; display:block}
+.mem-row .mem-role{font-size:10px}

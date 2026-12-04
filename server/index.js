@@ -742,6 +742,12 @@ const SHIM = `
     setTimeout(function () { try { window.__PG_MEMBERS_DIALOGS__.fields(); } catch (e) {} }, 2600);
   }
 
+  if (location.search.indexOf('userdlg=1') >= 0) {
+    setTimeout(function () {
+      try { var b = document.getElementById('rail-members'); if (b) b.click(); } catch (e) {}
+      setTimeout(function () { try { var r = document.querySelector('.mem-row'); if (r) r.click(); } catch (e) {} }, 1100);
+    }, 2400);
+  }
   if (location.search.indexOf('members=1') >= 0) {
     setTimeout(function () { try { var b = document.getElementById('rail-members'); if (b) b.click(); } catch (e) {} }, 2400);
   }
