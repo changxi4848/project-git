@@ -3819,12 +3819,11 @@ async function renderAudit() {
       const row = document.createElement('div');
       row.className = 'audit-row';
       const when = String(it.at || '').replace('T', ' ').slice(5, 16);
-      const nm = (S.nodes || []).find((k) => k.id === it.node_id);
-      const target = nm ? nm.title : (it.node_id || it.project_id || '');
+      const target = auditTargetTitle(it);
       row.innerHTML = '<span class="audit-when">' + when + '</span>'
+        + '<span class="audit-who">' + esc2(it.user_name || '-') + '</span>'
         + '<span class="audit-act">' + esc2(ACT_CN[it.action] || it.action) + '</span>'
-        + '<span class="audit-id" title="' + esc2(target) + '">' + esc2(target) + '</span>'
-        + '<span class="audit-who">' + esc2(it.user_name || '-') + '</span>';
+        + '<span class="audit-id" title="' + esc2(target || '') + '">' + esc2(target ? '《' + target + '》' : '') + '</span>';
       const line2 = document.createElement('span');
       line2.className = 'audit-ops';
       row.appendChild(line2);
@@ -4469,7 +4468,13 @@ function showDraftDiff(rows) {
 
 /* ================= 最近改动（活动流） ================= */
 const ACT_CN = {
-  'node.create': '新建', 'node.update': '修改', 'node.delete': '删除',
+  'node.create': '新建卡片', 'node.update': '修改卡片', 'node.delete': '删除卡片',
+  'file.upload': '上传文件', 'file.delete': '删除文件', 'file.restore': '恢复文件',
+  'file.purge': '彻底删除文件', 'file.move': '移动文件', 'file.rename': '重命名文件',
+  'pending.upload': '上传到待处理', 'pending.apply': '归档待处理', 'pending.delete': '删除待处理',
+  'folder.create': '新建文件夹', 'folder.rename': '重命名文件夹', 'folder.delete': '删除文件夹',
+  'project.update': '修改项目', 'account_field.create': '新增账号标签',
+  'account_field.update': '修改账号标签', 'account_field.delete': '删除账号标签',
   'node.rollback': '回滚', 'resource.upload': '上传', 'resource.import': '导入文件',
   'ref.attach': '挂载文件', 'ref.detach': '清除引用', 'ref.batch': '批量挂载', 'project.create': '新建项目', 'project.rename': '重命名项目',
   'project.delete': '删除项目', 'sync.apply': '同步应用', 'login': '登录',
@@ -4484,7 +4489,7 @@ async function renderRecent(scopeAll) {
   const meta = document.getElementById('p-meta');
   const body = document.getElementById('p-body');
   if (title) title.textContent = '最近改动';
-  if (meta) meta.textContent = scopeAll ? '全部项目' : '当前项目';
+  if (meta) meta.textContent = (scopeAll ? '全部项目' : '当前项目') + ' · 最近动过的卡片';
   if (body) body.innerHTML = '<div class="loading">加载中…</div>';
 
   const url = '/api/audit' + (scopeAll ? '' : '?project=' + encodeURIComponent(curProject || ''));
@@ -4504,51 +4509,35 @@ async function renderRecent(scopeAll) {
     if (body) body.appendChild(emptyState('还没有改动记录', '新建或修改条目后会出现'));
   } else {
     const nameOf = new Map(S.nodes.map((x) => [x.id, x.title]));
-    let lastDay = '';
+    // 去重：同一张卡片只保留最近一次动作
+    const seen = new Set();
+    const cards = [];
     items.forEach((it) => {
+      if (!it.node_id || seen.has(it.node_id)) return;
+      seen.add(it.node_id);
+      cards.push(it);
+    });
+    if (!cards.length) {
+      if (body) body.appendChild(div('pg-tip', '还没有卡片的改动记录'));
+    }
+    cards.forEach((it) => {
       const t = String(it.at || '').replace('T', ' ');
-      const day = t.slice(0, 10);
-      if (day !== lastDay) {
-        lastDay = day;
-        if (body) body.appendChild(h4(day));
-      }
       const row = document.createElement('div');
       row.className = 'recent-row';
-      const nodeTitle = nameOf.get(it.node_id) || (it.node_id ? it.node_id : '');
-      row.innerHTML = '<span class="recent-time">' + t.slice(11, 16) + '</span>'
-        + '<span class="recent-who">' + esc2(it.user_name || '-') + '</span>'
+      const nodeTitle = nameOf.get(it.node_id) || auditTargetTitle(it) || '（已删除的卡片）';
+      row.innerHTML = '<span class="recent-time">' + t.slice(5, 16) + '</span>'
         + '<span class="recent-act">' + esc2(ACT_CN[it.action] || it.action) + '</span>'
-        + '<span class="recent-node">' + esc2(nodeTitle || it.project_id || '') + '</span>';
+        + '<span class="recent-node">' + esc2(nodeTitle) + '</span>'
+        + '<span class="recent-who">' + esc2(it.user_name || '-') + '</span>';
+      row.style.cursor = 'pointer';
+      row.onclick = () => gotoNode(it.node_id);
       if (body) body.appendChild(row);
-
-      // 字段级改动：点一下展开
-      const DIFFABLE = ['node.update', 'sync.apply', 'node.rollback', 'ref.attach', 'ref.detach', 'ref.batch'];
-      const diffs = DIFFABLE.includes(it.action) ? diffAudit(it) : [];
-      if (diffs.length) {
-        const more = document.createElement('button');
-        more.className = 'btn ghost small';
-        more.textContent = '看改动';
-        more.onclick = () => {
-          const box = row.nextElementSibling;
-          if (box && box.classList.contains('recent-diff')) {
-            box.classList.toggle('hidden');
-            return;
-          }
-          const d = document.createElement('div');
-          d.className = 'recent-diff';
-          d.innerHTML = diffHtml(diffs, it.action);
-          row.after(d);
-        };
-        row.appendChild(more);
-        if (it.node_id) {
-          row.style.cursor = 'pointer';
-          row.onclick = (e) => { if (e.target.tagName !== 'BUTTON') gotoNode(it.node_id); };
-        }
-      } else if (it.node_id) {
-        row.style.cursor = 'pointer';
-        row.onclick = () => gotoNode(it.node_id);
-      }
     });
+    if (body) {
+      const hint = div('pg-tip', '这里是「最近动过的卡片」，完整的谁改了什么请点左栏「操作记录」');
+      hint.style.marginTop = '6px';
+      body.appendChild(hint);
+    }
   }
   const panel = document.getElementById('panel');
   if (panel) panel.classList.remove('hidden');
@@ -7152,4 +7141,21 @@ function fieldControlHtml(f, value, prefix) {
       + (f.length ? ' maxlength="' + f.length + '"' : '') + '>';
   }
   return '<input id="' + id + '" class="pg-mini"' + fid + ' value="' + esc2(val) + '">';
+}
+
+/* 审计记录里的"对象"名称：卡片标题 / 文件原名 / 项目名 */
+function auditTargetTitle(it) {
+  const nm = (S.nodes || []).find((k) => k.id === it.node_id);
+  if (nm) return nm.title;
+  const parse = (s) => { try { return JSON.parse(s || 'null'); } catch (e) { return null; } };
+  for (const raw of [it.after_json, it.before_json]) {
+    const o = parse(raw);
+    if (o) {
+      const cand = o.title || o.name || o.file || o.label || (o.node && o.node.title);
+      if (cand) return String(cand);
+    }
+  }
+  const pj = (S.projects || []).find((p) => p.id === it.project_id);
+  if (pj) return pj.name;
+  return '';
 }

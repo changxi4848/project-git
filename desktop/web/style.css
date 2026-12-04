@@ -2370,3 +2370,20 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .af-builtin-name{flex:0 0 auto; font-size:11.5px; color:var(--v5-ink)}
 .af-builtin-tag{flex:0 0 auto; font-size:10px; color:var(--v5-ink3); border:1px solid var(--v5-line); border-radius:5px; padding:0 5px}
 .af-handle-off{color:#C8D0DA; cursor:default}
+
+
+/* 图标放大 v16 */
+.tabbar .ftab .x{font-size:14px; line-height:1; padding:0 3px}
+#rail-new{font-size:15px !important; padding:0 5px; line-height:1}
+#tabs .tab .tab-more{font-size:14px; line-height:1}
+.rail-me .me-caret{font-size:15px}
+.rn-caret{font-size:13px}
+
+
+/* 最近改动单行 v17 */
+.recent-row{display:flex; align-items:baseline; gap:6px; padding:3px 4px; border-radius:6px}
+.recent-row:hover{background:#F4F8FD}
+.recent-row .recent-time{flex:0 0 82px; font-size:10px; color:var(--v5-ink3); font-variant-numeric:tabular-nums}
+.recent-row .recent-act{flex:0 0 auto; font-size:10.5px; color:var(--v5-ink2); background:#F1F5FA; border-radius:5px; padding:0 5px; white-space:nowrap}
+.recent-row .recent-node{flex:1 1 auto; min-width:0; font-size:11.5px; color:var(--v5-ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.recent-row .recent-who{flex:0 0 auto; font-size:10px; color:var(--v5-ink3)}
