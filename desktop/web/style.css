@@ -2411,3 +2411,28 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .msg-input{display:flex; gap:6px; align-items:flex-end}
 .msg-input textarea{flex:1 1 auto; resize:none; border:1px solid var(--v5-line); border-radius:8px; padding:6px 8px; font-size:12px; font-family:inherit}
 .msg-input textarea:focus{outline:none; border-color:#9BB0C9}
+
+
+/* 消息单栏 v19 */
+.msg-page{display:flex; flex-direction:column; height:calc(100vh - 168px); min-height:420px}
+.msg-listhead{font-size:10.5px; color:var(--v5-ink3); margin:0 0 5px}
+.msg-rows{display:flex; flex-direction:column; gap:2px; overflow:auto}
+.msg-item{display:flex; align-items:center; gap:8px; padding:7px 10px; background:#fff;
+  border:1px solid var(--v5-line); border-radius:9px; cursor:pointer}
+.msg-item:hover{background:#F7FBFF; border-color:#BCD3EC}
+.msg-item-main{flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:1px}
+.msg-item-main b{font-size:12.5px; color:var(--v5-ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.msg-item-last{font-size:11px; color:var(--v5-ink3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.msg-item-meta{flex:0 0 auto; display:flex; flex-direction:column; align-items:flex-end; gap:2px; font-size:10px; color:var(--v5-ink3)}
+.msg-thead{display:flex; align-items:center; gap:8px; padding:0 0 8px; border-bottom:1px solid var(--v5-line); margin-bottom:6px}
+.msg-back{width:26px; height:26px; border-radius:8px; border:1px solid var(--v5-line); background:#fff;
+  font-size:17px; line-height:1; cursor:pointer; color:var(--v5-ink2); padding:0}
+.msg-back:hover{background:#F1F5FA}
+.msg-name{font-size:13px; color:var(--v5-ink)}
+.msg-page .msg-list{flex:1 1 auto; min-height:260px; max-height:none; overflow:auto;
+  display:flex; flex-direction:column; gap:6px; padding:6px 2px}
+.msg-page .msg-b{max-width:70%}
+.msg-page .msg-input{display:flex; gap:6px; align-items:flex-end; padding-top:6px; border-top:1px solid var(--v5-line)}
+.msg-page .msg-input textarea{flex:1 1 auto; min-height:44px; max-height:120px; resize:vertical;
+  border:1px solid var(--v5-line); border-radius:8px; padding:6px 8px; font-size:12px; font-family:inherit}
+.msg-page .msg-input textarea:focus{outline:none; border-color:#9BB0C9}

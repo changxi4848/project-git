@@ -748,6 +748,12 @@ const SHIM = `
       setTimeout(function () { try { var r = document.querySelector('.mem-row'); if (r) r.click(); } catch (e) {} }, 1100);
     }, 2400);
   }
+  if (location.search.indexOf('msgt=1') >= 0) {
+    setTimeout(function () {
+      try { window.__PG_OPEN_PAGE__('messages'); } catch (e) {}
+      setTimeout(function () { try { var r = document.querySelector('.msg-item'); if (r) r.click(); } catch (e) {} }, 900);
+    }, 2400);
+  }
   if (location.search.indexOf('msgs=1') >= 0) {
     setTimeout(function () { try { window.__PG_OPEN_PAGE__('messages'); } catch (e) {} }, 2400);
   }
@@ -1767,13 +1773,27 @@ async function handleApi(req, res, url, user) {
     return sendJson(res, 200, r);
   }
   if (p.startsWith('/api/users/') && req.method === 'PATCH') {
-    if (!need(AUTH.can.admin(user), '只有管理员能改角色')) return;
+    if (!need(AUTH.can.admin(user), '只有管理员能改成员信息')) return;
     const id = decodeURIComponent(p.slice('/api/users/'.length));
+    const target = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+    if (!target) return sendJson(res, 404, { error: '用户不存在' });
+    const isRootActor = PERMS.isRoot(user);
+    if (Number(target.is_root) === 1 && !isRootActor) return sendJson(res, 403, { error: '不能修改 0 号账户' });
+    if (Number(target.is_root) !== 1 && target.role === 'admin' && !isRootActor) {
+      return sendJson(res, 403, { error: '只有 0 号账户能修改管理员资料' });
+    }
     const b = await readJson(req);
-    const r = AUTH.setRole(db, id, b.role, user);
-    if (r.error) return sendJson(res, 400, r);
-    DB.writeAudit(db, { user, action: 'user.role', nodeId: id, after: { role: b.role } });
-    return sendJson(res, 200, r);
+    if (b.name != null) {
+      const rn = AUTH.updateName(db, id, b.name);
+      if (rn.error) return sendJson(res, 400, rn);
+      DB.writeAudit(db, { user, action: 'user.rename', nodeId: id, after: { name: rn.name } });
+    }
+    if (b.role != null) {
+      const rr = AUTH.setRole(db, id, b.role, user);
+      if (rr.error) return sendJson(res, 400, rr);
+      DB.writeAudit(db, { user, action: 'user.role', nodeId: id, after: { role: b.role } });
+    }
+    return sendJson(res, 200, { ok: true });
   }
   if (p.startsWith('/api/users/') && req.method === 'DELETE') {
     if (!need(AUTH.can.admin(user), '只有管理员能删人')) return;

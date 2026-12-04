@@ -7185,7 +7185,7 @@ function auditTargetTitle(it) {
 
 
 /* ================= 站内消息 ================= */
-let msgState = { with: null };
+let msgState = { view: 'list', with: null };
 async function refreshMsgsBadge() {
   try {
     const r = await fetch('/api/messages/unread', { credentials: 'same-origin' }).then((x) => x.json());
@@ -7194,85 +7194,237 @@ async function refreshMsgsBadge() {
   } catch (e) {}
 }
 
+function msgMe() { return (window.__PG_ME__ && window.__PG_ME__()) || {}; }
+function msgIsAdmin() { return msgMe().isRoot || msgMe().role === 'admin'; }
+
 async function renderMessagesPage(box) {
   box.innerHTML = '';
   const wrap = document.createElement('div');
-  wrap.className = 'msg-wrap';
-  wrap.innerHTML = '<div class="msg-threads" id="msg-threads"></div><div class="msg-main" id="msg-main"></div>';
+  wrap.className = 'msg-page';
   box.appendChild(wrap);
-  const threadsEl = wrap.querySelector('#msg-threads');
-  const mainEl = wrap.querySelector('#msg-main');
+  if (msgState.view === 'thread' && msgState.with) await paintMsgThread(box, wrap);
+  else await paintMsgList(box, wrap);
+}
 
+async function paintMsgList(box, wrap) {
   const d = await fetch('/api/messages/threads', { credentials: 'same-origin' }).then((x) => x.json()).catch(() => ({}));
   const threads = d.items || [];
-  if (!msgState.with && threads.length) msgState.with = { id: threads[0].user.id, name: threads[0].user.name || threads[0].user.email };
-  threadsEl.innerHTML = '';
-  if (!threads.length) threadsEl.appendChild(div('pg-tip', '还没有消息'));
-  const paintThreads = () => {
-    threadsEl.innerHTML = '';
-    if (!threads.length) threadsEl.appendChild(div('pg-tip', '还没有消息'));
-    threads.forEach((t) => {
-      const row = document.createElement('div');
-      row.className = 'msg-th' + (msgState.with && msgState.with.id === t.user.id ? ' on' : '');
-      row.innerHTML = '<b>' + esc2(t.user.name || t.user.email) + '</b>'
-        + (t.unread ? '<i class="msg-unread">' + t.unread + '</i>' : '')
-        + '<span class="msg-last">' + esc2(String(t.last || '').slice(0, 40)) + '</span>';
-      row.onclick = () => { msgState.with = { id: t.user.id, name: t.user.name || t.user.email }; paintMain(); paintThreads(); };
-      threadsEl.appendChild(row);
-    });
-  };
-  paintThreads();
-
-  async function paintMain() {
-    mainEl.innerHTML = '';
-    if (!msgState.with) {
-      mainEl.appendChild(div('pg-tip', '点左边的人查看消息'));
-      return;
-    }
-    const head = document.createElement('div');
-    head.className = 'msg-head';
-    head.innerHTML = '<b>' + esc2(msgState.with.name) + '</b>';
-    mainEl.appendChild(head);
-    const list = document.createElement('div');
-    list.className = 'msg-list';
-    mainEl.appendChild(list);
-    const r = await fetch('/api/messages?with=' + encodeURIComponent(msgState.with.id), { credentials: 'same-origin' })
-      .then((x) => x.json()).catch(() => ({}));
-    const items = r.items || [];
-    if (!items.length) list.appendChild(div('pg-tip', '还没有消息，发一条通知吧'));
-    const me = (window.__PG_ME__ && window.__PG_ME__()) || {};
-    items.forEach((m) => {
-      const mine = m.from_id === me.id;
-      const b = document.createElement('div');
-      b.className = 'msg-b ' + (mine ? 'mine' : 'other');
-      b.innerHTML = '<span class="msg-txt">' + esc2(m.body) + '</span>'
-        + '<span class="msg-time">' + String(m.at || '').replace('T', ' ').slice(5, 16) + '</span>';
-      list.appendChild(b);
-    });
-    list.scrollTop = list.scrollHeight;
-
-    const bar = document.createElement('div');
-    bar.className = 'msg-input';
-    bar.innerHTML = '<textarea id="msg-body" rows="2"></textarea><button class="btn primary small" id="msg-send">发送</button>';
-    mainEl.appendChild(bar);
-    const send = async () => {
-      const tf = bar.querySelector('#msg-body');
-      const body = tf.value.trim();
-      if (!body) return;
-      const rr = await fetch('/api/messages', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin', body: JSON.stringify({ to: msgState.with.id, body }),
-      }).then((x) => x.json());
-      if (rr.error) return toast(rr.error);
-      tf.value = '';
-      paintMain();
-      refreshMsgsBadge();
-    };
-    bar.querySelector('#msg-send').onclick = send;
-    bar.querySelector('#msg-body').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
-    });
-    refreshMsgsBadge();
+  wrap.innerHTML = '';
+  const head = document.createElement('div');
+  head.className = 'msg-listhead';
+  head.textContent = '会话';
+  wrap.appendChild(head);
+  if (!threads.length) {
+    wrap.appendChild(div('pg-tip', '还没有消息。到「成员」里点一个人，选「发消息」开始。'));
+    return;
   }
-  paintMain();
+  const list = document.createElement('div');
+  list.className = 'msg-rows';
+  wrap.appendChild(list);
+  threads.forEach((t) => {
+    const row = document.createElement('div');
+    row.className = 'msg-item';
+    const initial = String(t.user.name || t.user.email || '?').slice(0, 1);
+    row.innerHTML = '<span class="mem-ava">' + esc2(initial) + '</span>'
+      + '<span class="msg-item-main"><b>' + esc2(t.user.name || t.user.email) + '</b>'
+      + '<span class="msg-item-last">' + esc2(String(t.last || '').slice(0, 60)) + '</span></span>'
+      + '<span class="msg-item-meta">' + String(t.at || '').replace('T', ' ').slice(5, 16)
+      + (t.unread ? '<i class="msg-unread">' + t.unread + '</i>' : '') + '</span>';
+    row.onclick = () => {
+      msgState.view = 'thread';
+      msgState.with = { id: t.user.id, name: t.user.name || t.user.email, user: t.user };
+      renderMessagesPage(box);
+    };
+    list.appendChild(row);
+  });
+  refreshMsgsBadge();
 }
+
+async function paintMsgThread(box, wrap) {
+  const other = msgState.with;
+  wrap.innerHTML = '';
+  /* 顶部：返回 + 名字 + 好友设置 */
+  const head = document.createElement('div');
+  head.className = 'msg-thead';
+  head.innerHTML = '<button class="msg-back" id="msg-back" title="返回会话列表">‹</button>'
+    + '<b class="msg-name">' + esc2(other.name) + '</b>'
+    + '<button class="btn ghost small" id="msg-friend" style="margin-left:auto">好友设置</button>';
+  wrap.appendChild(head);
+  head.querySelector('#msg-back').onclick = () => {
+    msgState.view = 'list';
+    msgState.with = null;
+    renderMessagesPage(box);
+  };
+  head.querySelector('#msg-friend').onclick = async () => {
+    try {
+      const d = await fetch('/api/users', { credentials: 'same-origin' }).then((x) => x.json());
+      const u = (d.users || []).find((x) => x.id === other.id);
+      if (u) openFriendDialog(u, () => renderMessagesPage(box));
+      else toast('找不到这个成员');
+    } catch (e) { toast('读取成员信息失败'); }
+  };
+
+  /* 消息列表 */
+  const list = document.createElement('div');
+  list.className = 'msg-list';
+  wrap.appendChild(list);
+  const r = await fetch('/api/messages?with=' + encodeURIComponent(other.id), { credentials: 'same-origin' })
+    .then((x) => x.json()).catch(() => ({}));
+  const items = r.items || [];
+  const me = msgMe();
+  if (!items.length) list.appendChild(div('pg-tip', '还没有消息，发一条通知吧'));
+  items.forEach((m) => {
+    const mine = m.from_id === me.id;
+    const b = document.createElement('div');
+    b.className = 'msg-b ' + (mine ? 'mine' : 'other');
+    b.innerHTML = '<span class="msg-txt">' + esc2(m.body) + '</span>'
+      + '<span class="msg-time">' + String(m.at || '').replace('T', ' ').slice(5, 16) + '</span>';
+    list.appendChild(b);
+  });
+
+  /* 输入区固定在底部 */
+  const bar = document.createElement('div');
+  bar.className = 'msg-input';
+  bar.innerHTML = '<textarea id="msg-body" rows="2" placeholder="输入消息，回车发送"></textarea>'
+    + '<button class="btn primary small" id="msg-send">发送</button>';
+  wrap.appendChild(bar);
+  const send = async () => {
+    const tf = bar.querySelector('#msg-body');
+    const body = tf.value.trim();
+    if (!body) return;
+    const rr = await fetch('/api/messages', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin', body: JSON.stringify({ to: other.id, body }),
+    }).then((x) => x.json());
+    if (rr.error) return toast(rr.error);
+    renderMessagesPage(box);
+  };
+  bar.querySelector('#msg-send').onclick = send;
+  bar.querySelector('#msg-body').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+  list.scrollTop = list.scrollHeight;
+  refreshMsgsBadge();
+}
+
+/* 好友设置弹窗：看信息 + 权限内可改资料/角色/停用/删除 */
+async function openFriendDialog(u, after) {
+  const me = msgMe();
+  const admin = msgIsAdmin();
+  const root = !!me.isRoot;
+  let fields = [];
+  let values = {};
+  if (admin) {
+    const d = await fetch('/api/users/' + encodeURIComponent(u.id) + '/fields', { credentials: 'same-origin' })
+      .then((x) => x.json()).catch(() => ({}));
+    fields = d.fields || [];
+    values = d.values || {};
+  }
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg pg-dlg3';
+  const roleName = { admin: '管理员', editor: '可编辑', viewer: '只读' }[u.role] || u.role;
+  const canEdit = admin && !u.isRoot && (root || u.role !== 'admin');
+  const canRole = admin && !u.isRoot && (root || u.role !== 'admin');
+  const canDelete = admin && !u.isRoot && (root || u.role !== 'admin');
+  box.innerHTML = '<h3>' + esc2(u.name || u.email) + ' · 好友设置</h3>'
+    + '<div class="pg-dlg-sub">账号：' + esc2(u.email) + '</div>'
+    + '<div class="pg-dlg-body">'
+    + '<div class="pg-page-row"><label>姓名</label>'
+    + (canEdit ? '<input id="fd-name" class="pg-mini" value="' + esc2(u.name || '') + '" maxlength="30">' : '<span>' + esc2(u.name || '-') + '</span>')
+    + '</div>'
+    + '<div class="pg-page-row"><label>身份</label><span>' + esc2(roleName) + (u.isRoot ? '（0 号）' : '') + '</span></div>'
+    + (canRole ? '<div class="pg-page-row"><label>角色</label><select id="fd-role" class="pg-mini">'
+      + '<option value="viewer"' + (u.role === 'viewer' ? ' selected' : '') + '>只读</option>'
+      + '<option value="editor"' + (u.role === 'editor' ? ' selected' : '') + '>可编辑</option>'
+      + (root ? '<option value="admin"' + (u.role === 'admin' ? ' selected' : '') + '>管理员</option>' : '')
+      + '</select></div>' : '')
+    + (!u.isRoot && canEdit ? '<div class="pg-page-row"><label>状态</label><select id="fd-status" class="pg-mini">'
+      + '<option value="active"' + (u.status === 'active' ? ' selected' : '') + '>启用</option>'
+      + '<option value="disabled"' + (u.status === 'disabled' ? ' selected' : '') + '>停用</option></select></div>' : '')
+    + (admin && fields.length ? '<h4>账号信息</h4><div class="ud-fields">'
+      + fields.map((f) => '<div class="pd-f"><span>' + esc2(f.label) + '</span>' + fieldControlHtml(f, values[f.id], 'fd') + '</div>').join('')
+      + '</div>' : '')
+    + (admin ? '<h4>密码</h4><div class="pg-row"><button class="btn ghost small" data-a="pw">重置密码</button><span class="pg-tip" id="fd-pwtip"></span></div>' : '')
+    + '</div>'
+    + '<div class="pg-dlg-actions">'
+    + (admin ? '<button class="btn ghost small" data-a="msg">发消息</button>' : '')
+    + (canEdit ? '<button class="btn primary small" data-a="save">保存</button>' : '')
+    + (canDelete ? '<button class="btn ghost small danger" data-a="del">删除账户</button>' : '')
+    + '<button class="btn ghost small" data-a="close">关闭</button></div>';
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  const close = () => { mask.remove(); if (after) after(); };
+  box.querySelector('[data-a="close"]').onclick = close;
+  mask.onclick = (e) => { if (e.target === mask) close(); };
+
+  const msgBtn = box.querySelector('[data-a="msg"]');
+  if (msgBtn) msgBtn.onclick = () => {
+    msgState.view = 'thread';
+    msgState.with = { id: u.id, name: u.name || u.email };
+    close();
+    openPageTab('messages');
+  };
+
+  const pwBtn = box.querySelector('[data-a="pw"]');
+  if (pwBtn) pwBtn.onclick = async () => {
+    const r = await fetch('/api/users/' + encodeURIComponent(u.id) + '/password', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: '{}',
+    }).then((x) => x.json());
+    const tip = box.querySelector('#fd-pwtip');
+    if (r.error) { if (tip) tip.textContent = r.error; return; }
+    if (tip) tip.textContent = '临时密码：' + (r.password || '（见返回）');
+  };
+
+  const saveBtn = box.querySelector('[data-a="save"]');
+  if (saveBtn) saveBtn.onclick = async () => {
+    const nameInp = box.querySelector('#fd-name');
+    if (nameInp) {
+      const r = await fetch('/api/users/' + encodeURIComponent(u.id), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ name: nameInp.value.trim() }),
+      }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+    }
+    const roleSel = box.querySelector('#fd-role');
+    if (roleSel && roleSel.value !== u.role) {
+      const r = await fetch('/api/users/' + encodeURIComponent(u.id), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ role: roleSel.value }),
+      }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+    }
+    const stSel = box.querySelector('#fd-status');
+    if (stSel && stSel.value !== (u.status || 'active')) {
+      const r = await fetch('/api/users/' + encodeURIComponent(u.id) + '/status', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ status: stSel.value }),
+      }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+    }
+    const vals = {};
+    box.querySelectorAll('[data-fid]').forEach((inp) => { vals[inp.dataset.fid] = inp.value; });
+    if (Object.keys(vals).length) {
+      const r = await fetch('/api/users/' + encodeURIComponent(u.id) + '/fields', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ values: vals }),
+      }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+    }
+    toast('已保存');
+    close();
+  };
+
+  const delBtn = box.querySelector('[data-a="del"]');
+  if (delBtn) delBtn.onclick = async () => {
+    if (!confirm('删除账户「' + (u.name || u.email) + '」？该账号将无法登录')) return;
+    const r = await fetch('/api/users/' + encodeURIComponent(u.id), { method: 'DELETE', credentials: 'same-origin' }).then((x) => x.json());
+    if (r.error) return toast(r.error);
+    toast('已删除账户');
+    msgState.view = 'list';
+    msgState.with = null;
+    close();
+  };
+}
+

@@ -308,6 +308,7 @@ function setStatus(db, id, status, byUser) {
   const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
   if (!u) return { error: '用户不存在' };
   if (Number(u.is_root) === 1) return { error: '0 号账户不能被停用' };
+  if (u.role === 'admin' && !(byUser && Number(byUser.is_root) === 1)) return { error: '只有 0 号账户能停用管理员' };
   db.prepare('UPDATE users SET status = ? WHERE id = ?').run(status, id);
   if (status === 'disabled') db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
   logAuth(db, 'user.status', { email: u.email, userId: id, meta: { status, by: byUser && byUser.email } });
@@ -320,6 +321,8 @@ function removeUser(db, id, byUser) {
   if (Number(u.is_root) === 1) return { error: '0 号账户不能删除' };
   const admins = db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'admin'").get().c;
   if (u.role === 'admin' && admins <= 1) return { error: '至少保留一个管理员' };
+  // 管理员只能删非管理员；删除管理员只有 0 号可以
+  if (u.role === 'admin' && !(byUser && Number(byUser.is_root) === 1)) return { error: '只有 0 号账户能删除管理员' };
   db.prepare('DELETE FROM users WHERE id = ?').run(id);
   db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
   logAuth(db, 'user.delete', { email: u.email, userId: id, meta: { by: byUser && byUser.email } });
