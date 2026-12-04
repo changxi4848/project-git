@@ -1435,11 +1435,12 @@ async function handleApi(req, res, url, user) {
     const b = await readJson(req);
     const name = String(b.name || '').trim();
     if (!name) return sendJson(res, 400, { error: '项目名必填' });
+    const desc = String(b.desc || '').trim().slice(0, 200);
     const id = 'p_' + name.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-').slice(0, 20) + '_' + crypto.randomBytes(3).toString('hex');
-    db.prepare('INSERT INTO projects (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)')
-      .run(id, name, new Date().toISOString(), new Date().toISOString());
-    DB.writeAudit(db, { user, action: 'project.create', projectId: id, after: { name } });
-    return sendJson(res, 200, { ok: true, id, name });
+    db.prepare('INSERT INTO projects (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+      .run(id, name, desc || null, new Date().toISOString(), new Date().toISOString());
+    DB.writeAudit(db, { user, action: 'project.create', projectId: id, after: { name, desc } });
+    return sendJson(res, 200, { ok: true, id, name, desc });
   }
 
   if (p.startsWith('/api/projects/') && req.method === 'PATCH') {

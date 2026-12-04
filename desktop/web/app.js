@@ -51,7 +51,6 @@ function renderTabs() {
   const box = $('#tabs'); box.innerHTML = '';
   S.projects.forEach((p) => {
     const ns = S.nodes.filter((x) => x.project === p.id && x.status !== 'deleted');
-    if (!ns.length) return;
     const last = ns.map((x) => String(x._updatedAt || x.content_at || '')).sort().pop() || '';
     const b = document.createElement('button');
     b.className = 'tab' + (p.id === curProject ? ' on' : '');
@@ -2348,23 +2347,28 @@ function scheduleExport() {
 window.addEventListener('DOMContentLoaded', () => {
   const rnAdd = document.getElementById('rail-new');
   if (rnAdd) rnAdd.onclick = async () => {
+    if (!(window.PGPerm ? PGPerm.can('project.create') : window.__PG_CAN_WRITE__())) return toast('只读账号不能新建项目');
     const v = await pgDialog({
       title: '新建项目',
-      sub: '项目是时间轴的容器，一条时间轴讲一件事的来龙去脉',
+      sub: '一条时间轴讲一件事的来龙去脉；创建后可以往里放卡片、文件和讨论',
       fields: [
         { key: 'name', label: '项目名称', placeholder: '例如：TourBox 蓝牙化' },
-        { key: 'desc', label: '一句话说明', placeholder: '可选，写给未来的自己' },
+        { key: 'desc', label: '一句话说明', placeholder: '可选，例如：什么时候、为什么做这件事' },
       ],
-      okText: '创建',
+      okText: '创建项目',
     });
     if (!v) return;
     const name = String(v.name || '').trim();
     if (!name) return toast('项目名称不能为空');
+    const exists = (S.projects || []).some((p) => String(p.name).trim() === name);
+    if (exists) return toast('已经有同名项目了，换个名字吧');
     const r = await window.api.createProject({ name, desc: String(v.desc || '').trim() });
     if (r.error) return toast(r.error);
     S = await window.api.state();
+    if (typeof renderTabs === 'function') renderTabs();
+    if (typeof rebuild === 'function') rebuild();
     setProject(r.id);
-    toast('已新建：' + r.name);
+    toast('已新建项目：' + name);
   };
 
   const rs = null;
@@ -3933,17 +3937,6 @@ async function bundleExport(mode) {
   if (rm) {
     rm.onclick = () => { if (window.PGPerm ? PGPerm.can('member.view') : window.__PG_IS_ADMIN__()) renderMembers(); else toast('只有管理员能看成员'); };
   }
-  const rn = document.getElementById('rail-new');
-  if (rn) rn.onclick = async () => {
-    if (!(window.PGPerm ? PGPerm.can('project.create') : window.__PG_CAN_WRITE__())) return toast('只读账号不能新建项目');
-    const name = (prompt('新项目名称：') || '').trim();
-    if (!name) return;
-    const r = await window.api.createProject({ name });
-    if (r.error) return toast(r.error);
-    await refreshState();
-    setProject(r.id);
-    toast('已新建：' + name);
-  };
 });
 
 

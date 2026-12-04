@@ -29,6 +29,7 @@ function open() {
     CREATE TABLE IF NOT EXISTS projects (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
+      description TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT
     );
@@ -77,6 +78,8 @@ function open() {
       before_json TEXT, after_json TEXT
     );
   `);
+  const projCols = db.prepare('PRAGMA table_info(projects)').all().map((c) => c.name);
+  if (projCols.indexOf('description') < 0) db.exec('ALTER TABLE projects ADD COLUMN description TEXT');
   if (typeof migrateNodeOwners === 'function') migrateNodeOwners(db);
   return db;
 }
