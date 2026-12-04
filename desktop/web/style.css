@@ -2560,3 +2560,16 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .gh-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:1px}
 .gh-main b{font-size:12px;color:var(--v5-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gh-meta{font-size:10.5px;color:var(--v5-ink3)}
+
+
+/* 模型多选与能力配置 v31 */
+.pg-subhead{font-size:12.5px;font-weight:600;color:var(--v5-ink);margin:10px 0 4px}
+.pg-models{display:flex;flex-direction:column;gap:5px;margin:2px 0 8px}
+.ml-row{display:flex;align-items:center;gap:8px;padding:6px 9px;border:1px solid var(--v5-line);border-radius:8px;background:#fff}
+.ml-id{flex:1 1 auto;min-width:0;font:11.5px/1.4 Consolas,monospace;color:var(--v5-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ml-chk{flex:0 0 auto;display:flex;align-items:center;gap:3px;font-size:11px;color:var(--v5-ink2);user-select:none}
+.ml-chk input{margin:0}
+.ml-ctx{flex:0 0 170px;font-size:11px;padding:3px 6px;border:1px solid var(--v5-line);border-radius:6px;background:#fff;color:var(--v5-ink)}
+.ml-pick{display:flex;flex-direction:column;gap:2px;max-height:300px;overflow:auto}
+.ml-pick-row{display:flex;align-items:center;gap:7px;font:11.5px/1.5 Consolas,monospace;padding:3px 2px;cursor:pointer}
+.ml-pick-row input{margin:0}

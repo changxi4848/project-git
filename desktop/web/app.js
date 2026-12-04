@@ -6038,29 +6038,70 @@ function renderSettingsPage(box) {
     return;
   }
 
-  const model = pageSection(box, '模型与 Key', '选择厂商后会自动填好接口地址；用 Key 可以拉取该厂商的可用模型');
+  const model = pageSection(box, '模型与 Key', '选择厂商自动填接口地址；拉取后可多选启用模型，并设置每个模型的文本/图片能力与上下文长度');
   model.innerHTML += ''
     + '<div class="pg-page-row"><label>厂商</label><select id="pgcfg-vendor" class="pg-mini"></select></div>'
     + '<div class="pg-page-row"><label>接口地址</label><input id="pgcfg-base" placeholder="https://api.deepseek.com/v1"></div>'
-    + '<div class="pg-page-row pg-row-tight"><label>模型</label><input id="pgcfg-model" class="pg-mini" list="pgcfg-model-options" placeholder="先选厂商，或拉取模型">'
-    + '<button class="btn ghost small" id="pgcfg-fetch">拉取模型</button></div>'
-    + '<datalist id="pgcfg-model-options"></datalist>'
-    + '<div class="pg-page-row"><label>API Key</label><input id="pgcfg-key" type="password" placeholder="sk-..."></div>'
+    + '<div class="pg-page-row"><label>API Key</label><input id="pgcfg-key" type="password" autocomplete="off" placeholder="sk-..."></div>'
+    + '<div class="pg-subhead">模型</div>'
+    + '<div class="pg-row"><button class="btn ghost small" id="pgcfg-fetch">拉取可用模型（可多选）</button>'
+    + '<button class="btn ghost small" id="pgcfg-add">手动添加模型</button>'
+    + '<span class="pg-tip" id="pgcfg-tip"></span></div>'
+    + '<div id="pgcfg-models" class="pg-models"></div>'
+    + '<div class="pg-page-row"><label>默认模型</label><select id="pgcfg-default" class="pg-mini"></select></div>'
     + '<div class="pg-row"><button class="btn primary small" id="pgcfg-save">保存模型设置</button>'
-    + '<button class="btn ghost small" id="pgcfg-test">测试连接</button>'
-    + '<span class="pg-tip" id="pgcfg-tip"></span></div>';
+    + '<button class="btn ghost small" id="pgcfg-test">测试连接</button></div>';
+
   const vSel = box.querySelector('#pgcfg-vendor');
   const bInp = box.querySelector('#pgcfg-base');
-  const mInp = box.querySelector('#pgcfg-model');
   const kInp = box.querySelector('#pgcfg-key');
-  const dl = box.querySelector('#pgcfg-model-options');
   const tip = box.querySelector('#pgcfg-tip');
-  let fetchedModels = [];
-  const fillModels = (ids, keep) => {
-    fetchedModels = Array.from(new Set((ids || []).filter(Boolean).map(String)));
-    if (!dl) return;
-    dl.innerHTML = fetchedModels.map((id) => '<option value="' + esc2(id) + '"></option>').join('');
-    if (!keep && mInp && !mInp.value) mInp.value = fetchedModels[0] || '';
+  const listEl = box.querySelector('#pgcfg-models');
+  const defSel = box.querySelector('#pgcfg-default');
+  let enabled = [];   // [{id,name,vision,text,context}]
+
+  const paintModels = (defaultId) => {
+    if (!listEl) return;
+    if (!enabled.length) {
+      listEl.innerHTML = '<div class="pg-tip">还没有启用模型。点「拉取可用模型」或「手动添加模型」。</div>';
+    } else {
+      listEl.innerHTML = enabled.map((m, i) => '<div class="ml-row">'
+        + '<span class="ml-id" title="' + esc2(m.id) + '">' + esc2(m.name || m.id) + '</span>'
+        + '<label class="ml-chk"><input type="checkbox" data-i="' + i + '" data-k="text"' + (m.text !== false ? ' checked' : '') + '>文本</label>'
+        + '<label class="ml-chk"><input type="checkbox" data-i="' + i + '" data-k="vision"' + (m.vision ? ' checked' : '') + '>图片</label>'
+        + '<input class="ml-ctx" type="number" min="1000" max="20000000" step="1000" data-i="' + i + '" value="' + (m.context || '') + '" placeholder="上下文 如 128000 / 1000000">'
+        + '<button class="btn ghost small" data-del="' + i + '">删</button></div>').join('');
+      listEl.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+        cb.onchange = () => {
+          const m = enabled[Number(cb.dataset.i)];
+          if (!m) return;
+          if (cb.dataset.k === 'text') m.text = cb.checked;
+          if (cb.dataset.k === 'vision') m.vision = cb.checked;
+        };
+      });
+      listEl.querySelectorAll('.ml-ctx').forEach((inp) => {
+        inp.onchange = () => { const m = enabled[Number(inp.dataset.i)]; if (m) m.context = Number(inp.value) > 0 ? Number(inp.value) : null; };
+      });
+      listEl.querySelectorAll('[data-del]').forEach((b) => {
+        b.onclick = () => { enabled.splice(Number(b.dataset.del), 1); paintModels(defSel && defSel.value); paintDefault(defSel && defSel.value); };
+      });
+    }
+    paintDefault(defaultId || (defSel && defSel.value));
+  };
+  const paintDefault = (want) => {
+    if (!defSel) return;
+    const cur = want || defSel.value;
+    defSel.innerHTML = enabled.map((m) => '<option value="' + esc2(m.id) + '">' + esc2(m.name || m.id) + '</option>').join('');
+    if (cur && enabled.some((m) => m.id === cur)) defSel.value = cur;
+  };
+  const mergeModels = (ids) => {
+    const exist = new Set(enabled.map((m) => m.id));
+    (ids || []).forEach((id) => {
+      if (!id || exist.has(id)) return;
+      enabled.push({ id, name: id, text: true, vision: false, context: null });
+      exist.add(id);
+    });
+    paintModels(defSel && defSel.value);
   };
   const vendorOf = () => PG_VENDORS.find((x) => x.id === (vSel ? vSel.value : '')) || PG_VENDORS[PG_VENDORS.length - 1];
   const matchVendorByBase = () => {
@@ -6076,11 +6117,7 @@ function renderSettingsPage(box) {
     vSel.onchange = () => {
       const v = vendorOf();
       if (v.base && bInp) bInp.value = v.base;
-      if (mInp) mInp.placeholder = v.hint || '模型名';
-      // 切换厂商时把模型也换成该厂商的推荐模型，避免保留上一个厂商的模型名
-      if (mInp) mInp.value = v.hint || (v.models && v.models[0]) || '';
-      fillModels(v.models || [], false);
-      if (tip) tip.textContent = v.base ? ('已填入 ' + v.base + '，填 Key 后可拉取模型') : '自定义厂商：请填写完整的兼容 OpenAI 的 /v1 地址';
+      if (tip) tip.textContent = v.base ? ('已填入 ' + v.base + '，填 Key 后可拉取模型') : '自定义厂商：请填写兼容 OpenAI 的 /v1 地址';
     };
   }
   if (bInp) bInp.addEventListener('input', () => { try { matchVendorByBase(); } catch (e) {} });
@@ -6094,16 +6131,24 @@ function renderSettingsPage(box) {
       vSel.value = vid || 'deepseek';
     }
     if (bInp) bInp.value = c.baseURL || '';
-    if (mInp) mInp.value = c.model || '';
-    const savedModels = Array.isArray(c.models) ? c.models : [];
-    fillModels(savedModels.length ? savedModels : (vendorOf().models || []), true);
+    enabled = (Array.isArray(c.models) ? c.models : []).map((m) => (typeof m === 'string'
+      ? { id: m, name: m, text: true, vision: false, context: null }
+      : { id: m.id, name: m.name || m.id, text: m.text !== false, vision: !!m.vision, context: m.context || null }));
+    if (!enabled.length && c.model) enabled = [{ id: c.model, name: c.model, text: true, vision: false, context: null }];
+    paintModels(c.model);
+    if (kInp) {
+      kInp.value = '';
+      kInp.placeholder = c.hasKey
+        ? ('已保存：' + (c.maskedKey || c.keyMask || 'sk-****') + '（留空则不修改，输入新 Key 可更新）')
+        : 'sk-...';
+    }
     if (tip) {
-      const v = vendorOf();
       tip.textContent = c.hasKey
-        ? ('已配置：' + v.name + ' · ' + (c.model || '-') + ' · Key ' + (c.maskedKey || c.keyMask || '***'))
-        : ('尚未配置 Key；选择厂商「' + v.name + '」并填入 Key 后保存');
+        ? ('已保存：' + vendorOf().name + ' · ' + (c.model || '-') + (enabled.length > 1 ? (' · ' + enabled.length + ' 个模型') : ''))
+        : ('尚未配置 Key；选择厂商「' + vendorOf().name + '」并填入 Key 后保存');
     }
   }).catch(() => {});
+
   const fetchModels = async () => {
     const v = vendorOf();
     const base = (bInp && bInp.value || '').trim().replace(/\/$/, '');
@@ -6111,19 +6156,74 @@ function renderSettingsPage(box) {
     if (!base) { if (tip) tip.textContent = '先填接口地址'; return null; }
     if (tip) tip.textContent = '正在拉取模型…';
     const r = await window.api.aiModels({ base, key: rawKey, protocol: v.protocol || 'openai' });
-    if (r && r.error) {
-      if (tip) tip.textContent = '拉取失败：' + r.error + '（可手动填模型名）';
-      return null;
-    }
-    fillModels(r.models || [], false);
-    if (tip) tip.textContent = '拉到 ' + (r.models || []).length + ' 个模型，选一个保存即可';
+    if (r && r.error) { if (tip) tip.textContent = '拉取失败：' + r.error; return null; }
+    if (tip) tip.textContent = '拉到 ' + (r.models || []).length + ' 个模型';
     return r;
   };
   const fetchBtn = box.querySelector('#pgcfg-fetch');
   if (fetchBtn) fetchBtn.onclick = async () => {
     fetchBtn.disabled = true; fetchBtn.textContent = '拉取中…';
-    try { await fetchModels(); } catch (e) { if (tip) tip.textContent = '拉取失败：' + String(e.message || e); }
-    fetchBtn.disabled = false; fetchBtn.textContent = '拉取模型';
+    const r = await fetchModels();
+    fetchBtn.disabled = false; fetchBtn.textContent = '拉取可用模型（可多选）';
+    if (!r) return;
+    const got = (r.models || []).slice().sort();
+    if (!got.length) { if (tip) tip.textContent = '没有拉到模型，可手动添加'; return; }
+    const mask = document.createElement('div');
+    mask.className = 'pg-mask';
+    const bx = document.createElement('div');
+    bx.className = 'pg-dlg';
+    bx.innerHTML = '<h3>选择要启用的模型（可多选）</h3>'
+      + '<div class="pg-dlg-sub">选中的模型会出现在下方列表，可逐个设置文本/图片能力与上下文长度</div>'
+      + '<div class="pg-dlg-body"><div class="ml-pick">'
+      + got.map((id) => '<label class="ml-pick-row"><input type="checkbox" value="' + esc2(id) + '"' + (enabled.some((m) => m.id === id) ? ' checked' : '') + '>' + esc2(id) + '</label>').join('')
+      + '</div></div>'
+      + '<div class="pg-dlg-actions"><button class="btn primary small" data-a="ok">加入启用列表</button>'
+      + '<button class="btn ghost small" data-a="cancel">取消</button></div>';
+    mask.appendChild(bx);
+    document.body.appendChild(mask);
+    const close = () => mask.remove();
+    bx.querySelector('[data-a="cancel"]').onclick = close;
+    mask.onclick = (e) => { if (e.target === mask) close(); };
+    bx.querySelector('[data-a="ok"]').onclick = () => {
+      const ids = Array.from(bx.querySelectorAll('input[value]:checked')).map((x) => x.value);
+      mergeModels(ids);
+      close();
+      if (tip) tip.textContent = '已加入 ' + ids.length + ' 个模型，设置能力和上下文后保存';
+    };
+  };
+  const addBtn = box.querySelector('#pgcfg-add');
+  if (addBtn) addBtn.onclick = async () => {
+    const v = await pgDialog({ title: '手动添加模型', fields: [{ key: 'id', label: '模型 ID', placeholder: '例如 deepseek-chat' }], okText: '添加' });
+    if (!v || !v.id) return;
+    mergeModels([String(v.id).trim()]);
+  };
+  paintDefault();
+  paintModels('');
+
+  const saveBtn = box.querySelector('#pgcfg-save');
+  if (saveBtn) saveBtn.onclick = async () => {
+    const v = vendorOf();
+    const payload = {
+      vendor: v.id,
+      baseURL: (bInp && bInp.value || '').trim(),
+      model: (defSel && defSel.value) || (enabled[0] && enabled[0].id) || '',
+      apiKey: (kInp && kInp.value || '').trim(),
+      models: enabled,
+    };
+    if (!payload.baseURL) { if (tip) tip.textContent = '接口地址不能为空'; return; }
+    if (!payload.model) { if (tip) tip.textContent = '请至少启用一个模型'; return; }
+    const r = await fetch('/api/qa-config', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin', body: JSON.stringify(payload),
+    }).then((x) => x.json());
+    if (r.error) { if (tip) tip.textContent = r.error; return; }
+    const saved = r.config || {};
+    if (kInp) {
+      kInp.value = '';
+      if (saved.hasKey) kInp.placeholder = '已保存：' + (saved.maskedKey || saved.keyMask || 'sk-****') + '（留空则不修改，输入新 Key 可更新）';
+    }
+    if (tip) tip.textContent = '已保存：' + v.name + ' · ' + payload.model + ' · ' + enabled.length + ' 个模型';
+    toast('模型设置已保存');
   };
   const testBtn = box.querySelector('#pgcfg-test');
   if (testBtn) testBtn.onclick = async () => {
@@ -6131,27 +6231,6 @@ function renderSettingsPage(box) {
     const r = await fetchModels();
     if (r) { if (tip) tip.textContent = '连接正常，可用模型 ' + (r.models || []).length + ' 个'; toast('连接正常'); }
     testBtn.disabled = false; testBtn.textContent = '测试连接';
-  };
-  const saveBtn = box.querySelector('#pgcfg-save');
-  if (saveBtn) saveBtn.onclick = async () => {
-    const v = vendorOf();
-    const payload = {
-      vendor: v.id,
-      baseURL: (bInp && bInp.value || '').trim(),
-      model: (mInp && mInp.value || '').trim(),
-      apiKey: (kInp && kInp.value || '').trim(),
-      models: fetchedModels,
-    };
-    if (!payload.baseURL) { if (tip) tip.textContent = '接口地址不能为空'; return; }
-    if (!payload.model) { if (tip) tip.textContent = '请选择或填写模型名'; return; }
-    const r = await fetch('/api/qa-config', {
-      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin', body: JSON.stringify(payload),
-    }).then((x) => x.json());
-    if (r.error) { if (tip) tip.textContent = r.error; return; }
-    if (kInp) kInp.value = '';
-    if (tip) tip.textContent = '已保存：' + v.name + ' · ' + payload.model + '（下一条提问起生效）';
-    toast('模型设置已保存');
   };
 
   const st = pageSection(box, '存储与备份');

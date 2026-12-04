@@ -35,6 +35,22 @@ const OCR_SESSION = require('crypto').randomUUID();
 
 function isOpenCode(base) { return /opencode\.ai/i.test(String(base || '')); }
 
+function normModel(m) {
+  if (m == null) return null;
+  if (typeof m === 'string') {
+    const id = m.trim();
+    return id ? { id, name: id, vision: false, text: true, context: null } : null;
+  }
+  const id = String(m.id || m.name || '').trim();
+  if (!id) return null;
+  return {
+    id,
+    name: String(m.name || id),
+    vision: !!m.vision,
+    text: m.text !== false,
+    context: Number(m.context) > 0 ? Number(m.context) : null,
+  };
+}
 function config() {
   const file = path.join(store.dataDir(), 'qa_config.json');
   let c = {};
@@ -44,7 +60,7 @@ function config() {
     apiKey: process.env.PG_QA_API_KEY || c.apiKey || '',
     model: process.env.PG_QA_MODEL || c.model || 'deepseek-chat',
     vendor: c.vendor || '',
-    models: Array.isArray(c.models) ? c.models : [],
+    models: (Array.isArray(c.models) ? c.models : []).map(normModel).filter(Boolean),
     timeoutMs: c.timeoutMs || 45000,
   };
 }
@@ -58,7 +74,7 @@ function saveConfig(patch) {
   if (typeof patch.baseURL === 'string' && patch.baseURL.trim()) raw.baseURL = patch.baseURL.trim();
   if (typeof patch.model === 'string' && patch.model.trim()) raw.model = patch.model.trim();
   if (typeof patch.vendor === 'string') raw.vendor = patch.vendor.trim();
-  if (Array.isArray(patch.models)) raw.models = patch.models.slice(0, 500);
+  if (Array.isArray(patch.models)) raw.models = patch.models.map(normModel).filter(Boolean).slice(0, 200);
   if (typeof patch.apiKey === 'string' && patch.apiKey.trim()) raw.apiKey = patch.apiKey.trim();
   fs.mkdirSync(path.dirname(file), { recursive: true });
   try { if (fs.existsSync(file)) fs.writeFileSync(file + '.bak', fs.readFileSync(file)); } catch (e) {}
@@ -675,7 +691,7 @@ function configForUi() {
   const k = String(c.apiKey || '');
   return {
     baseURL: c.baseURL, model: c.model, vendor: c.vendor || '',
-    models: Array.isArray(c.models) ? c.models : [],
+    models: (Array.isArray(c.models) ? c.models : []).map(normModel).filter(Boolean),
     hasKey: !!k,
     keyMask: k ? (k.slice(0, 6) + '****' + k.slice(-4)) : '',
     maskedKey: k ? (k.slice(0, 6) + '****' + k.slice(-4)) : '',
