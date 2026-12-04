@@ -2436,3 +2436,27 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .msg-page .msg-input textarea{flex:1 1 auto; min-height:44px; max-height:120px; resize:vertical;
   border:1px solid var(--v5-line); border-radius:8px; padding:6px 8px; font-size:12px; font-family:inherit}
 .msg-page .msg-input textarea:focus{outline:none; border-color:#9BB0C9}
+
+
+/* 边框加深 v20：中间与右侧面板线条更清晰 */
+:root{
+  --line:#C8D3DF;
+  --line2:#D7E0E9;
+  --v5-line:#C9D5E3;
+  --v5-line2:#D8E1EC;
+  --t-line:#C7D1DC;
+  --t-line2:#D6DEE8;
+}
+#panel .pg-page-sec, #right .pg-page-sec{border-color:var(--v5-line) !important}
+#preview .pv-head{border-bottom-color:#CBD6E2 !important}
+
+/* 消息好友设置页 v20 */
+.msg-friend{max-width:620px}
+.msg-friend .pg-page-row{padding:5px 0; border-bottom:1px dashed #DCE4EE}
+.msg-friend .pg-page-row label{color:var(--v5-ink3)}
+.msg-friend-actions{margin-top:10px; gap:8px}
+#panel, #right{--seg:#CBD6E2}
+.audit-raw{max-height:220px; overflow:auto; background:#F7FAFD; border:1px solid var(--v5-line);
+  border-radius:8px; padding:8px 10px; font-size:10.5px; line-height:1.5; color:var(--v5-ink2); white-space:pre-wrap}
+.pg-diff{margin:4px 0 6px}
+.audit-ops .audit-op{width:auto; padding:0 6px}

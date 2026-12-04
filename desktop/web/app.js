@@ -2251,7 +2251,15 @@ function switchRight(which) {
 
 window.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('.rtabs .rt').forEach((el) => {
-    el.onclick = () => { window.__PG_NO_TAB__ = false; switchRight(el.dataset.rt); };
+    el.onclick = () => {
+      window.__PG_NO_TAB__ = false;
+      if (el.dataset.rt === 'recent') {
+        renderRecent(false);
+        document.querySelectorAll('.rtabs .rt').forEach((x) => x.classList.toggle('on', x.dataset.rt === 'recent'));
+        return;
+      }
+      switchRight(el.dataset.rt);
+    };
   });
   const askBtn = document.getElementById('btn-ask');
   if (askBtn) askBtn.onclick = () => switchRight('chat');
@@ -3461,7 +3469,11 @@ async function renderMembers() {
       row.innerHTML = '<span class="mem-ava">' + esc2(initial) + '</span>'
         + '<span class="mem-main"><b>' + esc2(u.name || u.email) + '</b></span>'
         + '<span class="mem-role">' + esc2(roleName) + '</span><span class="mem-arrow">›</span>';
-      row.onclick = () => openUserDialog(u);
+      row.onclick = () => {
+        msgState.view = 'thread';
+        msgState.with = { id: u.id, name: u.name || u.email, user: u };
+        openPageTab('messages');
+      };
       list.appendChild(row);
     });
     body.appendChild(list);
@@ -3840,17 +3852,11 @@ async function renderAudit() {
       if (it.action !== 'node.create' && (it.before_json || it.after_json)) {
         const b = document.createElement('button');
         b.className = 'btn ghost small audit-op';
-        b.textContent = '改';
-        b.title = '看改动';
+        b.textContent = '详情';
+        b.title = '查看这次记录的详细信息';
         b.onclick = function (e) {
           e.stopPropagation();
-          const next = row.nextElementSibling;
-          if (next && next.classList.contains('recent-diff')) { next.classList.toggle('hidden'); return; }
-          const rows = diffAudit(it);
-          const d = document.createElement('div');
-          d.className = 'recent-diff';
-          d.innerHTML = diffHtml(rows, it.action);
-          row.after(d);
+          showAuditDetail(it);
         };
         line2.appendChild(b);
       }
@@ -5946,6 +5952,8 @@ function renderPage(kind) {
   if (externBtn0) externBtn0.style.display = 'none';
   const closeBtn0 = document.getElementById('pv-close');
   if (closeBtn0) closeBtn0.style.display = 'none';
+  const pvHead = document.querySelector('#preview .pv-head');
+  if (pvHead) pvHead.style.display = (kind === 'messages') ? 'none' : '';
   box.innerHTML = '';
   if (kind === 'settings') renderSettingsPage(box);
   else if (kind === 'pending') renderPendingPage(box);
@@ -7174,7 +7182,8 @@ function auditTargetTitle(it) {
   for (const raw of [it.after_json, it.before_json]) {
     const o = parse(raw);
     if (o) {
-      const cand = o.title || o.name || o.file || o.label || (o.node && o.node.title);
+      let cand = o.title || o.name || o.file || o.label || (o.node && o.node.title);
+      if (!cand && o.path) cand = String(o.path).split('/').pop();
       if (cand) return String(cand);
     }
   }
@@ -7185,7 +7194,7 @@ function auditTargetTitle(it) {
 
 
 /* ================= 站内消息 ================= */
-let msgState = { view: 'list', with: null };
+let msgState = { view: 'list', with: null, friendUser: null };
 async function refreshMsgsBadge() {
   try {
     const r = await fetch('/api/messages/unread', { credentials: 'same-origin' }).then((x) => x.json());
@@ -7202,7 +7211,8 @@ async function renderMessagesPage(box) {
   const wrap = document.createElement('div');
   wrap.className = 'msg-page';
   box.appendChild(wrap);
-  if (msgState.view === 'thread' && msgState.with) await paintMsgThread(box, wrap);
+  if (msgState.view === 'friend' && msgState.friendUser) await paintMsgFriend(box, wrap, msgState.friendUser);
+  else if (msgState.view === 'thread' && msgState.with) await paintMsgThread(box, wrap);
   else await paintMsgList(box, wrap);
 }
 
@@ -7259,8 +7269,10 @@ async function paintMsgThread(box, wrap) {
     try {
       const d = await fetch('/api/users', { credentials: 'same-origin' }).then((x) => x.json());
       const u = (d.users || []).find((x) => x.id === other.id);
-      if (u) openFriendDialog(u, () => renderMessagesPage(box));
-      else toast('找不到这个成员');
+      if (!u) return toast('找不到这个成员');
+      msgState.friendUser = u;
+      msgState.view = 'friend';
+      renderMessagesPage(box);
     } catch (e) { toast('读取成员信息失败'); }
   };
 
@@ -7307,8 +7319,8 @@ async function paintMsgThread(box, wrap) {
   refreshMsgsBadge();
 }
 
-/* 好友设置弹窗：看信息 + 权限内可改资料/角色/停用/删除 */
-async function openFriendDialog(u, after) {
+/* 好友设置（消息页的下级界面，不弹窗） */
+async function paintMsgFriend(box, wrap, u) {
   const me = msgMe();
   const admin = msgIsAdmin();
   const root = !!me.isRoot;
@@ -7320,20 +7332,28 @@ async function openFriendDialog(u, after) {
     fields = d.fields || [];
     values = d.values || {};
   }
-  const mask = document.createElement('div');
-  mask.className = 'pg-mask';
-  const box = document.createElement('div');
-  box.className = 'pg-dlg pg-dlg3';
   const roleName = { admin: '管理员', editor: '可编辑', viewer: '只读' }[u.role] || u.role;
   const canEdit = admin && !u.isRoot && (root || u.role !== 'admin');
   const canRole = admin && !u.isRoot && (root || u.role !== 'admin');
   const canDelete = admin && !u.isRoot && (root || u.role !== 'admin');
-  box.innerHTML = '<h3>' + esc2(u.name || u.email) + ' · 好友设置</h3>'
-    + '<div class="pg-dlg-sub">账号：' + esc2(u.email) + '</div>'
-    + '<div class="pg-dlg-body">'
-    + '<div class="pg-page-row"><label>姓名</label>'
+
+  wrap.innerHTML = '';
+  const head = document.createElement('div');
+  head.className = 'msg-thead';
+  head.innerHTML = '<button class="msg-back" id="fd-back" title="返回聊天">‹</button>'
+    + '<b class="msg-name">好友设置</b>';
+  wrap.appendChild(head);
+  head.querySelector('#fd-back').onclick = () => {
+    msgState.view = 'thread';
+    renderMessagesPage(box);
+  };
+
+  const body = document.createElement('div');
+  body.className = 'msg-friend';
+  body.innerHTML = '<div class="pg-page-row"><label>姓名</label>'
     + (canEdit ? '<input id="fd-name" class="pg-mini" value="' + esc2(u.name || '') + '" maxlength="30">' : '<span>' + esc2(u.name || '-') + '</span>')
     + '</div>'
+    + '<div class="pg-page-row"><label>账号</label><span>' + esc2(u.email || '-') + '</span></div>'
     + '<div class="pg-page-row"><label>身份</label><span>' + esc2(roleName) + (u.isRoot ? '（0 号）' : '') + '</span></div>'
     + (canRole ? '<div class="pg-page-row"><label>角色</label><select id="fd-role" class="pg-mini">'
       + '<option value="viewer"' + (u.role === 'viewer' ? ' selected' : '') + '>只读</option>'
@@ -7347,39 +7367,29 @@ async function openFriendDialog(u, after) {
       + fields.map((f) => '<div class="pd-f"><span>' + esc2(f.label) + '</span>' + fieldControlHtml(f, values[f.id], 'fd') + '</div>').join('')
       + '</div>' : '')
     + (admin ? '<h4>密码</h4><div class="pg-row"><button class="btn ghost small" data-a="pw">重置密码</button><span class="pg-tip" id="fd-pwtip"></span></div>' : '')
-    + '</div>'
-    + '<div class="pg-dlg-actions">'
+    + '<div class="pg-row msg-friend-actions">'
     + (admin ? '<button class="btn ghost small" data-a="msg">发消息</button>' : '')
     + (canEdit ? '<button class="btn primary small" data-a="save">保存</button>' : '')
     + (canDelete ? '<button class="btn ghost small danger" data-a="del">删除账户</button>' : '')
-    + '<button class="btn ghost small" data-a="close">关闭</button></div>';
-  mask.appendChild(box);
-  document.body.appendChild(mask);
-  const close = () => { mask.remove(); if (after) after(); };
-  box.querySelector('[data-a="close"]').onclick = close;
-  mask.onclick = (e) => { if (e.target === mask) close(); };
+    + '</div>';
+  wrap.appendChild(body);
 
-  const msgBtn = box.querySelector('[data-a="msg"]');
-  if (msgBtn) msgBtn.onclick = () => {
-    msgState.view = 'thread';
-    msgState.with = { id: u.id, name: u.name || u.email };
-    close();
-    openPageTab('messages');
-  };
+  const msgBtn = body.querySelector('[data-a="msg"]');
+  if (msgBtn) msgBtn.onclick = () => { msgState.view = 'thread'; renderMessagesPage(box); };
 
-  const pwBtn = box.querySelector('[data-a="pw"]');
+  const pwBtn = body.querySelector('[data-a="pw"]');
   if (pwBtn) pwBtn.onclick = async () => {
     const r = await fetch('/api/users/' + encodeURIComponent(u.id) + '/password', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: '{}',
     }).then((x) => x.json());
-    const tip = box.querySelector('#fd-pwtip');
+    const tip = body.querySelector('#fd-pwtip');
     if (r.error) { if (tip) tip.textContent = r.error; return; }
     if (tip) tip.textContent = '临时密码：' + (r.password || '（见返回）');
   };
 
-  const saveBtn = box.querySelector('[data-a="save"]');
+  const saveBtn = body.querySelector('[data-a="save"]');
   if (saveBtn) saveBtn.onclick = async () => {
-    const nameInp = box.querySelector('#fd-name');
+    const nameInp = body.querySelector('#fd-name');
     if (nameInp) {
       const r = await fetch('/api/users/' + encodeURIComponent(u.id), {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -7387,7 +7397,7 @@ async function openFriendDialog(u, after) {
       }).then((x) => x.json());
       if (r.error) return toast(r.error);
     }
-    const roleSel = box.querySelector('#fd-role');
+    const roleSel = body.querySelector('#fd-role');
     if (roleSel && roleSel.value !== u.role) {
       const r = await fetch('/api/users/' + encodeURIComponent(u.id), {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -7395,7 +7405,7 @@ async function openFriendDialog(u, after) {
       }).then((x) => x.json());
       if (r.error) return toast(r.error);
     }
-    const stSel = box.querySelector('#fd-status');
+    const stSel = body.querySelector('#fd-status');
     if (stSel && stSel.value !== (u.status || 'active')) {
       const r = await fetch('/api/users/' + encodeURIComponent(u.id) + '/status', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -7404,7 +7414,7 @@ async function openFriendDialog(u, after) {
       if (r.error) return toast(r.error);
     }
     const vals = {};
-    box.querySelectorAll('[data-fid]').forEach((inp) => { vals[inp.dataset.fid] = inp.value; });
+    body.querySelectorAll('[data-fid]').forEach((inp) => { vals[inp.dataset.fid] = inp.value; });
     if (Object.keys(vals).length) {
       const r = await fetch('/api/users/' + encodeURIComponent(u.id) + '/fields', {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -7413,10 +7423,9 @@ async function openFriendDialog(u, after) {
       if (r.error) return toast(r.error);
     }
     toast('已保存');
-    close();
   };
 
-  const delBtn = box.querySelector('[data-a="del"]');
+  const delBtn = body.querySelector('[data-a="del"]');
   if (delBtn) delBtn.onclick = async () => {
     if (!confirm('删除账户「' + (u.name || u.email) + '」？该账号将无法登录')) return;
     const r = await fetch('/api/users/' + encodeURIComponent(u.id), { method: 'DELETE', credentials: 'same-origin' }).then((x) => x.json());
@@ -7424,7 +7433,37 @@ async function openFriendDialog(u, after) {
     toast('已删除账户');
     msgState.view = 'list';
     msgState.with = null;
-    close();
+    renderMessagesPage(box);
   };
 }
 
+/* 操作记录详情弹窗 */
+function showAuditDetail(it) {
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg pg-dlg3';
+  const pj = (S.projects || []).find((p) => p.id === it.project_id);
+  const nm = (S.nodes || []).find((k) => k.id === it.node_id);
+  const target = nm ? nm.title : (auditTargetTitle(it) || '—');
+  const when = String(it.at || '').replace('T', ' ').slice(0, 19);
+  const rows = diffAudit(it);
+  const diffHtmlStr = rows.length ? diffHtml(rows, it.action) : '';
+  box.innerHTML = '<h3>' + esc2(ACT_CN[it.action] || it.action) + '</h3>'
+    + '<div class="pg-dlg-sub">' + esc2(when) + ' · ' + esc2(it.user_name || '-') + '</div>'
+    + '<div class="pg-dlg-body">'
+    + '<div class="pg-page-row"><label>动作</label><span>' + esc2(it.action) + '（' + esc2(ACT_CN[it.action] || it.action) + '）</span></div>'
+    + '<div class="pg-page-row"><label>对象</label><span>' + esc2(target || '—') + '</span></div>'
+    + '<div class="pg-page-row"><label>项目</label><span>' + esc2(pj ? pj.name : (it.project_id || '—')) + '</span></div>'
+    + (diffHtmlStr ? '<h4>本次改动</h4><div class="pg-diff">' + diffHtmlStr + '</div>' : '')
+    + '<h4>原始记录</h4>'
+    + '<pre class="audit-raw">' + esc2(JSON.stringify({ before: safeJson(it.before_json), after: safeJson(it.after_json) }, null, 2)) + '</pre>'
+    + '</div>'
+    + '<div class="pg-dlg-actions"><button class="btn primary small" data-a="close">关闭</button></div>';
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  const close = () => mask.remove();
+  box.querySelector('[data-a="close"]').onclick = close;
+  mask.onclick = (e) => { if (e.target === mask) close(); };
+}
+function safeJson(s) { try { return s ? JSON.parse(s) : null; } catch (e) { return s; } }
