@@ -6292,8 +6292,16 @@ function renderSettingsPage(box) {
   const testBtn = box.querySelector('#pgcfg-test');
   if (testBtn) testBtn.onclick = async () => {
     testBtn.disabled = true; testBtn.textContent = '测试中…';
-    const r = await fetchModels();
-    if (r) { if (tip) tip.textContent = '连接正常，可用模型 ' + (r.models || []).length + ' 个'; toast('连接正常'); }
+    const r = await fetch('/api/qa-test', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({
+        baseURL: (bInp && bInp.value || '').trim(),
+        model: (defSel && defSel.value) || (enabled[0] && enabled[0].id) || '',
+        apiKey: (kInp && kInp.value || '').trim(),
+      }),
+    }).then((x) => x.json()).catch((e) => ({ ok: false, error: String(e.message || e) }));
+    if (tip) tip.textContent = r.ok ? ('连接正常：' + (r.model || '') + ' 可以调用') : ('模型调用失败：' + (r.error || '未知原因'));
+    toast(r.ok ? '模型连接正常' : '模型调用失败，原因见设置页提示');
     testBtn.disabled = false; testBtn.textContent = '测试连接';
   };
 
@@ -7569,7 +7577,7 @@ async function refreshMembersBadge() {
     el.title = n ? (n + ' 个注册申请待审核') : '';
   } catch (e) {}
 }
-setInterval(() => { refreshMsgsBadge(); refreshMembersBadge(); }, 20000);
+setInterval(() => { refreshMsgsBadge(); refreshMembersBadge(); if (window.__PG_THREAD_REFRESH__) window.__PG_THREAD_REFRESH__(); }, 6000);
 window.addEventListener('focus', () => { refreshMsgsBadge(); refreshMembersBadge(); });
 window.addEventListener('DOMContentLoaded', () => setTimeout(() => { refreshMembersBadge(); }, 1200));
 
@@ -7738,9 +7746,8 @@ async function paintMsgThread(box, wrap) {
   const bar = document.createElement('div');
   bar.className = 'msg-input';
   bar.innerHTML = '<div class="msg-pending" id="msg-pending"></div>'
-    + '<div class="msg-tools"><button class="btn ghost small" id="msg-attach" title="发送图片或文件">📎 文件</button>'
-    + '<span class="pg-tip" id="msg-att-tip"></span></div>'
-    + '<div class="msg-sendrow"><textarea id="msg-body" rows="1" placeholder="输入消息，回车发送；可拖文件到这里"></textarea>'
+    + '<div class="msg-sendrow"><button class="btn ghost small msg-attach-btn" id="msg-attach" title="发送图片或文件">📎</button>'
+    + '<textarea id="msg-body" rows="1" placeholder="输入消息，回车发送；可拖文件到这里"></textarea>'
     + '<button class="btn primary small" id="msg-send">发送</button></div>'
     + '<input type="file" id="msg-file" multiple hidden>';
   wrap.appendChild(bar);
@@ -7767,8 +7774,8 @@ async function paintMsgThread(box, wrap) {
   window.__PG_MSG_ADD_FILES__ = addLocalFiles;
   bar.querySelector('#msg-attach').onclick = () => bar.querySelector('#msg-file').click();
   bar.querySelector('#msg-file').onchange = (e) => { addLocalFiles(e.target.files); e.target.value = ''; };
-  bar.querySelector('.msg-tools').addEventListener('dragover', (e) => { e.preventDefault(); });
-  bar.querySelector('.msg-tools').addEventListener('drop', (e) => { e.preventDefault(); addLocalFiles(e.dataTransfer.files); });
+  bar.querySelector('.msg-sendrow').addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); });
+  bar.querySelector('.msg-sendrow').addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); addLocalFiles(e.dataTransfer.files); });
   const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(132, Math.max(34, ta.scrollHeight)) + 'px'; };
   ta.addEventListener('input', grow); setTimeout(grow, 30);
   const send = async () => {
@@ -7792,12 +7799,25 @@ async function paintMsgThread(box, wrap) {
       }).then((x) => x.json());
       if (rr.error) { toast(rr.error); return; }
       pending = []; paintPending();
-      renderMessagesPage(box);
+      await renderMessagesPage(box);
+      setTimeout(() => { const t2 = document.getElementById('msg-body'); if (t2) { t2.focus(); } }, 60);
     } finally { btn.disabled = false; btn.textContent = '发送'; }
   };
   bar.querySelector('#msg-send').onclick = send;
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
   list.scrollTop = list.scrollHeight;
+  const refreshThread = async () => {
+    if (document.getElementById('msg-body') !== ta) { window.__PG_THREAD_REFRESH__ = null; return; }
+    try {
+      const rr = await fetch('/api/messages?with=' + encodeURIComponent(other.id), { credentials: 'same-origin' }).then((x) => x.json());
+      const items2 = rr.items || [];
+      if (items2.length === list.querySelectorAll('.msg-b').length) return;
+      list.innerHTML = '';
+      items2.forEach(paintOne);
+      list.scrollTop = list.scrollHeight;
+    } catch (e) {}
+  };
+  window.__PG_THREAD_REFRESH__ = refreshThread;
   refreshMsgsBadge();
 }
 
@@ -8014,6 +8034,16 @@ function pgChatToProject(project, dir, attachId, name, auto) {
 }
 function initDragMatrix() {
   let hoverTabTimer = null;
+  let hintEl = null;
+  const showHint = (text, x, y) => {
+    if (!text) { if (hintEl) hintEl.style.display = 'none'; return; }
+    if (!hintEl) { hintEl = document.createElement('div'); hintEl.id = 'pg-drag-hint'; document.body.appendChild(hintEl); }
+    hintEl.textContent = text;
+    hintEl.style.left = Math.min(window.innerWidth - 260, x + 16) + 'px';
+    hintEl.style.top = Math.min(window.innerHeight - 44, y + 16) + 'px';
+    hintEl.style.display = 'block';
+  };
+  document.addEventListener('dragend', () => showHint(null));
   document.addEventListener('dragover', (e) => {
     const tab = e.target.closest && e.target.closest('.ftab');
     if (tab && tab.textContent.indexOf('流程图') >= 0) {
@@ -8026,6 +8056,14 @@ function initDragMatrix() {
     if (hoverTabTimer) { clearTimeout(hoverTabTimer); hoverTabTimer = null; }
     const zone = e.target.closest && e.target.closest('#files-body, #stage, #c, #pv-body');
     if (zone) e.preventDefault();
+    const filesZone0 = e.target.closest && e.target.closest('#files-body');
+    const graphZone0 = e.target.closest && (e.target.closest('#stage') || e.target.closest('#c'));
+    const msgZone0 = e.target.closest && e.target.closest('#pv-body');
+    const messagesOpen0 = tabList.some((t) => t.key === activeTab && t.kind === 'page' && t.page === 'messages');
+    if (filesZone0) showHint('松手：放入当前文件夹，并自动建卡', e.clientX, e.clientY);
+    else if (graphZone0) showHint('松手：交给 AI 自动落位并建卡', e.clientX, e.clientY);
+    else if (msgZone0 && messagesOpen0) showHint('松手：暂存到聊天输入框，等待发送', e.clientX, e.clientY);
+    else if (hoverTabTimer === null) showHint(null);
   });
   document.addEventListener('drop', async (e) => {
     const filesZone = e.target.closest && e.target.closest('#files-body');
@@ -8033,6 +8071,7 @@ function initDragMatrix() {
     const msgZone = e.target.closest && e.target.closest('#pv-body');
     if (!filesZone && !graphZone && !msgZone) return;
     e.preventDefault();
+    showHint(null);
     const dt = e.dataTransfer;
     const txt = dt.getData('text/plain') || '';
     const localFiles = Array.prototype.slice.call(dt.files || []);

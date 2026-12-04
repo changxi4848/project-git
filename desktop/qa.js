@@ -677,6 +677,35 @@ async function ask(question, onEvent) {
   return { ok: true, ...r, ms: Date.now() - started };
 }
 
+async function testModel(overrides) {
+  const cfg = Object.assign({}, config());
+  overrides = overrides || {};
+  if (overrides.baseURL) cfg.baseURL = overrides.baseURL;
+  if (overrides.model) cfg.model = overrides.model;
+  if (overrides.apiKey) cfg.apiKey = overrides.apiKey;
+  if (!cfg.apiKey) return { ok: false, error: '还没有配置 API Key' };
+  const base = String(cfg.baseURL || '').replace(/\/$/, '');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    const r = await fetch(base + '/chat/completions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
+      body: JSON.stringify({ model: cfg.model, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1, stream: false }),
+      signal: ctrl.signal,
+    });
+    const txt = await r.text();
+    if (!r.ok) {
+      let msg = txt;
+      try { const j = JSON.parse(txt); msg = (j.error && (j.error.message || j.error.type)) || txt; } catch (e) {}
+      return { ok: false, status: r.status, error: 'HTTP ' + r.status + '：' + String(msg).slice(0, 300), model: cfg.model, baseURL: cfg.baseURL };
+    }
+    return { ok: true, status: r.status, model: cfg.model, baseURL: cfg.baseURL };
+  } catch (e) {
+    return { ok: false, error: (e && e.name === 'AbortError') ? '测试超时（20 秒）' : String((e && e.message) || e) };
+  } finally { clearTimeout(timer); }
+}
+
 function describe() {
   const cfg = config();
   return {
@@ -716,5 +745,5 @@ async function classify(prompt) {
   return { ok: true, text: String(text || '') };
 }
 
-module.exports = { init, setResourceRepo, setAiTools, ask, classify, describe, TOOLS, runTool, configForUi, saveConfig, getConfig };
+module.exports = { init, setResourceRepo, setAiTools, ask, classify, describe, testModel, TOOLS, runTool, configForUi, saveConfig, getConfig };
 module.exports._repo = () => resRepo;

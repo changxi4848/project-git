@@ -2627,3 +2627,14 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 /* 更多菜单宽度约束 */
 .fb-more-menu{width:158px; min-width:0}
 .fb-more-menu select{width:100%; box-sizing:border-box}
+
+
+/* 聊天滚动条与附件按钮 v34 */
+.msg-page .msg-list{padding-right:16px; scrollbar-gutter:stable}
+.msg-page .msg-list::-webkit-scrollbar{width:7px}
+.msg-page .msg-list::-webkit-scrollbar-thumb{background:#C9D5E3; border-radius:4px}
+.msg-page .msg-list::-webkit-scrollbar-thumb:hover{background:#AEC0D4}
+.msg-attach-btn{height:34px; width:36px; padding:0; font-size:14px; flex:0 0 auto}
+#pg-drag-hint{position:fixed; z-index:999; display:none; max-width:250px; padding:6px 10px; border-radius:8px;
+  background:rgba(20,40,70,.92); color:#fff; font-size:12px; line-height:1.4; pointer-events:none;
+  box-shadow:0 6px 18px rgba(0,0,0,.2)}

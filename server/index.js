@@ -2655,6 +2655,12 @@ async function handleApi(req, res, url, user) {
     DB.writeAudit(db, { user, action: 'config.model', after: { vendor: r.vendor, baseURL: r.baseURL, model: r.model, hasKey: r.hasKey } });
     return sendJson(res, 200, { ok: true, config: r });
   }
+  if (p === '/api/qa-test' && req.method === 'POST') {
+    if (!PERMS.can(user, 'config.model.edit')) return sendJson(res, 403, { error: '只有管理员能测试模型' });
+    const b = await readJson(req);
+    const r = await qa.testModel({ baseURL: b.baseURL, model: b.model, apiKey: b.apiKey });
+    return sendJson(res, 200, r);
+  }
   if (p === '/api/ai/models' && req.method === 'POST') {
     if (!PERMS.can(user, 'config.model.edit')) return sendJson(res, 403, { error: '只有管理员能拉取模型列表' });
     const b = await readJson(req);
