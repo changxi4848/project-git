@@ -1,0 +1,15 @@
+{
+    "version":  1,
+    "repos":  [
+                  {
+                      "id":  "r26120411124732",
+                      "name":  "默认仓库",
+                      "dataDir":  "server\\data",
+                      "port":  8787,
+                      "adminEmail":  "admin@local",
+                      "adminPassword":  "",
+                      "createdAt":  "2026-12-04T11:12:47",
+                      "deletedAt":  null
+                  }
+              ]
+}

@@ -19,7 +19,7 @@ $serverDst = Join-Path $stage 'server'
 Copy-Tree (Join-Path $root 'server') $serverDst
 foreach ($p in @('server\data', 'server\test')) {
   $full = Join-Path $stage $p
-  if (Test-Path $full) { Remove-Item $full -Recurse -Force }
+  if (Test-Path $full) { Remove-Item $full -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 # 2) 前端与共享模块（只要 Web 运行时需要的）
@@ -53,10 +53,23 @@ foreach ($item in @('scripts', 'tools\reset-root.js',
 }
 
 # 4) 清掉不该带的东西
-Get-ChildItem $stage -Recurse -Include *.bak, *.bak*, *.log, *.tmp -File -ErrorAction SilentlyContinue |
-  Remove-Item -Force
+Get-ChildItem $stage -Recurse -Include *.bak, *.bak*, *.log, *.tmp, '访问信息*.txt' -File -ErrorAction SilentlyContinue |
+  Remove-Item -Force -ErrorAction SilentlyContinue
 $localSetup = Join-Path $stage 'setup.json'
 if (Test-Path $localSetup) { Remove-Item $localSetup -Force }
+
+# 4.1) 排除控制台自身与本机运行时文件
+foreach ($rel in @('scripts\pack.ps1', 'setup.json', 'repos.json', '访问信息.txt')) {
+  $f = Join-Path $stage $rel
+  if (Test-Path $f) { Remove-Item $f -Force -ErrorAction SilentlyContinue }
+}
+Get-ChildItem $stage -Recurse -Include '访问信息*.txt' -File -ErrorAction SilentlyContinue | Remove-Item -Force
+
+# 4.2) 确保所有 ps1 是 UTF-8 with BOM（Windows PowerShell 5.1 否则会把中文当 ANSI 解析出错）
+Get-ChildItem $stage -Recurse -Filter *.ps1 -File -ErrorAction SilentlyContinue | ForEach-Object {
+  $txt = [IO.File]::ReadAllText($_.FullName, [Text.Encoding]::UTF8)
+  [IO.File]::WriteAllText($_.FullName, $txt, (New-Object Text.UTF8Encoding($true)))
+}
 
 # 5) 压缩
 $zip = Join-Path $outRoot ('项目Git-团队版-' + $stamp + '.zip')
