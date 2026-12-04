@@ -2387,3 +2387,27 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .recent-row .recent-act{flex:0 0 auto; font-size:10.5px; color:var(--v5-ink2); background:#F1F5FA; border-radius:5px; padding:0 5px; white-space:nowrap}
 .recent-row .recent-node{flex:1 1 auto; min-width:0; font-size:11.5px; color:var(--v5-ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .recent-row .recent-who{flex:0 0 auto; font-size:10px; color:var(--v5-ink3)}
+
+
+/* 消息页 v18 */
+.msg-wrap{display:flex; gap:10px; min-height:520px}
+.msg-threads{flex:0 0 190px; display:flex; flex-direction:column; gap:2px; border-right:1px solid var(--v5-line); padding-right:8px}
+.msg-th{position:relative; padding:6px 8px; border-radius:7px; cursor:pointer; border:1px solid transparent}
+.msg-th:hover{background:#F5F9FE; border-color:#DCE8F6}
+.msg-th.on{background:#EEF5FD; border-color:#C9DDF5}
+.msg-th b{display:block; font-size:12px; color:var(--v5-ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.msg-last{display:block; font-size:10px; color:var(--v5-ink3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.msg-unread{position:absolute; right:6px; top:6px; min-width:15px; height:15px; border-radius:8px; background:#E4572E; color:#fff; font-size:9.5px; display:flex; align-items:center; justify-content:center; padding:0 3px}
+.msg-main{flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:6px}
+.msg-head{font-size:12.5px; color:var(--v5-ink)}
+.msg-list{flex:1 1 auto; min-height:320px; max-height:52vh; overflow:auto; display:flex; flex-direction:column; gap:5px; padding:4px 2px}
+.msg-b{max-width:78%; display:flex; flex-direction:column; gap:1px}
+.msg-b .msg-txt{padding:6px 9px; border-radius:9px; font-size:12px; line-height:1.55; white-space:pre-wrap; word-break:break-word}
+.msg-b.mine{align-self:flex-end}
+.msg-b.mine .msg-txt{background:#1A6BD1; color:#fff}
+.msg-b.other .msg-txt{background:#F1F5FA; color:var(--v5-ink)}
+.msg-time{font-size:9.5px; color:var(--v5-ink3)}
+.msg-b.mine .msg-time{text-align:right}
+.msg-input{display:flex; gap:6px; align-items:flex-end}
+.msg-input textarea{flex:1 1 auto; resize:none; border:1px solid var(--v5-line); border-radius:8px; padding:6px 8px; font-size:12px; font-family:inherit}
+.msg-input textarea:focus{outline:none; border-color:#9BB0C9}

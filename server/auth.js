@@ -43,6 +43,10 @@ function migrate(db) {
   add('users', 'created_ip', 'created_ip TEXT');
   add('sessions', 'ip', 'ip TEXT');
   add('sessions', 'ua', 'ua TEXT');
+  db.exec(`CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY, from_id TEXT NOT NULL, to_id TEXT NOT NULL,
+    body TEXT NOT NULL, at TEXT NOT NULL, read_at TEXT
+  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS account_fields (
     id TEXT PRIMARY KEY, label TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'text',
     options TEXT, required INTEGER NOT NULL DEFAULT 0, length INTEGER,
@@ -356,6 +360,50 @@ function logoutOthers(db, userId, keepToken) {
   return { ok: true, removed: r.changes };
 }
 
+/* ---------- 站内消息（通知/回复） ---------- */
+function sendMessage(db, fromUser, toId, body) {
+  body = String(body || '').trim();
+  if (!body) return { error: '消息不能为空' };
+  if (body.length > 2000) return { error: '消息太长了' };
+  const target = db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(toId);
+  if (!target) return { error: '收件人不存在' };
+  const id = 'msg_' + crypto.randomBytes(8).toString('hex');
+  db.prepare('INSERT INTO messages (id, from_id, to_id, body, at, read_at) VALUES (?,?,?,?,?,NULL)')
+    .run(id, fromUser.id, target.id, body, nowIso());
+  return { ok: true, id, at: nowIso() };
+}
+function listThreads(db, userId) {
+  const rows = db.prepare(`
+    SELECT m.*, 
+      CASE WHEN m.from_id = ? THEN m.to_id ELSE m.from_id END AS other_id
+    FROM messages m WHERE m.from_id = ? OR m.to_id = ?
+    ORDER BY m.at DESC`).all(userId, userId, userId);
+  const seen = {};
+  const out = [];
+  rows.forEach((m) => {
+    if (seen[m.other_id]) return;
+    seen[m.other_id] = 1;
+    const u = db.prepare('SELECT id, name, email, role, is_root FROM users WHERE id = ?').get(m.other_id) || { id: m.other_id, name: '（已删除）' };
+    const unread = db.prepare('SELECT COUNT(*) c FROM messages WHERE from_id = ? AND to_id = ? AND read_at IS NULL')
+      .get(m.other_id, userId).c;
+    out.push({ user: publicUser(u), last: m.body, at: m.at, unread });
+  });
+  return out;
+}
+function listMessages(db, userId, otherId, limit) {
+  return db.prepare(`SELECT * FROM messages
+    WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)
+    ORDER BY at ASC LIMIT ?`).all(userId, otherId, otherId, userId, limit || 200);
+}
+function markMessagesRead(db, userId, otherId) {
+  const r = db.prepare("UPDATE messages SET read_at = ? WHERE to_id = ? AND from_id = ? AND read_at IS NULL")
+    .run(nowIso(), userId, otherId);
+  return { ok: true, changed: r.changes };
+}
+function unreadMessageCount(db, userId) {
+  return db.prepare('SELECT COUNT(*) c FROM messages WHERE to_id = ? AND read_at IS NULL').get(userId).c;
+}
+
 /* ---------- 账号信息标签（0 号管理员维护的扩展字段） ---------- */
 const FIELD_TYPES = ['text', 'select', 'email', 'number'];
 
@@ -462,7 +510,8 @@ function validateRequiredFields(db, values) {
 module.exports = {
   hash, verify, normAccount, accountError,
   FIELD_TYPES, listAccountFields, createAccountField, updateAccountField, deleteAccountField,
-  getUserFieldValues, setUserFieldValues, validateRequiredFields, validateFieldValue, migrate, seedAdmin, createUser, register, listPending, approve, reject,
+  getUserFieldValues, setUserFieldValues, validateRequiredFields, validateFieldValue,
+  sendMessage, listThreads, listMessages, markMessagesRead, unreadMessageCount, migrate, seedAdmin, createUser, register, listPending, approve, reject,
   login, logout, logoutAll, userFromToken, parseCookies, cookieHeader, clearCookie,
   listUsers, setRole, setStatus, removeUser, transferRoot,
   changePassword, resetPassword, publicUser, logAuth, can, updateName, listSessions, logoutOthers, COOKIE, SESSION_DAYS,

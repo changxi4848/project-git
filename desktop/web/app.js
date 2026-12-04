@@ -114,6 +114,7 @@ function setProject(id) {
   $('#panel').classList.add('hidden');
   renderTabs(); rebuild();
   try { if (restoreCam()) draw(); } catch (e) {}
+  try { if (String((document.getElementById('p-title') || {}).textContent || '') === '最近改动') renderRecent(!!window.__PG_RECENT_ALL__); } catch (e) {}
   try { onProjectSwitched(); } catch (e) {}
 }
 
@@ -1706,6 +1707,8 @@ function sanitizeHtml(html) {
 function renderFilePreview(f, box, nameEl) {
   const externBtn1 = document.getElementById('pv-extern');
   if (externBtn1) externBtn1.style.display = '';
+  const closeBtn1 = document.getElementById('pv-close');
+  if (closeBtn1) closeBtn1.style.display = '';
   if (nameEl) nameEl.textContent = f.name || '文件';
   box.innerHTML = '';
   const kind = fileKind(f);
@@ -3456,8 +3459,7 @@ async function renderMembers() {
       const initial = String(u.name || u.email || '?').slice(0, 1);
       const roleName = ({ admin: '管理员', editor: '可编辑', viewer: '只读' })[u.role] || u.role;
       row.innerHTML = '<span class="mem-ava">' + esc2(initial) + '</span>'
-        + '<span class="mem-main"><b>' + esc2(u.name || u.email) + '</b>'
-        + '<span class="mem-sub">' + esc2(u.email) + (u.isRoot ? ' · 0 号' : '') + (u.status && u.status !== 'active' ? ' · ' + esc2(u.status) : '') + '</span></span>'
+        + '<span class="mem-main"><b>' + esc2(u.name || u.email) + '</b></span>'
         + '<span class="mem-role">' + esc2(roleName) + '</span><span class="mem-arrow">›</span>';
       row.onclick = () => openUserDialog(u);
       list.appendChild(row);
@@ -3722,6 +3724,7 @@ async function openUserDialog(u) {
     + '<span class="pg-tip" id="ud-pwtip"></span></div>'
     + '</div>'
     + '<div class="pg-dlg-actions">'
+    + '<button class="btn ghost small" data-a="msg">发消息</button>'
     + '<button class="btn primary small" data-a="save">保存</button>'
     + (isRootTarget ? '' : '<button class="btn ghost small danger" data-a="del">删除账号</button>')
     + '<button class="btn ghost small" data-a="close">关闭</button></div>';
@@ -3772,6 +3775,12 @@ async function openUserDialog(u) {
     if (r.error) { if (tip) tip.textContent = r.error; return; }
     if (tip) tip.textContent = '临时密码：' + (r.password || r.tempPassword || '（见返回）');
     toast('已重置密码');
+  };
+  const msgBtn = box.querySelector('[data-a="msg"]');
+  if (msgBtn) msgBtn.onclick = () => {
+    close();
+    msgState.with = { id: u.id, name: u.name || u.email };
+    openPageTab('messages');
   };
   const delBtn = box.querySelector('[data-a="del"]');
   if (delBtn) delBtn.onclick = async () => {
@@ -3898,6 +3907,9 @@ async function bundleExport(mode) {
 
   const ra = document.getElementById('rail-audit');
   if (ra) ra.onclick = renderAudit;
+  const rmsg = document.getElementById('rail-msgs');
+  if (rmsg) rmsg.onclick = () => { clearRightTabs(); openPageTab('messages'); };
+  refreshMsgsBadge();
   const rp = document.getElementById('rail-pending');
   if (rp) rp.onclick = () => openPageTab('pending');
   const meBox = document.getElementById('rail-me');
@@ -4479,6 +4491,13 @@ const ACT_CN = {
   'ref.attach': '挂载文件', 'ref.detach': '清除引用', 'ref.batch': '批量挂载', 'project.create': '新建项目', 'project.rename': '重命名项目',
   'project.delete': '删除项目', 'sync.apply': '同步应用', 'login': '登录',
   'user.create': '新增成员', 'user.role': '改角色', 'user.delete': '删除成员',
+  'user.approve': '批准成员', 'user.reject': '驳回申请', 'user.rename': '修改姓名',
+  'admin.backup': '备份数据', 'admin.vacuum': '压缩数据库', 'admin.reimport': '导入桌面数据',
+  'resource.import': '登记文件', 'message.send': '发送消息',
+  'pending.upload': '上传待处理', 'pending.apply': '归档待处理', 'pending.delete': '删除待处理',
+  'folder.create': '新建文件夹', 'folder.rename': '重命名文件夹', 'folder.delete': '删除文件夹',
+  'project.update': '修改项目', 'account_field.create': '新增账号标签', 'account_field.update': '修改账号标签',
+  'account_field.delete': '删除账号标签', 'node.restore': '恢复卡片',
 };
 
 async function renderRecent(scopeAll) {
@@ -4489,6 +4508,7 @@ async function renderRecent(scopeAll) {
   const meta = document.getElementById('p-meta');
   const body = document.getElementById('p-body');
   if (title) title.textContent = '最近改动';
+  window.__PG_RECENT_ALL__ = !!scopeAll;
   if (meta) meta.textContent = (scopeAll ? '全部项目' : '当前项目') + ' · 最近动过的卡片';
   if (body) body.innerHTML = '<div class="loading">加载中…</div>';
 
@@ -5905,7 +5925,7 @@ window.__PG_ANTIFILL__ = antiAutofill;
 
 /* ================= 设置 / 个人页（in-app 标签页） ================= */
 function openPageTab(kind) {
-  const title = kind === 'settings' ? '设置' : (kind === 'pending' ? '待处理库' : '我的账号');
+  const title = kind === 'settings' ? '设置' : (kind === 'pending' ? '待处理库' : (kind === 'messages' ? '消息' : '我的账号'));
   const key = 'page:' + kind;
   if (!tabList.some((t) => t.key === key)) {
     tabList.push({ kind: 'page', key, title, page: kind, closable: true });
@@ -5921,12 +5941,15 @@ function renderPage(kind) {
   const box = document.getElementById('pv-body');
   const nameEl = document.getElementById('pv-name');
   if (!box) return;
-  if (nameEl) nameEl.textContent = kind === 'settings' ? '设置' : (kind === 'pending' ? '待处理库' : '我的账号');
+  if (nameEl) nameEl.textContent = kind === 'settings' ? '设置' : (kind === 'pending' ? '待处理库' : (kind === 'messages' ? '消息' : '我的账号'));
   const externBtn0 = document.getElementById('pv-extern');
   if (externBtn0) externBtn0.style.display = 'none';
+  const closeBtn0 = document.getElementById('pv-close');
+  if (closeBtn0) closeBtn0.style.display = 'none';
   box.innerHTML = '';
   if (kind === 'settings') renderSettingsPage(box);
   else if (kind === 'pending') renderPendingPage(box);
+  else if (kind === 'messages') renderMessagesPage(box);
   else renderProfilePage(box);
 }
 
@@ -6191,7 +6214,7 @@ async function renderPending(panelBody, panelMeta) {
   if (meta) meta.textContent = items.length ? ('共 ' + items.length + ' 个待处理文件') : '还没有待处理文件';
 
   if (!items.length) {
-    body.appendChild(emptyState('待处理库是空的', '把文件或整个文件夹拖进窗口，或点上面的「选择文件上传」'));
+    body.appendChild(emptyState('待处理库是空的'));
     return;
   }
 
@@ -7158,4 +7181,98 @@ function auditTargetTitle(it) {
   const pj = (S.projects || []).find((p) => p.id === it.project_id);
   if (pj) return pj.name;
   return '';
+}
+
+
+/* ================= 站内消息 ================= */
+let msgState = { with: null };
+async function refreshMsgsBadge() {
+  try {
+    const r = await fetch('/api/messages/unread', { credentials: 'same-origin' }).then((x) => x.json());
+    const el = document.getElementById('msgs-n');
+    if (el) { el.textContent = r.unread ? String(r.unread) : ''; el.title = r.unread ? (r.unread + ' 条未读消息') : ''; }
+  } catch (e) {}
+}
+
+async function renderMessagesPage(box) {
+  box.innerHTML = '';
+  const wrap = document.createElement('div');
+  wrap.className = 'msg-wrap';
+  wrap.innerHTML = '<div class="msg-threads" id="msg-threads"></div><div class="msg-main" id="msg-main"></div>';
+  box.appendChild(wrap);
+  const threadsEl = wrap.querySelector('#msg-threads');
+  const mainEl = wrap.querySelector('#msg-main');
+
+  const d = await fetch('/api/messages/threads', { credentials: 'same-origin' }).then((x) => x.json()).catch(() => ({}));
+  const threads = d.items || [];
+  if (!msgState.with && threads.length) msgState.with = { id: threads[0].user.id, name: threads[0].user.name || threads[0].user.email };
+  threadsEl.innerHTML = '';
+  if (!threads.length) threadsEl.appendChild(div('pg-tip', '还没有消息'));
+  const paintThreads = () => {
+    threadsEl.innerHTML = '';
+    if (!threads.length) threadsEl.appendChild(div('pg-tip', '还没有消息'));
+    threads.forEach((t) => {
+      const row = document.createElement('div');
+      row.className = 'msg-th' + (msgState.with && msgState.with.id === t.user.id ? ' on' : '');
+      row.innerHTML = '<b>' + esc2(t.user.name || t.user.email) + '</b>'
+        + (t.unread ? '<i class="msg-unread">' + t.unread + '</i>' : '')
+        + '<span class="msg-last">' + esc2(String(t.last || '').slice(0, 40)) + '</span>';
+      row.onclick = () => { msgState.with = { id: t.user.id, name: t.user.name || t.user.email }; paintMain(); paintThreads(); };
+      threadsEl.appendChild(row);
+    });
+  };
+  paintThreads();
+
+  async function paintMain() {
+    mainEl.innerHTML = '';
+    if (!msgState.with) {
+      mainEl.appendChild(div('pg-tip', '点左边的人查看消息'));
+      return;
+    }
+    const head = document.createElement('div');
+    head.className = 'msg-head';
+    head.innerHTML = '<b>' + esc2(msgState.with.name) + '</b>';
+    mainEl.appendChild(head);
+    const list = document.createElement('div');
+    list.className = 'msg-list';
+    mainEl.appendChild(list);
+    const r = await fetch('/api/messages?with=' + encodeURIComponent(msgState.with.id), { credentials: 'same-origin' })
+      .then((x) => x.json()).catch(() => ({}));
+    const items = r.items || [];
+    if (!items.length) list.appendChild(div('pg-tip', '还没有消息，发一条通知吧'));
+    const me = (window.__PG_ME__ && window.__PG_ME__()) || {};
+    items.forEach((m) => {
+      const mine = m.from_id === me.id;
+      const b = document.createElement('div');
+      b.className = 'msg-b ' + (mine ? 'mine' : 'other');
+      b.innerHTML = '<span class="msg-txt">' + esc2(m.body) + '</span>'
+        + '<span class="msg-time">' + String(m.at || '').replace('T', ' ').slice(5, 16) + '</span>';
+      list.appendChild(b);
+    });
+    list.scrollTop = list.scrollHeight;
+
+    const bar = document.createElement('div');
+    bar.className = 'msg-input';
+    bar.innerHTML = '<textarea id="msg-body" rows="2"></textarea><button class="btn primary small" id="msg-send">发送</button>';
+    mainEl.appendChild(bar);
+    const send = async () => {
+      const tf = bar.querySelector('#msg-body');
+      const body = tf.value.trim();
+      if (!body) return;
+      const rr = await fetch('/api/messages', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ to: msgState.with.id, body }),
+      }).then((x) => x.json());
+      if (rr.error) return toast(rr.error);
+      tf.value = '';
+      paintMain();
+      refreshMsgsBadge();
+    };
+    bar.querySelector('#msg-send').onclick = send;
+    bar.querySelector('#msg-body').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+    });
+    refreshMsgsBadge();
+  }
+  paintMain();
 }

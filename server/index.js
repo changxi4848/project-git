@@ -748,6 +748,9 @@ const SHIM = `
       setTimeout(function () { try { var r = document.querySelector('.mem-row'); if (r) r.click(); } catch (e) {} }, 1100);
     }, 2400);
   }
+  if (location.search.indexOf('msgs=1') >= 0) {
+    setTimeout(function () { try { window.__PG_OPEN_PAGE__('messages'); } catch (e) {} }, 2400);
+  }
   if (location.search.indexOf('members=1') >= 0) {
     setTimeout(function () { try { var b = document.getElementById('rail-members'); if (b) b.click(); } catch (e) {} }, 2400);
   }
@@ -1645,6 +1648,32 @@ async function handleApi(req, res, url, user) {
     AUTH.deleteAccountField(db, id);
     return sendJson(res, 200, { ok: true });
   }
+  /* ---------- 站内消息 ---------- */
+  if (p === '/api/messages/threads' && req.method === 'GET') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    return sendJson(res, 200, { items: AUTH.listThreads(db, user.id), unread: AUTH.unreadMessageCount(db, user.id) });
+  }
+  if (p === '/api/messages/unread' && req.method === 'GET') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    return sendJson(res, 200, { unread: AUTH.unreadMessageCount(db, user.id) });
+  }
+  if (p === '/api/messages' && req.method === 'GET') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    const otherId = url.searchParams.get('with') || '';
+    if (!otherId) return sendJson(res, 400, { error: '缺少 with' });
+    AUTH.markMessagesRead(db, user.id, otherId);
+    const other = db.prepare('SELECT id,name,email,role,is_root FROM users WHERE id = ?').get(otherId);
+    return sendJson(res, 200, { with: other ? AUTH.publicUser(other) : { id: otherId, name: '（已删除）' }, items: AUTH.listMessages(db, user.id, otherId) });
+  }
+  if (p === '/api/messages' && req.method === 'POST') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    const b = await readJson(req);
+    const r = AUTH.sendMessage(db, user, b.to, b.body);
+    if (r.error) return sendJson(res, 400, r);
+    DB.writeAudit(db, { user, action: 'message.send', nodeId: null, after: { to: b.to } });
+    return sendJson(res, 200, r);
+  }
+
   if (p === '/api/me/fields' && req.method === 'GET') {
     if (!user) return sendJson(res, 401, { error: '未登录' });
     return sendJson(res, 200, {
