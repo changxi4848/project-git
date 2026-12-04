@@ -6134,8 +6134,7 @@ function renderProfilePage(box) {
   const info = pageSection(box, '基本信息');
   info.innerHTML += '<div class="pg-page-row"><label>账号</label><span>' + esc2(me.email || '-') + '</span></div>'
     + '<div class="pg-page-row"><label>身份</label><span>' + esc2(roleName) + (me.isRoot ? '（0 号账户）' : '') + '</span></div>'
-    + '<div class="pg-page-row"><label>姓名</label><input id="pgme-name" value="' + esc2(me.name || '') + '" maxlength="30">'
-    + '<button class="btn ghost small" id="pgme-save">保存</button></div>';
+    + '<div class="pg-page-row"><label>姓名</label><input id="pgme-name" value="' + esc2(me.name || '') + '" maxlength="30"></div>';
 
   // 自定义账号标签（0 号定义，成员填写）：直接列在基本信息卡片里
   const extraSec = document.createElement('div');
@@ -6147,15 +6146,27 @@ function renderProfilePage(box) {
     if (!host) return;
     const fields = d.fields || [];
     const values = d.values || {};
-    if (!fields.length) { host.className = 'pg-tip'; host.textContent = '管理员还没有定义账号信息标签'; return; }
     host.className = '';
-    host.innerHTML = fields.map((f) => {
-      return '<div class="pg-page-row"><label>' + esc2(f.label) + (f.required ? ' *' : '') + '</label>'
-        + fieldControlHtml(f, values[f.id], 'pf') + '</div>';
-    }).join('')
+    host.innerHTML = (fields.length
+      ? fields.map((f) => '<div class="pg-page-row"><label>' + esc2(f.label) + (f.required ? ' *' : '') + '</label>'
+        + fieldControlHtml(f, values[f.id], 'pf') + '</div>').join('')
+      : '<div class="pg-tip">管理员还没有定义额外的账号信息标签</div>')
       + '<div class="pg-row"><button class="btn primary small" id="pg-fields-save">保存账号信息</button><span class="pg-tip" id="pg-fields-tip"></span></div>';
     const btn = host.querySelector('#pg-fields-save');
     btn.onclick = async () => {
+      // 姓名与自定义标签一起保存
+      const nameInp = box.querySelector('#pgme-name');
+      if (nameInp) {
+        const nm = nameInp.value.trim();
+        if (nm && nm !== (me.name || '')) {
+          const rn = await fetch('/api/me', {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin', body: JSON.stringify({ name: nm }),
+          }).then((x) => x.json());
+          if (rn.error) { const tip0 = host.querySelector('#pg-fields-tip'); if (tip0) tip0.textContent = rn.error; return; }
+          try { await window.api.me(); } catch (e) {}
+        }
+      }
       const vals = {};
       host.querySelectorAll('[data-fid]').forEach((inp) => { vals[inp.dataset.fid] = inp.value; });
       const r = await fetch('/api/me/fields', {
@@ -6169,8 +6180,8 @@ function renderProfilePage(box) {
     };
   }).catch(() => { const host = extraSec.querySelector('#pg-fields'); if (host) host.textContent = '读取失败'; });
 
-  /* 接入本地 Agent（API 令牌） */
-  const ag = pageSection(box, '接入本地 Agent', '给 WorkBuddy / 千问办公 / Codex 等本地 agent 装 skill 后，用它上传和下载');
+  /* 衔接本地 Agent（API 令牌） */
+  const ag = pageSection(box, '衔接本地 Agent', '把项目Git 接到你日常用的本地 agent（WorkBuddy / 千问办公 / Codex 等）：装上 skill 后，它能把你任务的产出自动上传、也能拉取仓库里的资料。令牌相当于这个 agent 的身份凭证，只能在你的账号权限范围内操作，可随时撤销。');
   ag.innerHTML += '<div class="pg-page-row pg-row-tight"><label>令牌名</label>'
     + '<input id="pg-token-name" class="pg-mini" placeholder="例如 codex-办公电脑" maxlength="40">'
     + '<select id="pg-token-days" class="pg-mini" style="width:110px">'
@@ -6185,9 +6196,17 @@ function renderProfilePage(box) {
     const items = d.items || [];
     if (!items.length) { list.innerHTML = '<div class="pg-tip">还没有令牌</div>'; }
     else {
-      list.innerHTML = items.map((t) => '<div class="bk-row"><span class="bk-name">' + esc2(t.name) + ' · ' + esc2(t.scopes) + (t.revoked ? ' · 已撤销' : '') + '</span>'
-        + '<span class="bk-meta">' + (t.expiresAt ? ('到期 ' + String(t.expiresAt).slice(0, 10)) : '长期') + (t.lastUsedAt ? (' · 最近使用 ' + String(t.lastUsedAt).slice(5, 16).replace('T', ' ')) : '')
-        + ' <button class="btn ghost small" data-tk="' + esc2(t.id) + '">撤销</button></span></div>').join('');
+      list.innerHTML = items.map((t) => {
+        const canUp = String(t.scopes).indexOf('upload') >= 0;
+        return '<div class="tk-item">'
+          + '<span class="tk-dot' + (t.revoked ? ' off' : '') + '"></span>'
+          + '<span class="tk-main"><b>' + esc2(t.name) + '</b>'
+          + '<span class="tk-meta">' + (t.expiresAt ? ('到期 ' + String(t.expiresAt).slice(0, 10)) : '长期有效')
+          + (t.lastUsedAt ? (' · 最近使用 ' + String(t.lastUsedAt).slice(5, 16).replace('T', ' ')) : ' · 尚未使用') + '</span></span>'
+          + '<span class="tk-badge' + (canUp ? ' up' : '') + '">' + (canUp ? '可上传' : '只读') + '</span>'
+          + (t.revoked ? '<span class="tk-badge off">已撤销</span>' : '<button class="btn ghost small" data-tk="' + esc2(t.id) + '">撤销</button>')
+          + '</div>';
+      }).join('');
       list.querySelectorAll('[data-tk]').forEach((b) => b.onclick = async () => {
         if (!confirm('撤销这个令牌？撤销后对应 agent 立即无法访问。')) return;
         await fetch('/api/tokens/' + encodeURIComponent(b.dataset.tk), { method: 'DELETE', credentials: 'same-origin' });
@@ -6207,6 +6226,8 @@ function renderProfilePage(box) {
       credentials: 'same-origin', body: JSON.stringify({ name, days }),
     }).then((x) => x.json());
     if (r.error) return toast(r.error);
+    const nameInp = ag.querySelector('#pg-token-name');
+    if (nameInp) nameInp.value = '';
     loadTokens();
     const mask = document.createElement('div');
     mask.className = 'pg-mask';

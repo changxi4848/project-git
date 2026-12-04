@@ -2523,3 +2523,17 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 #ask{max-height:none !important}
 #ask .ask-bar{bottom:36px !important}
 #ask .floating-composer{bottom:0 !important}
+
+
+/* 令牌卡片 v27 */
+.tk-item{display:flex; align-items:center; gap:9px; padding:8px 10px; margin:0 0 6px;
+  background:#fff; border:1px solid var(--v5-line); border-radius:9px}
+.tk-item:hover{border-color:#B9CDE2; background:#FBFCFF}
+.tk-dot{flex:0 0 auto; width:8px; height:8px; border-radius:50%; background:#3E9E68}
+.tk-dot.off{background:#C3CAD3}
+.tk-main{flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:1px}
+.tk-main b{font-size:12.5px; color:var(--v5-ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.tk-meta{font-size:10.5px; color:var(--v5-ink3)}
+.tk-badge{flex:0 0 auto; font-size:10px; padding:1px 6px; border-radius:5px; background:#F1F5FA; color:var(--v5-ink2)}
+.tk-badge.up{background:#E9F5EE; color:#2F7D55}
+.tk-badge.off{background:#F5F2F2; color:#9A8A8A}
