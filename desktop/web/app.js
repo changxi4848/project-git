@@ -6185,7 +6185,8 @@ function renderProfilePage(box) {
   ag.innerHTML += '<div class="skill-install"><b>① 安装 skill</b>'
     + '<div class="skill-install-line">把下面这个地址贴给你的本地 agent，让它安装到全局：</div>'
     + '<div class="skill-url" id="pg-skill-url">https://github.com/changxi4848/project-git-skill</div>'
-    + '<div class="pg-tip">可以这样说：「把这个 skill 装到全局：https://github.com/changxi4848/project-git-skill」</div>'
+    + '<div class="pg-tip">也可以点下面按钮复制一句安装说明，直接粘给 agent。</div>'
+    + '<div class="pg-row" style="margin-top:4px"><button class="btn ghost small" id="pg-skill-copy">复制安装说明</button><span class="pg-tip" id="pg-skill-copytip"></span></div>'
     + '<div class="skill-install-line" style="margin-top:6px">它让 agent 能把你任务的产出上传到项目Git、并拉取仓库资料。</div>'
     + '</div>'
     + '<div class="pg-page-row pg-row-tight" style="margin-top:8px"><label><b>② 生成令牌</b></label>'
@@ -6225,6 +6226,13 @@ function renderProfilePage(box) {
   };
   const loadTokens = () => fetch('/api/tokens', { credentials: 'same-origin' }).then((r) => r.json()).then(paintTokens).catch(() => {});
   loadTokens();
+  const skillCopy = ag.querySelector('#pg-skill-copy');
+  if (skillCopy) skillCopy.onclick = () => {
+    const txt = '帮我把这个 skill 安装到全局：https://github.com/changxi4848/project-git-skill\n'
+      + '装好后告诉我，我会再给你项目Git 的服务器地址和令牌。';
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => { const tp = ag.querySelector('#pg-skill-copytip'); if (tp) tp.textContent = '已复制'; }).catch(() => {});
+    else { const tp = ag.querySelector('#pg-skill-copytip'); if (tp) tp.textContent = '复制失败，请手动选中地址'; }
+  };
   const addTk = ag.querySelector('#pg-token-add');
   if (addTk) addTk.onclick = async () => {
     const name = (ag.querySelector('#pg-token-name').value || '').trim() || '本地 Agent';
@@ -6241,11 +6249,15 @@ function renderProfilePage(box) {
     mask.className = 'pg-mask';
     const bx = document.createElement('div');
     bx.className = 'pg-dlg';
+    const promptText = '帮我把这个 skill 安装到全局：https://github.com/changxi4848/project-git-skill'
+      + '\n装好后，在 skill 目录里执行（把 <skill目录> 换成实际安装路径）：'
+      + '\nnode <skill目录>/scripts/pg.js config set --server ' + location.origin + ' --token ' + r.token + ' --agent ' + r.name + '\n'
+      + '\n以后我说“传到项目Git”时，就用它上传文件给我确认。';
     bx.innerHTML = '<h3>令牌已生成（只显示这一次）</h3>'
       + '<div class="pg-dlg-sub">' + esc2(r.name) + ' · ' + (r.expiresAt ? ('到期 ' + String(r.expiresAt).slice(0, 10)) : '长期有效') + ' · 权限 ' + esc2(r.scopes) + '</div>'
-      + '<div class="pg-dlg-body"><p class="pg-tip">在本地 agent 里执行：</p>'
-      + '<pre class="audit-raw" id="pg-token-cmd">pg config set --server ' + esc2(location.origin) + ' --token ' + esc2(r.token) + '</pre></div>'
-      + '<div class="pg-dlg-actions"><button class="btn primary small" data-a="copy">复制命令</button><button class="btn ghost small" data-a="close">关闭</button></div>';
+      + '<div class="pg-dlg-body"><p class="pg-tip">下面这段直接复制，粘给你的本地 agent 就行：</p>'
+      + '<pre class="audit-raw" id="pg-token-cmd">' + esc2(promptText) + '</pre></div>'
+      + '<div class="pg-dlg-actions"><button class="btn primary small" data-a="copy">复制这段（交给 agent）</button><button class="btn ghost small" data-a="close">关闭</button></div>';
     mask.appendChild(bx);
     document.body.appendChild(mask);
     bx.querySelector('[data-a="close"]').onclick = () => mask.remove();
