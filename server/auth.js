@@ -384,9 +384,11 @@ function listApiTokens(db, userId) {
     }));
 }
 function revokeApiToken(db, userId, id) {
-  const r = db.prepare('UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND user_id = ?').run(nowIso(), id, userId);
-  if (!r.changes) return { error: '令牌不存在' };
-  return { ok: true };
+  // 撤销即删除，不保留占位行
+  const row = db.prepare('SELECT name FROM api_tokens WHERE id = ? AND user_id = ?').get(id, userId);
+  if (!row) return { error: '令牌不存在' };
+  db.prepare('DELETE FROM api_tokens WHERE id = ? AND user_id = ?').run(id, userId);
+  return { ok: true, name: row.name };
 }
 function verifyApiToken(db, raw) {
   const token = String(raw || '').replace(/^Bearer\s+/i, '').trim();

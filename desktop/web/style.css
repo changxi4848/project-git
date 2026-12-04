@@ -2537,3 +2537,11 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .tk-badge{flex:0 0 auto; font-size:10px; padding:1px 6px; border-radius:5px; background:#F1F5FA; color:var(--v5-ink2)}
 .tk-badge.up{background:#E9F5EE; color:#2F7D55}
 .tk-badge.off{background:#F5F2F2; color:#9A8A8A}
+
+
+/* skill 安装说明 v28 */
+.skill-install{border:1px solid var(--v5-line); border-radius:9px; padding:9px 11px; background:#F8FBFF; margin:2px 0 2px}
+.skill-install b{font-size:12px; color:var(--v5-ink)}
+.skill-install-line{font-size:11.5px; color:var(--v5-ink2); margin-top:2px}
+.skill-url{margin:5px 0 3px; padding:6px 8px; border:1px dashed #B9CDE2; border-radius:7px; background:#fff;
+  font:11.5px/1.5 Consolas, "Courier New", monospace; color:#1F3A5F; user-select:all; word-break:break-all}

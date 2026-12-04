@@ -6182,7 +6182,13 @@ function renderProfilePage(box) {
 
   /* 衔接本地 Agent（API 令牌） */
   const ag = pageSection(box, '衔接本地 Agent', '把项目Git 接到你日常用的本地 agent（WorkBuddy / 千问办公 / Codex 等）：装上 skill 后，它能把你任务的产出自动上传、也能拉取仓库里的资料。令牌相当于这个 agent 的身份凭证，只能在你的账号权限范围内操作，可随时撤销。');
-  ag.innerHTML += '<div class="pg-page-row pg-row-tight"><label>令牌名</label>'
+  ag.innerHTML += '<div class="skill-install"><b>① 安装 skill</b>'
+    + '<div class="skill-install-line">把下面这个地址贴给你的本地 agent，让它安装到全局：</div>'
+    + '<div class="skill-url" id="pg-skill-url">https://github.com/changxi4848/project-git-skill</div>'
+    + '<div class="pg-tip">可以这样说：「把这个 skill 装到全局：https://github.com/changxi4848/project-git-skill」</div>'
+    + '<div class="skill-install-line" style="margin-top:6px">它让 agent 能把你任务的产出上传到项目Git、并拉取仓库资料。</div>'
+    + '</div>'
+    + '<div class="pg-page-row pg-row-tight" style="margin-top:8px"><label><b>② 生成令牌</b></label>'
     + '<input id="pg-token-name" class="pg-mini" placeholder="例如 codex-办公电脑" maxlength="40">'
     + '<select id="pg-token-days" class="pg-mini" style="width:110px">'
     + '<option value="90">90 天</option><option value="30">30 天</option><option value="365">1 年</option><option value="0">长期有效</option></select>'
@@ -6208,8 +6214,10 @@ function renderProfilePage(box) {
           + '</div>';
       }).join('');
       list.querySelectorAll('[data-tk]').forEach((b) => b.onclick = async () => {
-        if (!confirm('撤销这个令牌？撤销后对应 agent 立即无法访问。')) return;
-        await fetch('/api/tokens/' + encodeURIComponent(b.dataset.tk), { method: 'DELETE', credentials: 'same-origin' });
+        if (!confirm('删除这个令牌？删除后对应 agent 立即无法访问。')) return;
+        const rr = await fetch('/api/tokens/' + encodeURIComponent(b.dataset.tk), { method: 'DELETE', credentials: 'same-origin' }).then((x) => x.json());
+        if (rr.error) return toast(rr.error);
+        toast('令牌已删除');
         loadTokens();
       });
     }
@@ -6253,12 +6261,10 @@ function renderProfilePage(box) {
     + '<div class="pg-page-row"><label>新密码</label><input id="pgme-new" type="password" autocomplete="new-password" placeholder="至少 8 位"></div>'
     + '<div class="pg-row"><button class="btn primary small" id="pgme-pw">改密码</button><span class="pg-tip" id="pgme-pwtip"></span></div>';
 
-  const ss = pageSection(box, '登录会话', '发现陌生设备就退出其它设备');
+  const ss = pageSection(box, '登录与会话', '发现陌生设备就退出其它设备；也可以直接退出当前账号');
   ss.innerHTML += '<div id="pgme-sessions" class="pg-tip">读取中…</div>'
-    + '<div class="pg-row"><button class="btn ghost small" id="pgme-kick">退出其它设备</button></div>';
-
-  const lo = pageSection(box, '退出登录');
-  lo.innerHTML += '<div class="pg-row"><button class="btn ghost small" id="pgme-logout">退出当前账号</button></div>';
+    + '<div class="pg-row"><button class="btn ghost small" id="pgme-kick">退出其它设备</button>'
+    + '<button class="btn ghost small" id="pgme-logout">退出当前账号</button></div>';
 
   const saveName = box.querySelector('#pgme-save');
   if (saveName) saveName.onclick = async () => {

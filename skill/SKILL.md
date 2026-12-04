@@ -1,47 +1,44 @@
-# 项目Git · 本地 Agent 上传/下载 skill
+---
+name: project-git
+description: 把任务产出上传到团队的项目Git，或从项目Git 拉取仓库资料/目录树/文件。当用户说“传到项目Git”“上传到项目Git”“把结果同步到项目Git”“拉取项目资料”“看看项目里有什么文件”时使用。
+---
 
-让本地 agent（WorkBuddy / 千问办公 / Codex 等）把任务产出传进团队的项目Git，或从项目Git 拉取资料。
-**只开两个能力：上传、下载。** 建卡、分类、归档由服务器端的项目Git AI 完成。
+# 项目Git
 
-## 前置：一次性配置
+团队知识库「项目Git」的本地 agent 接入。只做两件事：**上传**、**下载**。
 
-在项目Git 网页「我的账号 → 接入本地 Agent」生成令牌（可编辑/管理员才能上传；只读账号只能下载）。
+## 首次配置
+
+用户需先在项目Git 网页「我的账号 → 衔接本地 Agent」生成令牌，然后执行：
 
 ```bash
-node scripts/pg.js config set --server http://<服务器地址>:<端口> --token pg_xxx [--agent codex]
+node scripts/pg.js config set --server http://<服务器>:<端口> --token pg_xxx --agent <你的名字>
 ```
 
-配置保存在 `~/.projectgit/config.json`（含令牌，勿提交到仓库）。
-
-## 命令
+## 常用操作
 
 ```bash
-node scripts/pg.js me                       # 当前账号 / 权限
-node scripts/pg.js repos                    # 我有权限的仓库
-node scripts/pg.js ls <仓库> [路径]          # 目录树
-node scripts/pg.js pull <仓库> [路径] -o ./dir [--since 2026-12-01]
-node scripts/pg.js upload <目录> --repo <仓库名或提示> --title "标题" --note "说明" --yes
+node scripts/pg.js me                       # 确认账号与权限
+node scripts/pg.js repos                    # 列出仓库
+node scripts/pg.js ls <仓库> [路径]          # 看目录结构
+node scripts/pg.js pull <仓库> [路径] -o ./dir
+node scripts/pg.js upload ./out --repo <仓库名> --title "这批是什么" --note "希望放哪、怎么整理"
 node scripts/pg.js status <taskId>          # 查看处理回执
 ```
 
-## 上传约定（必须遵守）
+## 必须遵守
 
-1. **先让用户确认**：不带 `--yes` 时只打印将要上传的文件清单并退出，**不会上传**。用户明确同意后才能加 `--yes`。
-2. 上传目录里的文件会原样保留相对路径；自动跳过：`.git/`、`node_modules/`、`.env`、`*.key`、`*.pem`、`id_rsa*`、`.pgignore` 中列出的文件、以及 >50MB 单文件。
-3. `--title` 写这批文件是什么；`--note` 写希望放到哪个仓库、怎么整理（服务器 AI 会参考）。
-4. `--repo` 是项目名或近似提示，服务器匹配不到时会转人工确认，不会乱塞。
+1. **上传前先给用户看清单**：不带 `--yes` 运行一次，列出将上传的文件、跳过的敏感文件，然后问用户是否确认。
+2. 用户明确同意后，才加 `--yes` 执行。
+3. 说明（`--title` / `--note`）写清楚：这批文件是什么、属于哪个项目、希望怎么整理——服务器的 AI 会据此归档。
+4. 不要上传密码、密钥、`.env`（脚本会自动跳过，但也不要主动要求上传）。
 
-## 回执状态
+## 回执
 
 ```
-queued / processing → 已收到，服务器整理中
-done                → 已归档并建卡（message 里写明去了哪个文件夹）
-needs_review        → 仓库匹配不确定，需要到网页确认
-failed              → 失败，message 说明原因
+done         已归档（message 告诉你去了哪个文件夹、建了什么卡）
+needs_review 仓库匹配不确定，需要用户到网页确认
+failed       失败，message 是原因
 ```
 
-## 安全
-
-- 令牌只在本机配置文件里，不上传、不写进 manifest；
-- 令牌可在网页随时撤销；
-- 只能访问团队内资料；只读账号无法上传。
+把 `message` 原样转述给用户，不要自己编造结果。
