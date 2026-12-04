@@ -1977,6 +1977,33 @@ async function handleApi(req, res, url, user) {
     if (!user) return sendJson(res, 401, { error: '未登录' });
     return sendJson(res, 200, { items: AUTH.listThreads(db, user.id), unread: AUTH.unreadMessageCount(db, user.id) });
   }
+  if (p === '/api/chat/upload' && req.method === 'POST') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    const name = decodeURIComponent(String(req.headers['x-file-name'] || url.searchParams.get('name') || 'file'));
+    const up = await FILES.receiveTmp(req);
+    if (up.error) return sendJson(res, 400, { error: up.error });
+    if (!up.size) { try { fs.unlinkSync(up.tmp); } catch (e) {} return sendJson(res, 400, { error: '空文件' }); }
+    FILES.storeBlob(db, up.tmp, up.sha256, up.size, FILES.mimeOf(name));
+    const id = 'ca_' + crypto.randomBytes(8).toString('hex');
+    db.prepare('INSERT INTO chat_attachments (id, owner_id, name, mime, size, sha256, created_at) VALUES (?,?,?,?,?,?,?)')
+      .run(id, user.id, name, FILES.mimeOf(name), up.size, up.sha256, new Date().toISOString());
+    return sendJson(res, 200, { ok: true, id, name, mime: FILES.mimeOf(name), size: up.size });
+  }
+  if (/^\/api\/chat\/attachments\/[^/]+\/raw$/.test(p) && req.method === 'GET') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    const id = decodeURIComponent(p.split('/')[4]);
+    const row = db.prepare('SELECT * FROM chat_attachments WHERE id = ?').get(id);
+    if (!row) return sendJson(res, 404, { error: '附件不存在' });
+    const bp = FILES.blobPath(row.sha256);
+    if (!fs.existsSync(bp)) return sendJson(res, 404, { error: '附件内容丢失' });
+    res.writeHead(200, {
+      'Content-Type': row.mime || 'application/octet-stream',
+      'Content-Length': fs.statSync(bp).size,
+      'Content-Disposition': 'inline; filename*=UTF-8\'\'' + encodeURIComponent(row.name),
+      'Cache-Control': 'private, max-age=86400',
+    });
+    return fs.createReadStream(bp).pipe(res);
+  }
   if (p === '/api/messages/unread' && req.method === 'GET') {
     if (!user) return sendJson(res, 401, { error: '未登录' });
     return sendJson(res, 200, { unread: AUTH.unreadMessageCount(db, user.id) });
@@ -1992,7 +2019,7 @@ async function handleApi(req, res, url, user) {
   if (p === '/api/messages' && req.method === 'POST') {
     if (!user) return sendJson(res, 401, { error: '未登录' });
     const b = await readJson(req);
-    const r = AUTH.sendMessage(db, user, b.to, b.body);
+    const r = AUTH.sendMessage(db, user, b.to, b.body, b.attachments);
     if (r.error) return sendJson(res, 400, r);
     DB.writeAudit(db, { user, action: 'message.send', nodeId: null, after: { to: b.to } });
     return sendJson(res, 200, r);
@@ -2377,6 +2404,36 @@ async function handleApi(req, res, url, user) {
     return sendJson(res, 200, { ok: true, file: r.file, dedup: existed, version: r.version, unchanged: !!r.unchanged, cardId });
   }
 
+  if (p === '/api/files/auto-upload' && req.method === 'POST') {
+    if (!PERMS.can(user, 'file.upload')) return sendJson(res, 403, { error: '只读账号不能上传' });
+    const pid = String(url.searchParams.get('project') || '');
+    const name = decodeURIComponent(String(req.headers['x-file-name'] || url.searchParams.get('name') || 'file'));
+    if (!pid) return sendJson(res, 400, { error: '缺少 project' });
+    const up = await FILES.receiveTmp(req);
+    if (up.error) return sendJson(res, 400, { error: up.error });
+    if (!up.size) { try { fs.unlinkSync(up.tmp); } catch (e) {} return sendJson(res, 400, { error: '空文件' }); }
+    FILES.storeBlob(db, up.tmp, up.sha256, up.size, FILES.mimeOf(name));
+    const r = FILES.upsertFile(db, { projectId: pid, path: '00_收件箱/' + name, sha256: up.sha256, size: up.size, mime: FILES.mimeOf(name), user, ip: clientIp, origin: 'drop' });
+    if (r.error) return sendJson(res, 400, r);
+    const ensured = AI.ensureCardForFile({ DB, db, FILES }, { fileId: r.file.id, user });
+    DB.writeAudit(db, { user, action: 'file.drop_ai', projectId: pid, after: { path: (ensured && ensured.path) || r.file.path } });
+    try { gitSnapshot(pid, '拖入文件 ' + name, user); } catch (e) {}
+    return sendJson(res, 200, { ok: true, file: (ensured && ensured.fileId) ? ensured.fileId : r.file.id, path: (ensured && ensured.path) || r.file.path, cardId: (ensured && ensured.card && ensured.card.id) || null });
+  }
+  /* 聊天附件 → 项目文件（从聊天拖到文件夹） */
+  if (p === '/api/files/from-chat' && req.method === 'POST') {
+    if (!PERMS.can(user, 'file.upload')) return sendJson(res, 403, { error: '只读账号不能上传' });
+    const b = await readJson(req);
+    const att = db.prepare('SELECT * FROM chat_attachments WHERE id = ?').get(String(b.attachId || ''));
+    if (!att) return sendJson(res, 404, { error: '附件不存在' });
+    const pid = String(b.project || '');
+    const target = String(b.path || att.name);
+    const r = FILES.upsertFile(db, { projectId: pid, path: target, sha256: att.sha256, size: att.size, mime: att.mime, user, ip: clientIp, origin: 'chat' });
+    if (r.error) return sendJson(res, 400, r);
+    const ensured = AI.ensureCardForFile({ DB, db, FILES }, { fileId: r.file.id, place: !!b.auto, title: att.name, user });
+    try { gitSnapshot(pid, '聊天附件入库 ' + target, user); } catch (e) {}
+    return sendJson(res, 200, { ok: true, fileId: r.file.id, path: r.file.path, cardId: (ensured && ensured.card && ensured.card.id) || null });
+  }
   if (p === '/api/files/link' && req.method === 'POST') {
     if (!PERMS.can(user, 'file.upload')) return sendJson(res, 403, { error: '只读账号不能添加链接' });
     const b = await readJson(req);

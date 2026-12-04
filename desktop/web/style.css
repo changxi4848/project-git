@@ -2573,3 +2573,35 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .ml-pick{display:flex;flex-direction:column;gap:2px;max-height:300px;overflow:auto}
 .ml-pick-row{display:flex;align-items:center;gap:7px;font:11.5px/1.5 Consolas,monospace;padding:3px 2px;cursor:pointer}
 .ml-pick-row input{margin:0}
+
+
+/* 聊天附件 / @链接 / 拖拽 / 工具条 v32 */
+.msg-b{max-width:72%}
+.msg-b .msg-txt{max-width:100%; overflow-wrap:anywhere}
+.msg-imgs{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.msg-img{display:block;border-radius:8px;overflow:hidden;border:1px solid var(--v5-line)}
+.msg-img img{display:block;max-width:200px;max-height:160px;object-fit:cover}
+.msg-files{display:flex;flex-direction:column;gap:3px;margin-top:3px}
+.msg-att{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:4px 8px;border:1px solid var(--v5-line);
+  border-radius:7px;background:#fff;font-size:11.5px;color:var(--v5-ink);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg-att i{font-style:normal;color:var(--v5-ink3);font-size:10.5px}
+.at-link{display:inline;color:#1A6BD1;background:#EAF3FF;border-radius:4px;padding:0 3px;cursor:pointer;white-space:nowrap}
+.at-link:hover{background:#D8E9FF}
+.msg-pending{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:4px}
+.msg-pending:empty{display:none}
+.msg-pend{position:relative;display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border:1px solid var(--v5-line);border-radius:7px;background:#F8FBFF;font-size:11px;max-width:100%}
+.msg-pend img{width:26px;height:26px;object-fit:cover;border-radius:4px}
+.msg-pend b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:180px}
+.msg-pend i{font-style:normal;color:var(--v5-ink3)}
+.msg-pend button{border:0;background:transparent;color:var(--v5-ink3);cursor:pointer;font-size:13px;line-height:1;padding:0 2px}
+.msg-tools{display:flex;align-items:center;gap:6px;margin-bottom:3px}
+.msg-sendrow{display:flex;align-items:flex-end;gap:6px}
+.msg-sendrow textarea{flex:1 1 auto}
+.fb-more{position:relative;display:inline-block}
+.fb-more-menu{display:none;position:absolute;right:0;top:26px;z-index:40;min-width:120px;padding:6px;border:1px solid var(--v5-line);
+  border-radius:9px;background:#fff;box-shadow:0 8px 22px rgba(20,40,70,.12)}
+.fb-more.open .fb-more-menu{display:flex;flex-direction:column;gap:5px}
+.fb-more-menu .btn{width:100%;text-align:left}
+.fb-row.drop-hot{outline:2px dashed #1A6BD1;outline-offset:-2px;background:#F2F8FF}
+.fb-row.flash{animation:pgflash 1.5s ease}
+@keyframes pgflash{0%{background:#FFE9A8}100%{background:transparent}}

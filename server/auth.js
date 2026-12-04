@@ -43,6 +43,14 @@ function migrate(db) {
   add('users', 'created_ip', 'created_ip TEXT');
   add('sessions', 'ip', 'ip TEXT');
   add('sessions', 'ua', 'ua TEXT');
+  db.exec(`CREATE TABLE IF NOT EXISTS chat_attachments (
+    id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, name TEXT NOT NULL,
+    mime TEXT, size INTEGER NOT NULL DEFAULT 0, sha256 TEXT NOT NULL, created_at TEXT NOT NULL
+  )`);
+  try {
+    const mcols = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
+    if (mcols.indexOf('attach_json') < 0) db.exec('ALTER TABLE messages ADD COLUMN attach_json TEXT');
+  } catch (e) {}
   db.exec(`CREATE TABLE IF NOT EXISTS messages (
     id TEXT PRIMARY KEY, from_id TEXT NOT NULL, to_id TEXT NOT NULL,
     body TEXT NOT NULL, at TEXT NOT NULL, read_at TEXT
@@ -406,16 +414,26 @@ function verifyApiToken(db, raw) {
 }
 
 /* ---------- 站内消息（通知/回复） ---------- */
-function sendMessage(db, fromUser, toId, body) {
+function sendMessage(db, fromUser, toId, body, attachments) {
   body = String(body || '').trim();
-  if (!body) return { error: '消息不能为空' };
+  const atts = Array.isArray(attachments) ? attachments.filter(Boolean).slice(0, 20) : [];
+  if (!body && !atts.length) return { error: '消息不能为空' };
   if (body.length > 2000) return { error: '消息太长了' };
   const target = db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(toId);
   if (!target) return { error: '收件人不存在' };
+  const okIds = [];
+  atts.forEach((aid) => {
+    const row = db.prepare('SELECT id FROM chat_attachments WHERE id = ? AND owner_id = ?').get(aid, fromUser.id);
+    if (row) okIds.push(row.id);
+  });
   const id = 'msg_' + crypto.randomBytes(8).toString('hex');
-  db.prepare('INSERT INTO messages (id, from_id, to_id, body, at, read_at) VALUES (?,?,?,?,?,NULL)')
-    .run(id, fromUser.id, target.id, body, nowIso());
+  db.prepare('INSERT INTO messages (id, from_id, to_id, body, at, read_at, attach_json) VALUES (?,?,?,?,?,NULL,?)')
+    .run(id, fromUser.id, target.id, body, nowIso(), okIds.length ? JSON.stringify(okIds) : null);
   return { ok: true, id, at: nowIso() };
+}
+function listAttachments(db, ids) {
+  if (!ids || !ids.length) return [];
+  return ids.map((id) => db.prepare('SELECT id, name, mime, size, sha256 FROM chat_attachments WHERE id = ?').get(id)).filter(Boolean);
 }
 function listThreads(db, userId) {
   const rows = db.prepare(`
@@ -431,14 +449,22 @@ function listThreads(db, userId) {
     const u = db.prepare('SELECT id, name, email, role, is_root FROM users WHERE id = ?').get(m.other_id) || { id: m.other_id, name: '（已删除）' };
     const unread = db.prepare('SELECT COUNT(*) c FROM messages WHERE from_id = ? AND to_id = ? AND read_at IS NULL')
       .get(m.other_id, userId).c;
-    out.push({ user: publicUser(u), last: m.body, at: m.at, unread });
+    let last = m.body || '';
+    if (!last && m.attach_json) last = '[图片/文件]';
+    out.push({ user: publicUser(u), last, at: m.at, unread });
   });
   return out;
 }
 function listMessages(db, userId, otherId, limit) {
   return db.prepare(`SELECT * FROM messages
     WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)
-    ORDER BY at ASC LIMIT ?`).all(userId, otherId, otherId, userId, limit || 200);
+    ORDER BY at ASC LIMIT ?`).all(userId, otherId, otherId, userId, limit || 200).map((m) => {
+    let ids = [];
+    try { ids = m.attach_json ? JSON.parse(m.attach_json) : []; } catch (e) { ids = []; }
+    m.attach = listAttachments(db, ids);
+    delete m.attach_json;
+    return m;
+  });
 }
 function markMessagesRead(db, userId, otherId) {
   const r = db.prepare("UPDATE messages SET read_at = ? WHERE to_id = ? AND from_id = ? AND read_at IS NULL")
@@ -556,7 +582,7 @@ module.exports = {
   hash, verify, normAccount, accountError,
   FIELD_TYPES, listAccountFields, createAccountField, updateAccountField, deleteAccountField,
   getUserFieldValues, setUserFieldValues, validateRequiredFields, validateFieldValue,
-  sendMessage, listThreads, listMessages, markMessagesRead, unreadMessageCount,
+  sendMessage, listThreads, listMessages, markMessagesRead, unreadMessageCount, listAttachments,
   hashToken, createApiToken, listApiTokens, revokeApiToken, verifyApiToken, migrate, seedAdmin, createUser, register, listPending, approve, reject,
   login, logout, logoutAll, userFromToken, parseCookies, cookieHeader, clearCookie,
   listUsers, setRole, setStatus, removeUser, transferRoot,

@@ -5541,8 +5541,20 @@ async function renderFiles() {
   sortDir.textContent = filesState.desc ? '↓' : '↑';
   sortDir.title = filesState.desc ? '降序' : '升序';
   sortDir.onclick = () => { filesState.desc = !filesState.desc; renderFiles(); };
-  bar.appendChild(sortSel);
-  bar.appendChild(sortDir);
+  const moreBtn = document.createElement('button');
+  moreBtn.className = 'btn ghost small fb-more-btn';
+  moreBtn.textContent = '⋯ 更多';
+  const moreWrap = document.createElement('span');
+  moreWrap.className = 'fb-more';
+  moreBtn.onclick = (e) => { e.stopPropagation(); moreWrap.classList.toggle('open'); };
+  document.addEventListener('click', () => moreWrap.classList.remove('open'), { once: true });
+  moreWrap.appendChild(moreBtn);
+  const moreMenu = document.createElement('div');
+  moreMenu.className = 'fb-more-menu';
+  moreMenu.appendChild(sortSel);
+  moreMenu.appendChild(sortDir);
+  moreWrap.appendChild(moreMenu);
+  bar.appendChild(moreWrap);
 
   const tr = document.createElement('button');
   tr.className = 'btn ghost small';
@@ -5575,7 +5587,9 @@ async function renderFiles() {
   vh.className = 'btn ghost small';
   vh.textContent = '版本历史';
   vh.onclick = () => showProjectHistory();
-  bar.appendChild(up); bar.appendChild(nf); bar.appendChild(lk); bar.appendChild(vh); bar.appendChild(tr);
+  bar.appendChild(up); bar.appendChild(nf); bar.appendChild(lk);
+  moreMenu.appendChild(vh);
+  moreMenu.appendChild(tr);
   body.appendChild(bar);
 
   const dirsSorted = (d.dirs || []).slice().sort((p, q) => (filesState.desc ? -1 : 1) * p.name.localeCompare(q.name, 'zh'));
@@ -5614,7 +5628,26 @@ async function renderFiles() {
     tagNarrow(row);
     row.innerHTML = '<span class="fb-ico">📁</span><span class="fb-main"><span class="fb-name">' + esc2(dir.name) + '</span></span>';
     row.oncontextmenu = (e) => { e.preventDefault(); showDirMenu(e.clientX, e.clientY, dir); };
-    row.onclick = () => { filesState.dir = dir.path; renderFiles(); };
+    row.onclick = (e) => {
+      if (e.ctrlKey || e.shiftKey) return;
+      insertChatToken('[[dir:' + dir.path + '|' + dir.name + ']]');
+      toast('已 @文件夹：' + dir.name);
+    };
+    row.ondblclick = () => { filesState.dir = dir.path; renderFiles(); };
+    let hoverTimer = null;
+    row.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      if (hoverTimer) return;
+      row.classList.add('drop-hot');
+      hoverTimer = setTimeout(() => {
+        filesState.dir = dir.path;
+        renderFiles();
+      }, 1200);
+    });
+    row.addEventListener('dragleave', () => {
+      if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
+      row.classList.remove('drop-hot');
+    });
     body.appendChild(row);
   });
 
@@ -5643,6 +5676,11 @@ async function renderFiles() {
       + '<span class="fb-meta" title="' + esc2(f.ownerName || '-') + ' · ' + fdate(f.updatedAt || f.createdAt) + '">'
       + metaText + '</span></span>';
     row.dataset.file = f.id;
+    row.draggable = true;
+    row.addEventListener('dragstart', (e) => {
+      e.dataTransfer.setData('text/plain', 'pgfile:' + f.id + ':' + f.path);
+      e.dataTransfer.effectAllowed = 'copy';
+    });
     if (filesState.sel.has(f.id)) row.classList.add('sel');
     row.onclick = (e) => {
       const ids = filesSorted.map((x) => x.id);
@@ -5663,6 +5701,7 @@ async function renderFiles() {
         }
         filesState.anchor = f.id;
         onFileClick(f);
+        if (!e.ctrlKey && !e.metaKey && !e.shiftKey) insertChatToken('[[file:' + f.id + '|' + f.name + ']]');
       }
       document.querySelectorAll('.fb-row[data-file]').forEach((r) => {
         r.classList.toggle('sel', filesState.sel.has(r.dataset.file));
@@ -7532,13 +7571,51 @@ function auditTargetTitle(it) {
 
 /* ================= 站内消息 ================= */
 let msgState = { view: 'list', with: null, friendUser: null };
+let __pgLastUnread = -1;
+let __pgAudioCtx = null;
+function pgBeep() {
+  if (localStorage.getItem('pg.sound') === 'off') return;
+  try {
+    if (!__pgAudioCtx) __pgAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = __pgAudioCtx;
+    if (ctx.state === 'suspended') ctx.resume();
+    const t0 = ctx.currentTime;
+    [880, 1320].forEach((f, i) => {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0 + i * 0.13);
+      g.gain.exponentialRampToValueAtTime(0.06, t0 + i * 0.13 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.13 + 0.16);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(t0 + i * 0.13); o.stop(t0 + i * 0.13 + 0.2);
+    });
+  } catch (e) {}
+}
 async function refreshMsgsBadge() {
   try {
     const r = await fetch('/api/messages/unread', { credentials: 'same-origin' }).then((x) => x.json());
     const el = document.getElementById('msgs-n');
-    if (el) { el.textContent = r.unread ? String(r.unread) : ''; el.title = r.unread ? (r.unread + ' 条未读消息') : ''; }
+    const n = Number(r.unread || 0);
+    if (el) { el.textContent = n ? String(n) : ''; el.title = n ? (n + ' 条未读消息') : ''; }
+    if (__pgLastUnread >= 0 && n > __pgLastUnread) pgBeep();
+    __pgLastUnread = n;
   } catch (e) {}
 }
+async function refreshMembersBadge() {
+  try {
+    if (!msgIsAdmin()) return;
+    const r = await fetch('/api/users/pending', { credentials: 'same-origin' }).then((x) => x.json());
+    const el = document.getElementById('members-n');
+    if (!el) return;
+    const n = (r.users || []).length;
+    el.textContent = n ? String(n) : '';
+    el.title = n ? (n + ' 个注册申请待审核') : '';
+  } catch (e) {}
+}
+setInterval(() => { refreshMsgsBadge(); refreshMembersBadge(); }, 20000);
+window.addEventListener('focus', () => { refreshMsgsBadge(); refreshMembersBadge(); });
+window.addEventListener('DOMContentLoaded', () => setTimeout(() => { refreshMembersBadge(); }, 1200));
 
 function msgMe() { return (window.__PG_ME__ && window.__PG_ME__()) || {}; }
 function msgIsAdmin() { return msgMe().isRoot || msgMe().role === 'admin'; }
@@ -7587,33 +7664,87 @@ async function paintMsgList(box, wrap) {
   refreshMsgsBadge();
 }
 
+/* 选择聊天输入框：消息线程优先，其次 AI 提问框 */
+function activeChatInput() {
+  const mb = document.getElementById('msg-body');
+  if (mb) return mb;
+  return document.getElementById('ask-input');
+}
+function insertChatToken(token) {
+  const inp = activeChatInput();
+  if (!inp) return toast('先打开聊天或 AI 输入框');
+  const cur = inp.value || '';
+  const sep = cur && !/\s$/.test(cur) ? ' ' : '';
+  inp.value = cur + sep + token + ' ';
+  inp.focus();
+  try { inp.dispatchEvent(new Event('input')); } catch (e) {}
+}
+window.__PG_INSERT_AT__ = insertChatToken;
+
+/* 消息正文：@文件 / @文件夹 渲染成可点的蓝色胶囊 */
+function msgBodyHtml(body) {
+  let s = esc2(body || '');
+  s = s.replace(/\[\[file:([^|\]]+)\|([^\]]*)\]\]/g, function (m0, id, name) {
+    return '<span class="at-link" data-file="' + esc2(id) + '">@' + esc2(name || '文件') + '</span>';
+  });
+  s = s.replace(/\[\[dir:([^|\]]+)\|([^\]]*)\]\]/g, function (m0, dir, name) {
+    return '<span class="at-link" data-dir="' + esc2(dir) + '">@' + esc2(name || dir) + '</span>';
+  });
+  return s;
+}
+
+/* 点击 @链接：跳到文件页对应目录并高亮 */
+async function openFileAtToken(fileId) {
+  try {
+    const d = await fetch('/api/files/' + encodeURIComponent(fileId), { credentials: 'same-origin' }).then((r) => r.json());
+    const f = d.file;
+    if (!f) return toast('文件不存在');
+    const dir = f.path.indexOf('/') >= 0 ? f.path.slice(0, f.path.lastIndexOf('/')) : '';
+    switchRight('files');
+    filesState.dir = dir;
+    await renderFiles();
+    const row = document.querySelector('.fb-row[data-file="' + f.id + '"]');
+    if (row) {
+      row.classList.add('sel', 'flash');
+      row.scrollIntoView({ block: 'center' });
+      setTimeout(() => row.classList.remove('flash'), 1600);
+    }
+  } catch (e) { toast('打开文件失败'); }
+}
+async function openDirAtToken(dir) {
+  switchRight('files');
+  filesState.dir = String(dir || '').replace(/^\/+|\/+$/g, '');
+  await renderFiles();
+}
+
 async function paintMsgThread(box, wrap) {
   const other = msgState.with;
   wrap.innerHTML = '';
-  /* 顶部：返回 + 名字 + 好友设置 */
   const head = document.createElement('div');
   head.className = 'msg-thead';
   head.innerHTML = '<button class="msg-back" id="msg-back" title="返回会话列表">‹</button>'
     + '<b class="msg-name">' + esc2(other.name) + '</b>'
-    + '<button class="btn ghost small" id="msg-friend" style="margin-left:auto">好友设置</button>';
+    + '<button class="btn ghost small" id="msg-sound" style="margin-left:auto" title="新消息提示音开关">' + (localStorage.getItem('pg.sound') === 'off' ? '🔕' : '🔔') + '</button>'
+    + '<button class="btn ghost small" id="msg-friend">好友设置</button>';
   wrap.appendChild(head);
   head.querySelector('#msg-back').onclick = () => {
-    msgState.view = 'list';
-    msgState.with = null;
-    renderMessagesPage(box);
+    msgState.view = 'list'; msgState.with = null; window.__PG_CHAT_INPUT__ = null; renderMessagesPage(box);
+  };
+  head.querySelector('#msg-sound').onclick = (e) => {
+    const off = localStorage.getItem('pg.sound') === 'off';
+    localStorage.setItem('pg.sound', off ? 'on' : 'off');
+    e.currentTarget.textContent = off ? '🔔' : '🔕';
+    toast(off ? '提示音已开启' : '提示音已静音');
   };
   head.querySelector('#msg-friend').onclick = async () => {
     try {
       const d = await fetch('/api/users', { credentials: 'same-origin' }).then((x) => x.json());
       const u = (d.users || []).find((x) => x.id === other.id);
       if (!u) return toast('找不到这个成员');
-      msgState.friendUser = u;
-      msgState.view = 'friend';
-      renderMessagesPage(box);
+      msgState.friendUser = u; msgState.view = 'friend'; renderMessagesPage(box);
     } catch (e) { toast('读取成员信息失败'); }
   };
 
-  /* 消息列表 */
   const list = document.createElement('div');
   list.className = 'msg-list';
   wrap.appendChild(list);
@@ -7622,43 +7753,94 @@ async function paintMsgThread(box, wrap) {
   const items = r.items || [];
   const me = msgMe();
   if (!items.length) list.appendChild(div('pg-tip', '还没有消息，发一条通知吧'));
-  items.forEach((m) => {
+  const paintOne = (m) => {
     const mine = m.from_id === me.id;
     const b = document.createElement('div');
     b.className = 'msg-b ' + (mine ? 'mine' : 'other');
-    b.innerHTML = '<span class="msg-txt">' + esc2(m.body) + '</span>'
-      + '<span class="msg-time">' + String(m.at || '').replace('T', ' ').slice(5, 16) + '</span>';
+    const atts = Array.isArray(m.attach) ? m.attach : [];
+    const imgs = atts.filter((x) => /^image\//.test(x.mime || ''));
+    const files = atts.filter((x) => !/^image\//.test(x.mime || ''));
+    let html = '';
+    if (m.body) html += '<span class="msg-txt">' + msgBodyHtml(m.body) + '</span>';
+    if (imgs.length) html += '<span class="msg-imgs">' + imgs.map((x) => '<a class="msg-img" href="/api/chat/attachments/' + encodeURIComponent(x.id) + '/raw" target="_blank" rel="noopener"><img src="/api/chat/attachments/' + encodeURIComponent(x.id) + '/raw" alt="' + esc2(x.name) + '"></a>').join('') + '</span>';
+    if (files.length) html += '<span class="msg-files">' + files.map((x) => '<a class="msg-att" href="/api/chat/attachments/' + encodeURIComponent(x.id) + '/raw?download=1" target="_blank" rel="noopener" draggable="true" data-chat="' + esc2(x.id) + '" data-name="' + esc2(x.name) + '">📎 ' + esc2(x.name) + ' <i>' + fsize(x.size) + '</i></a>').join('') + '</span>';
+    html += '<span class="msg-time">' + String(m.at || '').replace('T', ' ').slice(5, 16) + '</span>';
+    b.innerHTML = html;
+    b.querySelectorAll('.at-link[data-file]').forEach((el) => el.onclick = () => openFileAtToken(el.dataset.file));
+    b.querySelectorAll('.at-link[data-dir]').forEach((el) => el.onclick = () => openDirAtToken(el.dataset.dir));
+    b.querySelectorAll('[data-chat]').forEach((el) => {
+      el.addEventListener('dragstart', (ev) => {
+        ev.dataTransfer.setData('text/plain', 'pgchat:' + el.dataset.chat + ':' + el.dataset.name);
+        ev.dataTransfer.effectAllowed = 'copy';
+      });
+    });
     list.appendChild(b);
-  });
+  };
+  items.forEach(paintOne);
 
-  /* 输入区固定在底部 */
+  /* 输入区：附件队列 + 文本 + 发送 */
   const bar = document.createElement('div');
   bar.className = 'msg-input';
-  bar.innerHTML = '<textarea id="msg-body" rows="1" placeholder="输入消息，回车发送"></textarea>'
-    + '<button class="btn primary small" id="msg-send">发送</button>';
+  bar.innerHTML = '<div class="msg-pending" id="msg-pending"></div>'
+    + '<div class="msg-tools"><button class="btn ghost small" id="msg-attach" title="发送图片或文件">📎 文件</button>'
+    + '<span class="pg-tip" id="msg-att-tip"></span></div>'
+    + '<div class="msg-sendrow"><textarea id="msg-body" rows="1" placeholder="输入消息，回车发送；可拖文件到这里"></textarea>'
+    + '<button class="btn primary small" id="msg-send">发送</button></div>'
+    + '<input type="file" id="msg-file" multiple hidden>';
   wrap.appendChild(bar);
   const ta = bar.querySelector('#msg-body');
-  const grow = () => {
-    ta.style.height = 'auto';
-    ta.style.height = Math.min(132, Math.max(34, ta.scrollHeight)) + 'px';
+  window.__PG_CHAT_INPUT__ = ta;
+  let pending = [];
+  const paintPending = () => {
+    const box = bar.querySelector('#msg-pending');
+    if (!box) return;
+    box.innerHTML = pending.map((p, i) => {
+      if (p.kind === 'image') return '<span class="msg-pend"><img src="' + p.preview + '" alt=""><b>' + esc2(p.name) + '</b><button data-x="' + i + '">×</button></span>';
+      return '<span class="msg-pend file"><b>📎 ' + esc2(p.name) + '</b><i>' + fsize(p.size) + '</i><button data-x="' + i + '">×</button></span>';
+    }).join('');
+    box.querySelectorAll('[data-x]').forEach((x) => x.onclick = () => { pending.splice(Number(x.dataset.x), 1); paintPending(); });
   };
-  ta.addEventListener('input', grow);
-  setTimeout(grow, 30);
+  const addLocalFiles = (files) => {
+    Array.prototype.slice.call(files || []).forEach((f) => {
+      const item = { kind: /^image\//.test(f.type) ? 'image' : 'file', name: f.name, size: f.size, file: f };
+      if (item.kind === 'image') item.preview = URL.createObjectURL(f);
+      pending.push(item);
+    });
+    paintPending();
+  };
+  window.__PG_MSG_ADD_FILES__ = addLocalFiles;
+  bar.querySelector('#msg-attach').onclick = () => bar.querySelector('#msg-file').click();
+  bar.querySelector('#msg-file').onchange = (e) => { addLocalFiles(e.target.files); e.target.value = ''; };
+  bar.querySelector('.msg-tools').addEventListener('dragover', (e) => { e.preventDefault(); });
+  bar.querySelector('.msg-tools').addEventListener('drop', (e) => { e.preventDefault(); addLocalFiles(e.dataTransfer.files); });
+  const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(132, Math.max(34, ta.scrollHeight)) + 'px'; };
+  ta.addEventListener('input', grow); setTimeout(grow, 30);
   const send = async () => {
-    const tf = bar.querySelector('#msg-body');
-    const body = tf.value.trim();
-    if (!body) return;
-    const rr = await fetch('/api/messages', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin', body: JSON.stringify({ to: other.id, body }),
-    }).then((x) => x.json());
-    if (rr.error) return toast(rr.error);
-    renderMessagesPage(box);
+    const body = ta.value.trim();
+    const has = pending.length > 0;
+    if (!body && !has) return;
+    const btn = bar.querySelector('#msg-send'); btn.disabled = true; btn.textContent = '发送中…';
+    try {
+      const ids = [];
+      for (const p of pending) {
+        const rr = await fetch('/api/chat/upload?name=' + encodeURIComponent(p.name), {
+          method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(p.name) },
+          credentials: 'same-origin', body: p.file,
+        }).then((x) => x.json());
+        if (rr.error) { toast(rr.error); continue; }
+        ids.push(rr.id);
+      }
+      const rr = await fetch('/api/messages', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ to: other.id, body, attachments: ids }),
+      }).then((x) => x.json());
+      if (rr.error) { toast(rr.error); return; }
+      pending = []; paintPending();
+      renderMessagesPage(box);
+    } finally { btn.disabled = false; btn.textContent = '发送'; }
   };
   bar.querySelector('#msg-send').onclick = send;
-  bar.querySelector('#msg-body').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
-  });
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
   list.scrollTop = list.scrollHeight;
   refreshMsgsBadge();
 }
@@ -7853,3 +8035,100 @@ async function showProjectHistory() {
     };
   });
 }
+
+
+/* ================= 全局拖拽落点矩阵 ================= */
+function pgUploadOne(project, dir, file) {
+  return fetch('/api/files/upload?project=' + encodeURIComponent(project) + '&path=' + encodeURIComponent(fjoin(dir, file.name)), {
+    method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) },
+    credentials: 'same-origin', body: file,
+  }).then((r) => r.json());
+}
+function pgAutoUpload(project, file) {
+  return fetch('/api/files/auto-upload?project=' + encodeURIComponent(project) + '&name=' + encodeURIComponent(file.name), {
+    method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) },
+    credentials: 'same-origin', body: file,
+  }).then((r) => r.json());
+}
+function pgChatToProject(project, dir, attachId, name, auto) {
+  return fetch('/api/files/from-chat', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+    body: JSON.stringify({ project, path: fjoin(dir, name), attachId, auto: !!auto }),
+  }).then((r) => r.json());
+}
+function initDragMatrix() {
+  let hoverTabTimer = null;
+  document.addEventListener('dragover', (e) => {
+    const tab = e.target.closest && e.target.closest('.ftab');
+    if (tab && tab.textContent.indexOf('流程图') >= 0) {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      if (hoverTabTimer) return;
+      hoverTabTimer = setTimeout(() => { activateTab('graph'); hoverTabTimer = null; }, 500);
+      return;
+    }
+    if (hoverTabTimer) { clearTimeout(hoverTabTimer); hoverTabTimer = null; }
+    const zone = e.target.closest && e.target.closest('#files-body, #stage, #c, #pv-body');
+    if (zone) e.preventDefault();
+  });
+  document.addEventListener('drop', async (e) => {
+    const filesZone = e.target.closest && e.target.closest('#files-body');
+    const graphZone = e.target.closest && (e.target.closest('#stage') || e.target.closest('#c'));
+    const msgZone = e.target.closest && e.target.closest('#pv-body');
+    if (!filesZone && !graphZone && !msgZone) return;
+    e.preventDefault();
+    const dt = e.dataTransfer;
+    const txt = dt.getData('text/plain') || '';
+    const localFiles = Array.prototype.slice.call(dt.files || []);
+    const isMessagesOpen = tabList.some((t) => t.key === activeTab && t.kind === 'page' && t.page === 'messages');
+    try {
+      if (localFiles.length) {
+        if (filesZone) {
+          let ok = 0;
+          for (const f of localFiles) { const r = await pgUploadOne(curProject, filesState.dir, f); if (!r.error) ok++; }
+          toast('已放入当前文件夹：' + ok + ' 个文件');
+          renderFiles();
+        } else if (graphZone) {
+          let ok = 0;
+          for (const f of localFiles) { const r = await pgAutoUpload(curProject, f); if (!r.error) ok++; }
+          toast('已交给 AI 落位并建卡：' + ok + ' 个文件');
+          if (isMessagesOpen) { /* noop */ }
+        } else if (msgZone && isMessagesOpen && window.__PG_MSG_ADD_FILES__) {
+          window.__PG_MSG_ADD_FILES__(localFiles);
+          toast('已暂存到聊天输入框，等待发送');
+        }
+        return;
+      }
+      if (txt.indexOf('pgchat:') === 0) {
+        const parts = txt.split(':');
+        const attachId = parts[1]; const name = parts.slice(2).join(':') || '文件';
+        if (filesZone) {
+          const r = await pgChatToProject(curProject, filesState.dir, attachId, name, false);
+          if (r.error) return toast(r.error);
+          toast('已从聊天放入当前文件夹并建卡');
+          renderFiles();
+        } else if (graphZone) {
+          const r = await pgChatToProject(curProject, '', attachId, name, true);
+          if (r.error) return toast(r.error);
+          toast('已交给 AI 落位并建卡');
+        }
+        return;
+      }
+      if (txt.indexOf('pgfile:') === 0) {
+        const parts = txt.split(':');
+        const fileId = parts[1]; const srcPath = parts.slice(2).join(':');
+        if (filesZone) {
+          const name = srcPath.split('/').pop();
+          const r = await fetch('/api/files/' + encodeURIComponent(fileId), {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+            body: JSON.stringify({ path: fjoin(filesState.dir, name) }),
+          }).then((x) => x.json());
+          if (r.error) return toast(r.error);
+          toast('已移动文件');
+          renderFiles();
+        }
+      }
+    } catch (err) { toast('拖放失败：' + (err.message || err)); }
+  });
+}
+window.addEventListener('DOMContentLoaded', () => setTimeout(initDragMatrix, 800));
