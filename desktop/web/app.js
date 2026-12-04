@@ -2644,7 +2644,7 @@ async function renderResources() {
   const meta = document.getElementById('p-meta');
   const body = document.getElementById('p-body');
   if (title) title.textContent = '项目资源';
-  if (meta) meta.textContent = '已登记的文件与引用情况';
+  if (meta) meta.textContent = '';
 
   const cov = await window.api.resourceCoverage({ project: curProject });
   const list = (await window.api.resourceList({ project: curProject })).items || [];
@@ -2662,7 +2662,7 @@ async function renderResources() {
     const bar = document.createElement('div');
     bar.className = 'res-cov';
     bar.innerHTML = '<div class="res-bar"><i style="width:' + (cov.ratio == null ? 0 : Math.round(cov.ratio * 100)) + '%"></i></div>'
-      + '<div class="res-stat">共 <b>' + cov.total + '</b> 个文件 · 已引用 <b>' + cov.used + '</b> · 孤儿 <b>' + cov.orphan + '</b> · 引用 ' + cov.refs + ' 条' + (cov.ratio == null ? '（尚无资源）' : '') + '</div>';
+      + '<div class="res-stat">共 ' + cov.total + ' · 引用 ' + cov.used + ' · 孤儿 ' + cov.orphan + '</div>';
     body.appendChild(bar);
 
     const scanRow = document.createElement('div');
@@ -2730,7 +2730,7 @@ async function renderResources() {
     const filterRow = document.createElement('div');
     filterRow.className = 'pg-row';
     filterRow.style.margin = '4px 0 2px';
-    filterRow.innerHTML = '<input id="pg-res-filter" class="pg-filter" placeholder="按文件名过滤…">';
+    filterRow.innerHTML = '<input id="pg-res-filter" class="pg-filter" placeholder="过滤文件名">';
     body.appendChild(filterRow);
     const applyFilter = () => {
       const q = (filterRow.querySelector('#pg-res-filter').value || '').trim().toLowerCase();
@@ -2752,11 +2752,7 @@ async function renderResources() {
     filterRow.querySelector('#pg-res-filter').oninput = applyFilter;
 
     const selNode = S.nodes.find((x) => x.id === selected);
-    const orphanTitle = document.createElement('div');
-    orphanTitle.className = 'pg-tip';
-    orphanTitle.textContent = selNode ? ('当前选中：' + selNode.title) : '先选一个条目，或在下拉里挑';
-    body.appendChild(h4('未被引用（孤儿）'));
-    body.appendChild(orphanTitle);
+    body.appendChild(h4('未被引用'));
 
     const batchBar = document.createElement('div');
     batchBar.className = 'pg-row batch-bar';
@@ -2792,7 +2788,7 @@ async function renderResources() {
       renderResources();
     };
     if (!cov.orphans.length) {
-      body.appendChild(emptyState('没有孤儿文件', '所有登记的文件都已被引用'));
+      body.appendChild(div('pg-tip', '没有未被引用的文件'));
     } else {
       const projNodes = S.nodes.filter((x) => x.project === curProject && x.status !== 'deleted');
       const orphanWrap = document.createElement('div');
@@ -2836,28 +2832,12 @@ async function renderResources() {
           window.open('/viewer.html?id=' + encodeURIComponent(o.id), '_blank');
         };
         head.appendChild(view);
-        row.appendChild(head);
-
-        // 第二行：挂到哪个条目 + 挂载
-        const acts = document.createElement('div');
-        acts.className = 'or-actions';
-        const sel = document.createElement('select');
-        sel.className = 'pg-mini';
-        sel.title = '挂到哪个条目';
-        projNodes.forEach((n) => {
-          const opt = document.createElement('option');
-          opt.value = n.id;
-          opt.textContent = n.title;
-          if (n.id === selected) opt.selected = true;
-          sel.appendChild(opt);
-        });
-        acts.appendChild(sel);
-
         const btn = document.createElement('button');
         btn.className = 'btn primary small';
         btn.textContent = '挂载';
+        btn.title = '挂到上方下拉选中的条目';
         btn.onclick = async () => {
-          const nodeId = sel.value;
+          const nodeId = batchSel.value;
           if (!nodeId) return toast('这个项目还没有可挂载的条目');
           const rr = await window.api.resourceAttach({ projectId: curProject, resourceId: o.id, nodeId: nodeId, locator: { kind: 'whole' } });
           if (rr && rr.error) return toast(rr.error);
@@ -2870,8 +2850,8 @@ async function renderResources() {
           toast('已挂到：' + (n ? n.title : nodeId));
           renderResources();
         };
-        acts.appendChild(btn);
-        row.appendChild(acts);
+        head.appendChild(btn);
+        row.appendChild(head);
 
         orphanWrap.appendChild(row);
       });
@@ -2879,7 +2859,7 @@ async function renderResources() {
 
     body.appendChild(h4('已引用'));
     if (!used.length) {
-      body.appendChild(emptyState('还没有被引用的文件', '在条目详情里挂载，或在本页把文件挂到条目'));
+      body.appendChild(div('pg-tip', '还没有被引用的文件'));
     } else {
       const usedWrap = document.createElement('div');
       usedWrap.id = 'pg-used-wrap';
@@ -3753,7 +3733,7 @@ async function renderAudit() {
   const body = document.getElementById('p-body');
   const r = await fetch('/api/audit?project=' + encodeURIComponent(curProject || ''), { credentials: 'same-origin' }).then((x) => x.json());
   if (title) title.textContent = '操作记录';
-  if (meta) meta.textContent = '谁、什么时候、改了什么';
+  if (meta) meta.textContent = '';
   if (!body) return;
   body.innerHTML = '';
   const items = r.items || [];
@@ -3778,19 +3758,22 @@ async function renderAudit() {
     items.filter((it) => (!fa || it.action === fa) && (!fu || (it.user_name || '-') === fu)).forEach((it) => {
       const row = document.createElement('div');
       row.className = 'audit-row';
-      const when = String(it.at || '').replace('T', ' ').slice(0, 16);
+      const when = String(it.at || '').replace('T', ' ').slice(5, 16);
       const nm = (S.nodes || []).find((k) => k.id === it.node_id);
       const target = nm ? nm.title : (it.node_id || it.project_id || '');
-      row.innerHTML = '<div class="audit-line1"><span class="audit-when">' + when + '</span>'
+      row.innerHTML = '<span class="audit-when">' + when + '</span>'
         + '<span class="audit-act">' + esc2(ACT_CN[it.action] || it.action) + '</span>'
-        + '<span class="audit-who">' + esc2(it.user_name || '-') + '</span></div>'
-        + '<div class="audit-line2"><span class="audit-id" title="' + esc2(target) + '">' + esc2(target) + '</span></div>';
-      const line2 = row.querySelector('.audit-line2');
+        + '<span class="audit-id" title="' + esc2(target) + '">' + esc2(target) + '</span>'
+        + '<span class="audit-who">' + esc2(it.user_name || '-') + '</span>';
+      const line2 = document.createElement('span');
+      line2.className = 'audit-ops';
+      row.appendChild(line2);
 
       if (it.action !== 'node.create' && (it.before_json || it.after_json)) {
         const b = document.createElement('button');
-        b.className = 'btn ghost small';
-        b.textContent = '看改动';
+        b.className = 'btn ghost small audit-op';
+        b.textContent = '改';
+        b.title = '看改动';
         b.onclick = function (e) {
           e.stopPropagation();
           const next = row.nextElementSibling;
@@ -3805,8 +3788,9 @@ async function renderAudit() {
       }
       if (it.node_id && (typeof PGPerm !== 'undefined' ? PGPerm.can('node.edit') : window.__PG_CAN_WRITE__()) && it.before_json && it.action !== 'node.create') {
         const rb = document.createElement('button');
-        rb.className = 'btn ghost small';
-        rb.textContent = '回滚';
+        rb.className = 'btn ghost small audit-op';
+        rb.textContent = '滚';
+        rb.title = '回滚';
         rb.onclick = function (e) { e.stopPropagation(); showRollbackDialog(it); };
         line2.appendChild(rb);
       }
@@ -5915,8 +5899,6 @@ function isAdminNow() {
 function renderSettingsPage(box) {
   const me = (window.__PG_ME__ && window.__PG_ME__()) || {};
 
-  const acc = pageSection(box, '账号', '昵称、密码、登录会话等个人设置请点左下角头像进入');
-  acc.appendChild(div('pg-tip', '当前账号：' + (me.email || '-') + (me.isRoot ? '（0 号）' : '')));
 
   if (!isAdminNow()) {
     // 普通成员：模型配置整块不出现
@@ -6029,9 +6011,11 @@ function renderProfilePage(box) {
     + '<div class="pg-page-row"><label>昵称</label><input id="pgme-name" value="' + esc2(me.name || '') + '" maxlength="30">'
     + '<button class="btn ghost small" id="pgme-save">保存</button></div>';
 
-  // 自定义账号标签（0 号定义，成员填写）
-  const extraSec = pageSection(box, '账号信息', '由管理员定义的补充信息，部分为必填');
+  // 自定义账号标签（0 号定义，成员填写）：直接列在基本信息卡片里
+  const extraSec = document.createElement('div');
+  extraSec.className = 'pg-fields-inline';
   extraSec.innerHTML = '<div id="pg-fields" class="pg-tip">读取中…</div>';
+  info.appendChild(extraSec);
   fetch('/api/me/fields', { credentials: 'same-origin' }).then((r) => r.json()).then((d) => {
     const host = extraSec.querySelector('#pg-fields');
     if (!host) return;
@@ -6167,7 +6151,7 @@ async function renderPending(panelBody, panelMeta) {
   const noteAll = document.createElement('textarea');
   noteAll.className = 'pd-note-all';
   noteAll.rows = 1;
-  noteAll.placeholder = '统一备注（会一起交给 AI，帮它判断这些文件）';
+  noteAll.placeholder = '统一备注';
   const growAll = () => { noteAll.style.height = 'auto'; noteAll.style.height = Math.min(72, Math.max(26, noteAll.scrollHeight)) + 'px'; };
   noteAll.addEventListener('input', growAll);
   setTimeout(growAll, 30);
@@ -6256,24 +6240,8 @@ async function renderPending(panelBody, panelMeta) {
     main.appendChild(sub);
     if (it.error) main.appendChild(div('pc-err', it.error));
 
-    const note = document.createElement('textarea');
-    note.className = 'pd-note';
-    note.rows = 1;
-    note.placeholder = '备注：这是什么？想放哪个项目？（会帮 AI 判断）';
-    note.value = it.note || '';
-    const growNote = () => { note.style.height = 'auto'; note.style.height = Math.min(90, Math.max(26, note.scrollHeight)) + 'px'; };
-    note.addEventListener('input', growNote);
-    setTimeout(growNote, 30);
-    note.onchange = async () => {
-      await fetch('/api/pending/' + encodeURIComponent(it.id), {
-        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin', body: JSON.stringify({ note: note.value }),
-      });
-    };
-
     row.appendChild(box);
     row.appendChild(main);
-    row.appendChild(note);
     body.appendChild(row);
   });
 }
@@ -6463,9 +6431,7 @@ function renderPendingPage(box) {
   box.innerHTML = '';
   const wrap = document.createElement('div');
   wrap.className = 'pg-page-sec';
-  wrap.innerHTML = '<h3>待处理库</h3><div class="pg-page-hint">拖进来的文件会先落在这里；AI 判断项目与卡片类型后自动长卡，也可以手动指定。</div>'
-    + '<div class="pg-row" style="margin:6px 0 10px"><button class="btn primary small" id="pg-pick">选择文件上传…</button>'
-    + '<span class="pg-tip">或者直接把文件拖进窗口任意位置</span></div>'
+  wrap.innerHTML = '<div class="pg-row" style="margin:0 0 8px"><button class="btn primary small" id="pg-pick">选择文件上传…</button></div>'
     + '<div class="pending-list" id="pending-body"></div><div class="pg-tip" id="pending-meta"></div>';
   box.appendChild(wrap);
   const pick = wrap.querySelector('#pg-pick');
@@ -6665,24 +6631,18 @@ async function renderInboxPanel() {
   body.innerHTML = '';
   if (d.error) { body.appendChild(div('pg-tip err', d.error)); return; }
   const b = d.buckets || {};
-  const total = (b.noSource || []).length + (b.brokenSource || []).length + (b.noSummary || []).length;
-  if (meta) meta.textContent = '当前项目 · 共 ' + total + ' 处待补';
-  const sec = (label, list, kind) => {
-    body.appendChild(inboxHead(label, (list || []).length, kind));
-    if (!(list || []).length) { body.appendChild(inboxNone('这一类都补齐了')); return; }
-    list.forEach((x) => {
-      const row = document.createElement('div');
-      row.className = 'res-row';
-      row.style.cursor = 'pointer';
-      row.innerHTML = '<span class="res-name">' + esc2(x.title || x.id) + '</span>'
-        + '<span class="res-size">' + esc2(x.date || '') + '</span>';
-      row.onclick = () => gotoNode(x.id);
-      body.appendChild(row);
-    });
-  };
-  sec('没有出处', b.noSource, 'warn');
-  sec('出处失效', b.brokenSource, 'bad');
-  sec('没有简介', b.noSummary, 'info');
+  const all = [].concat(b.noSource || [], b.brokenSource || [], b.noSummary || []);
+  if (meta) meta.textContent = '当前项目 · 共 ' + all.length + ' 处待补';
+  if (!all.length) { body.appendChild(inboxNone('都补齐了')); return; }
+  all.forEach((x) => {
+    const row = document.createElement('div');
+    row.className = 'res-row';
+    row.style.cursor = 'pointer';
+    row.innerHTML = '<span class="res-name">' + esc2(x.title || x.id) + '</span>'
+      + '<span class="res-size">' + esc2(x.date || '') + '</span>';
+    row.onclick = () => gotoNode(x.id);
+    body.appendChild(row);
+  });
 }
 
 /* 全局关闭浮层菜单（导出菜单、卡片右键、文件右键） */

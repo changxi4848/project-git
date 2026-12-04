@@ -2272,3 +2272,50 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .af-add .af-len{width:64px}
 .pg-dlg3{width:min(620px, 94vw)}
 .ud-fields{margin:4px 0 2px}
+
+
+/* 紧凑密度 v10：成员 / 操作记录 / 页面卡片 */
+.mem-list{gap:2px}
+.mem-row{padding:6px 9px; gap:7px}
+.mem-ava{width:23px;height:23px;font-size:11px}
+.mem-main b{font-size:12px}
+.mem-sub{font-size:10px}
+.mem-role{font-size:10.5px;padding:1px 6px}
+.mem-apply{padding:8px 10px;margin:0 0 8px}
+.audit-row{padding:4px 6px; margin:0 0 2px; gap:2px}
+.audit-line1{gap:8px; font-size:11.5px}
+.audit-line2{font-size:11px; gap:6px; margin-top:1px}
+.audit-filter{gap:6px; margin:2px 0 6px}
+.audit-filter select{height:24px; font-size:11.5px}
+.pg-page-sec, .pg-editor{padding:9px 10px}
+.pg-page-sec h3{margin:0 0 4px; font-size:13px}
+.pg-page-hint{font-size:11px; margin-bottom:2px}
+.pg-tip{font-size:10.5px}
+.pg-page-row{padding:3px 0}
+.pd-row{padding:5px 8px; gap:7px}
+.pd-name{font-size:12px}
+.pd-sub{gap:5px; margin-top:1px}
+.pd-note-all{min-height:24px}
+.pg-fields-inline{margin-top:4px; border-top:1px dashed var(--v5-line); padding-top:4px}
+
+
+/* 操作记录单行 v11 */
+.audit-row{display:flex; align-items:center; gap:8px; padding:3px 6px; margin:0 0 1px;
+  border-radius:6px; cursor:default}
+.audit-row:hover{background:#F4F8FD}
+.audit-when{flex:0 0 96px; color:var(--v5-ink3); font-size:10.5px; font-variant-numeric:tabular-nums}
+.audit-act{flex:0 0 auto; font-size:11px; color:var(--v5-ink2); background:#F1F5FA; border-radius:5px; padding:0 5px}
+.audit-id{flex:1 1 auto; min-width:0; font-size:11.5px; color:var(--v5-ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.audit-who{flex:0 0 auto; font-size:10.5px; color:var(--v5-ink3)}
+.audit-ops{flex:0 0 auto; display:flex; gap:4px}
+.audit-ops .btn{height:20px; padding:0 6px; font-size:10.5px}
+
+
+/* 操作记录密度 v12 */
+.audit-when{flex:0 0 70px; font-size:10px}
+.audit-act{max-width:62px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10.5px}
+.audit-id{font-size:11px}
+.audit-who{max-width:42px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.audit-ops{gap:2px}
+.audit-ops .audit-op{width:20px; padding:0; text-align:center}
+#p-body{overflow-x:hidden}
