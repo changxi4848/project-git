@@ -754,6 +754,14 @@ const SHIM = `
       setTimeout(function () { try { var r = document.querySelector('.msg-item'); if (r) r.click(); } catch (e) {} }, 900);
     }, 2400);
   }
+  if (location.search.indexOf('frdlg=1') >= 0) {
+    setTimeout(function () {
+      try { window.__PG_OPEN_PAGE__('messages'); } catch (e) {}
+      setTimeout(function () { try { var r = document.querySelector('.msg-item'); if (r) r.click(); } catch (e) {}
+        setTimeout(function () { try { var b = document.getElementById('msg-friend'); if (b) b.click(); } catch (e) {} }, 900);
+      }, 900);
+    }, 2400);
+  }
   if (location.search.indexOf('msgs=1') >= 0) {
     setTimeout(function () { try { window.__PG_OPEN_PAGE__('messages'); } catch (e) {} }, 2400);
   }
