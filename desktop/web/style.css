@@ -2495,3 +2495,15 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 #pv-body.pv-msg-mode .msg-list{flex:1 1 0%; min-height:0 !important; max-height:none !important; overflow-y:auto}
 #pv-body.pv-msg-mode .msg-input{padding:6px 0 0}
 #pv-body.pv-msg-mode .msg-list{min-height:0}
+
+
+/* 中间输入框离底留呼吸 + 右侧输入框沉到最底（工具条移到输入框上方） */
+#pv-body.pv-msg-mode{padding-bottom:14px !important}
+#ask .ask-bar{bottom:0 !important; border-top:1px solid #EEF2F6 !important; padding:6px 12px 10px !important}
+#ask .floating-composer{bottom:52px !important; border-top:0 !important; border-bottom:1px solid #F3F6FA !important; padding:4px 12px 4px !important}
+#ask .ask-body{padding-bottom:150px !important}
+
+
+/* 右侧输入框再下沉一点 */
+#ask .ask-bar{padding-bottom:4px !important}
+#ask .floating-composer{bottom:48px !important}
