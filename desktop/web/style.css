@@ -2228,3 +2228,47 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .left .rail-bottom{flex:0 0 auto !important; margin-top:0 !important; padding:6px 10px 6px !important}
 .left .rail-foot{flex:0 0 auto !important; margin-top:0 !important}
 .left .rail-foot .btn{height:26px !important; padding:0 8px !important; font-size:11px !important}
+
+
+/* 成员页 v2 */
+.mem-apply{position:relative; display:flex; align-items:center; gap:8px; padding:11px 12px; margin:2px 0 12px;
+  background:#fff; border:1px solid var(--v5-line); border-radius:10px; cursor:pointer;}
+.mem-apply:hover{border-color:#BCD3EC; background:#F7FBFF}
+.mem-apply .ma-ic{font-size:14px}
+.mem-apply .ma-t{font-size:13px; font-weight:600; color:var(--v5-ink)}
+.mem-apply .ma-n{min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:#E8F0FB; color:var(--v5-accent);
+  font-size:11px; display:flex; align-items:center; justify-content:center}
+.mem-apply .ma-dot{width:7px; height:7px; border-radius:50%; background:#E4572E; box-shadow:0 0 0 3px rgba(228,87,46,.16)}
+.mem-apply .ma-arrow{margin-left:auto; color:#A8B2BD}
+.mem-apply.has-new{border-color:#EEC3B6; background:#FFF9F7}
+
+.mem-list{display:flex; flex-direction:column; gap:4px}
+.mem-row{display:flex; align-items:center; gap:9px; padding:8px 10px; background:#fff; border:1px solid var(--v5-line);
+  border-radius:9px; cursor:pointer}
+.mem-row:hover{background:#F7FBFF; border-color:#BCD3EC}
+.mem-ava{flex:0 0 auto; width:26px; height:26px; border-radius:50%; background:#E8F0FB; color:var(--v5-accent);
+  display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:600}
+.mem-main{flex:1 1 auto; min-width:0; display:flex; flex-direction:column; gap:1px}
+.mem-main b{font-size:12.5px; color:var(--v5-ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.mem-sub{font-size:10.5px; color:var(--v5-ink3); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.mem-role{flex:0 0 auto; font-size:11px; color:var(--v5-ink2); background:#F1F5FA; border-radius:6px; padding:2px 7px}
+.mem-arrow{flex:0 0 auto; color:#A8B2BD}
+
+.ap-card{background:#fff; border:1px solid var(--v5-line); border-radius:9px; padding:9px 10px; margin:0 0 8px}
+.ap-head{display:flex; align-items:baseline; gap:8px; flex-wrap:wrap}
+.ap-head b{font-size:12.5px; color:var(--v5-ink)}
+.ap-acc{font-size:11.5px; color:var(--v5-ink2)}
+.ap-fields{display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:5px; font-size:11.5px; color:var(--v5-ink2)}
+.ap-kv i{font-style:normal; color:var(--v5-ink3); margin-right:4px}
+.ap-actions{display:flex; gap:6px; margin-top:7px; align-items:center}
+
+.af-list{display:flex; flex-direction:column; gap:4px; margin-bottom:10px}
+.af-row{display:flex; align-items:center; gap:8px; border:1px solid var(--v5-line); border-radius:8px; padding:6px 8px}
+.af-row .pd-f-chk{flex:1 1 auto; margin:0}
+.af-row .af-type{font-size:11px; color:var(--v5-ink3); max-width:210px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.af-add{display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding-top:8px; border-top:1px dashed var(--v5-line)}
+.af-add input.pg-mini{width:130px; height:26px}
+.af-add #af-options{width:150px}
+.af-add .af-len{width:64px}
+.pg-dlg3{width:min(620px, 94vw)}
+.ud-fields{margin:4px 0 2px}

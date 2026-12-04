@@ -182,6 +182,9 @@ h1{font-size:17px;margin:0 0 4px}p.s{color:#8A97A5;font-size:12px;margin:0 0 18p
 label{display:block;font-size:12px;color:#5B6673;margin:12px 0 6px}
 input{width:100%;height:38px;border:1px solid #DCE4EE;border-radius:9px;padding:0 12px;font-size:14px}
 input:focus{outline:none;border-color:#9BB0C9}
+#f select{width:100%;height:38px;border:1px solid #D9E1EA;border-radius:9px;padding:0 10px;font-size:14px;background:#fff;color:#1F3A5F}
+#f select:focus{outline:none;border-color:#9BB0C9}
+#extra-fields label{display:block;font-size:12.5px;color:#5B6B7C;margin:12px 0 6px}
 a{color:#2C5C8F;text-decoration:none}a:hover{text-decoration:underline}
 button{width:100%;height:40px;margin-top:18px;border:0;border-radius:9px;background:#1F3A5F;color:#fff;
 font-size:14px;cursor:pointer}
@@ -195,7 +198,7 @@ button:disabled{opacity:.6;cursor:default}
   <h1>项目Git · 团队版</h1>
   <p class="s">用账号登录；没有账号可以<a href="/register">申请一个</a></p>
   <div class="notice" id="hint"></div>
-  <label>账号</label><input id="email" type="text" autocomplete="username" placeholder="例如 admin 或 张三" required>
+  <label>账号</label><input id="email" type="text" autocomplete="username" required>
   <label>密码</label><input id="pwd" type="password" autocomplete="current-password" required>
   <button id="go">登录</button>
   <div class="err" id="err"></div>
@@ -241,9 +244,10 @@ a{color:#2C5C8F;font-size:12px;text-decoration:none}a:hover{text-decoration:unde
 <form class="card" id="f">
   <h1>申请账号</h1>
   <p class="s">提交后需要管理员审核，通过后即可用这个账号登录。账号可以是中文、字母或数字，不需要邮箱格式。</p>
-  <label>账号</label><input id="email" type="text" autocomplete="username" placeholder="例如 zhangsan 或 张三" required>
-  <label>姓名</label><input id="name" autocomplete="name" placeholder="显示在操作记录里">
+  <label>账号</label><input id="email" type="text" autocomplete="username" required>
+  <label>姓名</label><input id="name" autocomplete="name">
   <label>密码（至少 8 位）</label><input id="pwd" type="password" autocomplete="new-password" minlength="8" required>
+  <div id="extra-fields"></div>
   <label>确认密码</label><input id="pwd2" type="password" autocomplete="new-password" minlength="8" required>
   <button id="go">提交申请</button>
   <div class="err" id="err"></div>
@@ -251,6 +255,29 @@ a{color:#2C5C8F;font-size:12px;text-decoration:none}a:hover{text-decoration:unde
   <div class="foot"><a href="/">返回登录</a></div>
 </form>
 <script>
+// 动态加载管理员定义的必填标签（账号信息）
+var extraFields = [];
+fetch('/api/account-fields?public=1', { credentials: 'same-origin' })
+  .then(function (r) { return r.json(); })
+  .then(function (d) {
+    extraFields = (d && d.fields) || [];
+    var host = document.getElementById('extra-fields');
+    if (!host) return;
+    host.innerHTML = extraFields.map(function (f) {
+      var id = 'xf-' + f.id;
+      if (f.type === 'select') {
+        return '<label>' + f.label + ' *</label><select id="' + id + '" data-fid="' + f.id + '">'
+          + '<option value="">请选择</option>'
+          + (f.options || []).map(function (o) { return '<option value="' + o + '">' + o + '</option>'; }).join('')
+          + '</select>';
+      }
+      var extra = '';
+      if (f.type === 'number') extra = ' inputmode="numeric"' + (f.length ? ' maxlength="' + f.length + '"' : '');
+      return '<label>' + f.label + ' *</label><input id="' + id + '" data-fid="' + f.id + '"' + extra + '>';
+    }).join('');
+  }).catch(function () {});
+
+
 document.getElementById('f').onsubmit = async (e) => {
   e.preventDefault();
   const err = document.getElementById('err'); err.textContent = '';
@@ -259,8 +286,10 @@ document.getElementById('f').onsubmit = async (e) => {
   if (p1 !== p2) { err.textContent = '两次输入的密码不一样'; return; }
   const go = document.getElementById('go'); go.disabled = true;
   try {
+    const fields = {};
+    document.querySelectorAll('#extra-fields [data-fid]').forEach(function (el) { fields[el.dataset.fid] = el.value; });
     const r = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ account: document.getElementById('email').value, email: document.getElementById('email').value, name: document.getElementById('name').value, password: p1 }) });
+      body: JSON.stringify({ account: document.getElementById('email').value, email: document.getElementById('email').value, name: document.getElementById('name').value, password: p1, fields: fields }) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
     ok.textContent = '已提交：' + (j.message || '等管理员审核') + '。审核通过后回到登录页即可。';
@@ -701,6 +730,16 @@ const SHIM = `
 
   if (location.search.indexOf('settings=1') >= 0) {
     setTimeout(function () { try { var b = document.getElementById('btn-set'); if (b) b.click(); } catch (e) {} }, 2200);
+  }
+
+  if (location.search.indexOf('apdlg=1') >= 0) {
+    setTimeout(function () {
+      try { var b = document.getElementById('rail-members'); if (b) b.click(); } catch (e) {}
+      setTimeout(function () { try { window.__PG_MEMBERS_DIALOGS__.applications(); } catch (e) {} }, 1000);
+    }, 2400);
+  }
+  if (location.search.indexOf('afdlg=1') >= 0) {
+    setTimeout(function () { try { window.__PG_MEMBERS_DIALOGS__.fields(); } catch (e) {} }, 2600);
   }
 
   if (location.search.indexOf('members=1') >= 0) {
@@ -1288,7 +1327,7 @@ async function handleApi(req, res, url, user) {
   if (p === '/api/register' && req.method === 'POST') {
     const b = await readJson(req);
     const r = AUTH.register(db, {
-      email: b.account || b.email, name: b.name, password: b.password,
+      email: b.account || b.email, name: b.name, password: b.password, fields: b.fields || {},
       ip: (req.socket && req.socket.remoteAddress) || null,
     });
     return sendJson(res, r.error ? 400 : 200, r);
@@ -1322,6 +1361,14 @@ async function handleApi(req, res, url, user) {
     const b = await readJson(req);
     const r = AUTH.changePassword(db, user.id, b.oldPassword, b.newPassword);
     return sendJson(res, r.error ? 400 : 200, r, r.ok ? { 'Set-Cookie': AUTH.clearCookie() } : undefined);
+  }
+
+  /* 公开：注册页需要的必填账号标签（不带登录） */
+  if (p === '/api/account-fields' && req.method === 'GET' && url.searchParams.get('public') === '1') {
+    return sendJson(res, 200, {
+      fields: AUTH.listAccountFields(db).filter((f) => f.required)
+        .map((f) => ({ id: f.id, label: f.label, type: f.type, options: f.options, length: f.length })),
+    });
   }
 
   /* 以下都需要登录 */
@@ -1552,6 +1599,79 @@ async function handleApi(req, res, url, user) {
   }
 
   /* 用户管理 */
+  /* ---------- 账号信息标签（0 号维护字段定义，成员填自己的值） ---------- */
+  if (p === '/api/account-fields' && req.method === 'GET') {
+    const pub = url.searchParams.get('public') === '1';
+    if (pub) {
+      return sendJson(res, 200, {
+        fields: AUTH.listAccountFields(db).filter((f) => f.required)
+          .map((f) => ({ id: f.id, label: f.label, type: f.type, options: f.options, length: f.length })),
+      });
+    }
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    return sendJson(res, 200, {
+      fields: AUTH.listAccountFields(db),
+      isRoot: PERMS.isRoot(user),
+    });
+  }
+  if (p === '/api/account-fields' && req.method === 'POST') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    if (!PERMS.isRoot(user)) return sendJson(res, 403, { error: '只有 0 号管理员能管理账号标签' });
+    const b = await readJson(req);
+    const r = AUTH.createAccountField(db, b);
+    if (r.error) return sendJson(res, 400, r);
+    DB.writeAudit(db, { user, action: 'account_field.create', after: r.field });
+    return sendJson(res, 200, r);
+  }
+  if (/^\/api\/account-fields\/[^/]+$/.test(p) && req.method === 'PATCH') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    if (!PERMS.isRoot(user)) return sendJson(res, 403, { error: '只有 0 号管理员能管理账号标签' });
+    const id = decodeURIComponent(p.split('/')[3]);
+    const b = await readJson(req);
+    const r = AUTH.updateAccountField(db, id, b);
+    if (r.error) return sendJson(res, 400, r);
+    return sendJson(res, 200, r);
+  }
+  if (/^\/api\/account-fields\/[^/]+$/.test(p) && req.method === 'DELETE') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    if (!PERMS.isRoot(user)) return sendJson(res, 403, { error: '只有 0 号管理员能管理账号标签' });
+    const id = decodeURIComponent(p.split('/')[3]);
+    AUTH.deleteAccountField(db, id);
+    return sendJson(res, 200, { ok: true });
+  }
+  if (p === '/api/me/fields' && req.method === 'GET') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    return sendJson(res, 200, {
+      fields: AUTH.listAccountFields(db),
+      values: AUTH.getUserFieldValues(db, user.id),
+      isRoot: PERMS.isRoot(user),
+    });
+  }
+  if (p === '/api/me/fields' && req.method === 'PATCH') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    const b = await readJson(req);
+    const r = AUTH.setUserFieldValues(db, user.id, b.values || {});
+    if (r.error) return sendJson(res, 400, r);
+    return sendJson(res, 200, { ok: true, values: AUTH.getUserFieldValues(db, user.id) });
+  }
+  if (/^\/api\/users\/[^/]+\/fields$/.test(p)) {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    const target = decodeURIComponent(p.split('/')[3]);
+    const isAdminUser = PERMS.isRoot(user) || user.role === 'admin';
+    if (!isAdminUser && target !== user.id) return sendJson(res, 403, { error: '只能看自己的账号信息' });
+    if (req.method === 'PATCH') {
+      if (!isAdminUser) return sendJson(res, 403, { error: '只有管理员能改别人的账号信息' });
+      const b = await readJson(req);
+      const r = AUTH.setUserFieldValues(db, target, b.values || {});
+      if (r.error) return sendJson(res, 400, r);
+      return sendJson(res, 200, { ok: true, values: AUTH.getUserFieldValues(db, target) });
+    }
+    return sendJson(res, 200, {
+      fields: AUTH.listAccountFields(db),
+      values: AUTH.getUserFieldValues(db, target),
+    });
+  }
+
   if (p === '/api/users/pending' && req.method === 'GET') {
     if (!PERMS.can(user, 'member.approve')) return sendJson(res, 403, { error: '只有管理员能看待审核' });
     return sendJson(res, 200, { users: AUTH.listPending(db) });

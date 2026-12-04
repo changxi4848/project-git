@@ -1704,6 +1704,8 @@ function sanitizeHtml(html) {
 }
 
 function renderFilePreview(f, box, nameEl) {
+  const externBtn1 = document.getElementById('pv-extern');
+  if (externBtn1) externBtn1.style.display = '';
   if (nameEl) nameEl.textContent = f.name || '文件';
   box.innerHTML = '';
   const kind = fileKind(f);
@@ -3438,345 +3440,308 @@ async function renderMembers() {
   const title = document.getElementById('p-title');
   const meta = document.getElementById('p-meta');
   const body = document.getElementById('p-body');
-  const r = await fetch('/api/users', { credentials: 'same-origin' }).then((x) => x.json());
+  const [usersResp, pendingResp] = await Promise.all([
+    fetch('/api/users', { credentials: 'same-origin' }).then((x) => x.json()).catch(() => ({})),
+    fetch('/api/users/pending', { credentials: 'same-origin' }).then((x) => x.json()).catch(() => ({})),
+  ]);
+  const users = usersResp.users || [];
+  const pending = pendingResp.users || [];
   if (title) title.textContent = '成员';
-  if (meta) meta.textContent = '管理员可以加人、改角色、删人';
+  if (meta) meta.textContent = '待审核 ' + pending.length + ' · 已加入 ' + users.length;
   if (!body) return;
   body.innerHTML = '';
 
-  await renderPending(body);
+  /* 1) 新增申请入口（有人申请就带红点） */
+  const applyBar = document.createElement('div');
+  applyBar.className = 'mem-apply' + (pending.length ? ' has-new' : '');
+  applyBar.innerHTML = '<span class="ma-ic">📥</span>'
+    + '<span class="ma-t">新增申请</span>'
+    + '<span class="ma-n">' + pending.length + '</span>'
+    + (pending.length ? '<i class="ma-dot"></i>' : '')
+    + '<span class="ma-arrow">›</span>';
+  applyBar.title = pending.length ? ('有 ' + pending.length + ' 个新申请，点开处理') : '暂无新申请';
+  applyBar.onclick = () => openApplicationsDialog();
+  body.appendChild(applyBar);
 
-  const addBox = document.createElement('div');
-  addBox.className = 'pg-editor';
-  addBox.innerHTML = ''
-    + '<h4>新增成员</h4>'
-    + '<label class="pg-l">账号<input id="pg-u-mail" placeholder="例如 zhangsan 或 张三"></label>'
-    + '<div class="pg-row"><label class="pg-l">姓名<input id="pg-u-name" placeholder="张三"></label>'
-    + '<label class="pg-l">角色<select id="pg-u-role"><option value="editor">可编辑</option><option value="viewer">只读</option><option value="admin">管理员</option></select></label></div>'
-    + '<label class="pg-l">初始密码<input id="pg-u-pass" placeholder="至少 8 位"></label>'
-    + '<div class="pg-row"><button class="btn primary small" id="pg-u-add">添加</button></div>'
-    + '<div class="pg-tip" id="pg-u-tip"></div>';
-  body.appendChild(addBox);
-  addBox.querySelector('#pg-u-add').onclick = async () => {
-    const payload = {
-      email: addBox.querySelector('#pg-u-mail').value.trim(),
-      name: addBox.querySelector('#pg-u-name').value.trim(),
-      role: addBox.querySelector('#pg-u-role').value,
-      password: addBox.querySelector('#pg-u-pass').value,
-    };
-    const res = await fetch('/api/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(payload) }).then((x) => x.json());
-    const tip = addBox.querySelector('#pg-u-tip');
-    tip.textContent = res.error || '已添加'; tip.className = 'pg-tip ' + (res.error ? 'err' : 'ok');
-    if (!res.error) renderMembers();
-  };
-
-  const imp = document.createElement('div');
-  imp.className = 'pg-editor';
-  imp.innerHTML = '<h4>数据同步（桌面版 ⇄ 团队版）</h4>'
-    + '<div class="pg-tip" id="pg-sync-counts">正在比对…</div>'
-    + '<div id="pg-sync-list" class="pg-sync-list"></div>'
-    + '<div class="pg-row"><button class="btn ghost small" id="pg-sync-check">重新比对</button>'
-    + '<button class="btn primary small" id="pg-reimport">把桌面版内容导入团队版</button></div>'
-    + '<div class="pg-tip" id="pg-reimport-tip"></div>';
-  body.appendChild(imp);
-
-  async function refreshDiff() {
-    const box = imp.querySelector('#pg-sync-counts');
-    const list = imp.querySelector('#pg-sync-list');
-    box.textContent = '正在比对…';
-    const d = await fetch('/api/sync/diff', { credentials: 'same-origin' }).then((x) => x.json());
-    if (d.error) { box.textContent = d.error; return; }
-    const chip2 = (lab, v) => '<span class="nowrap">' + lab + ' <b>' + v + '</b></span>';
-    box.innerHTML = [chip2('桌面版', d.desktop.nodes + ' 条'), chip2('团队版', d.server.nodes + ' 条'),
-      chip2('新增', d.counts.added), chip2('修改', d.counts.changed), chip2('仅团队版', d.counts.missing)].join(' · ');
-    list.innerHTML = '';
-    const picked = new Set();
-    const row = (item, txt, cls) => {
-      const el = document.createElement('label');
-      el.className = 'pg-sync-row ' + (cls || '');
-      if (item) {
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.onchange = function () {
-          if (cb.checked) picked.add(item.id); else picked.delete(item.id);
-        };
-        el.appendChild(cb);
-        el.appendChild(document.createTextNode(txt));
-      } else {
-        el.textContent = txt;
-      }
-      list.appendChild(el);
-      return el;
-    };
-    (d.added || []).slice(0, 20).forEach((x) => row(x, '＋ ' + x.title, 'add'));
-    (d.changed || []).slice(0, 20).forEach((x) => row(x, '≠ ' + x.title + '：' + (x.fields || []).map((f) => f.field).join('、'), 'chg'));
-    (d.missing || []).slice(0, 8).forEach((x) => row(null, '· 仅团队版：' + x.title, 'miss'));
-
-    const bar = document.createElement('div');
-    bar.className = 'pg-row';
-    const applyBtn = document.createElement('button');
-    applyBtn.className = 'btn primary small';
-    applyBtn.id = 'pg-sync-apply';
-    applyBtn.textContent = '应用选中（用桌面版覆盖）';
-    applyBtn.onclick = async () => {
-      const ids = Array.from(picked);
-      if (!ids.length) return toast('先勾选要应用的条目');
-      applyBtn.disabled = true; applyBtn.textContent = '应用中…';
-      const r = await fetch('/api/sync/apply', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin', body: JSON.stringify({ ids, onConflict: (resBox.querySelector('#pg-res-strategy') || {}).value || 'skip' }),
-      }).then((x) => x.json());
-      applyBtn.disabled = false; applyBtn.textContent = '应用选中（用桌面版覆盖）';
-      if (r.error) return toast(r.error);
-      const rows = (r.items || []).map((x) => {
-        const pn = (S.projects.find((p) => p.id === x.project) || {}).name;
-        const same = x.project === curProject;
-        return { nodeId: x.id, text: '✓ ' + (x.title || x.id) + '（版本 ' + x.version + (pn && !same ? ' · ' + pn : '') + '）' };
-      });
-      (r.skippedItems || []).forEach((x) => rows.push({ text: '— 跳过：' + (x.title || x.id) + '（' + x.reason + '）' }));
-      await refreshState();
-      showSyncReceipt('已应用到团队版', '写入 ' + r.applied + ' 条' + (r.skipped ? '，跳过 ' + r.skipped + ' 条' : '') + '；点条目可在图上定位', rows);
-      refreshDiff();
-    };
-    bar.appendChild(applyBtn);
-    list.appendChild(bar);
+  /* 2) 已有账号 */
+  body.appendChild(h4('已有账号'));
+  if (!users.length) {
+    body.appendChild(div('pg-tip', '还没有账号'));
+  } else {
+    const list = document.createElement('div');
+    list.className = 'mem-list';
+    users.forEach((u) => {
+      const row = document.createElement('div');
+      row.className = 'mem-row';
+      const initial = String(u.name || u.email || '?').slice(0, 1);
+      const roleName = ({ admin: '管理员', editor: '可编辑', viewer: '只读' })[u.role] || u.role;
+      row.innerHTML = '<span class="mem-ava">' + esc2(initial) + '</span>'
+        + '<span class="mem-main"><b>' + esc2(u.name || u.email) + '</b>'
+        + '<span class="mem-sub">' + esc2(u.email) + (u.isRoot ? ' · 0 号' : '') + (u.status && u.status !== 'active' ? ' · ' + esc2(u.status) : '') + '</span></span>'
+        + '<span class="mem-role">' + esc2(roleName) + '</span><span class="mem-arrow">›</span>';
+      row.onclick = () => openUserDialog(u);
+      list.appendChild(row);
+    });
+    body.appendChild(list);
   }
-  // 资源对账
-  const resBox = document.createElement('div');
-  resBox.className = 'pg-editor';
-  resBox.innerHTML = '<h4>资源对账（按文件内容 sha256 对齐）</h4>'
-    + '<div class="pg-tip" id="pg-res-counts">正在比对…</div>'
-    + '<div id="pg-res-list" class="pg-sync-list"></div>'
-    + '<div class="pg-row"><button class="btn ghost small" id="pg-res-check">重新比对</button>'
-    + '<select id="pg-res-strategy" class="pg-mini"><option value="skip">同名冲突：跳过</option><option value="keep-both">同名冲突：并存</option><option value="replace">同名冲突：替换</option></select>'
-    + '<button class="btn primary small" id="pg-res-import">导入桌面版新增的文件</button></div>'
-    + '<div class="pg-tip" id="pg-res-tip"></div>';
-  imp.parentNode.insertBefore(resBox, imp.nextSibling);
+}
 
-  async function refreshRes() {
-    const c = resBox.querySelector('#pg-res-counts');
-    const list = resBox.querySelector('#pg-res-list');
-    const d = await fetch('/api/sync/resources', { credentials: 'same-origin' }).then((x) => x.json());
-    if (d.error) { c.textContent = d.error; return; }
-    const picked = new Set();
-    const chip = (lab, v) => '<span class="nowrap">' + lab + ' <b>' + v + '</b></span>';
-    c.innerHTML = [chip('桌面', d.desktop.items + ' 个'), chip('团队', d.server.items + ' 个'),
-      chip('仅桌面', d.counts.onlyDesktop), chip('仅团队', d.counts.onlyServer), chip('引用差', d.counts.refDiff)].join(' · ');
-    list.innerHTML = '';
-    (d.onlyDesktop || []).slice(0, 20).forEach((x) => {
-      const el = document.createElement('label');
-      el.className = 'pg-sync-row add';
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.onchange = () => { if (cb.checked) picked.add(x.id); else picked.delete(x.id); };
-      el.appendChild(cb);
-      el.appendChild(document.createTextNode('＋ ' + x.name + '（' + Math.max(1, Math.round(x.size / 1024)) + ' KB）' + (x.conflict ? '  ⚠ ' + x.conflict.reason : '')));
-      list.appendChild(el);
-    });
-    (d.onlyServer || []).slice(0, 10).forEach((x) => {
-      const el = document.createElement('div');
-      el.className = 'pg-sync-row miss';
-      el.textContent = '· 仅团队版：' + x.name;
-      list.appendChild(el);
-    });
-    (d.refDiff || []).slice(0, 10).forEach((x) => {
-      const el = document.createElement('div');
-      el.className = 'pg-sync-row chg';
-      el.textContent = '≠ ' + x.name + '：桌面版挂了 ' + x.missingRefs.length + ' 个节点，团队版没挂';
-      list.appendChild(el);
-    });
-    resBox.querySelector('#pg-res-import').onclick = async () => {
-      const ids = Array.from(picked);
-      if (!ids.length) return toast('先勾选要导入的文件');
-      const strategy = (resBox.querySelector('#pg-res-strategy') || {}).value || 'skip';
+/* 申请处理窗口 */
+async function openApplicationsDialog() {
+  const [pendingResp, fieldsResp] = await Promise.all([
+    fetch('/api/users/pending', { credentials: 'same-origin' }).then((x) => x.json()).catch(() => ({})),
+    fetch('/api/account-fields', { credentials: 'same-origin' }).then((x) => x.json()).catch(() => ({})),
+  ]);
+  const pending = pendingResp.users || [];
+  const fields = fieldsResp.fields || [];
+  const isRoot = !!fieldsResp.isRoot;
 
-      // 先预演：让用户看到会影响哪些节点
-      const plan = await fetch('/api/sync/resources/plan', {
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg pg-dlg3';
+  box.innerHTML = '<h3>新增申请（' + pending.length + '）</h3>'
+    + '<div class="pg-dlg-sub">有人注册后就会出现在这里；批准时决定角色，驳回可写理由</div>'
+    + '<div class="pg-dlg-body" id="ap-list"></div>'
+    + '<div class="pg-dlg-actions">'
+    + (isRoot ? '<button class="btn ghost small" data-a="req">修改申请要求</button>' : '')
+    + '<button class="btn ghost small" data-a="close">关闭</button></div>';
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  const list = box.querySelector('#ap-list');
+  const close = () => mask.remove();
+  box.querySelector('[data-a="close"]').onclick = close;
+  mask.onclick = (e) => { if (e.target === mask) close(); };
+  const reqBtn = box.querySelector('[data-a="req"]');
+  if (reqBtn) reqBtn.onclick = () => openAccountFieldsDialog(() => { close(); openApplicationsDialog(); });
+
+  if (!pending.length) {
+    list.appendChild(div('pg-tip', '暂时没有新的申请'));
+  }
+  for (const u of pending) {
+    const card = document.createElement('div');
+    card.className = 'ap-card';
+    let values = {};
+    try {
+      const d = await fetch('/api/users/' + encodeURIComponent(u.id) + '/fields', { credentials: 'same-origin' }).then((x) => x.json());
+      values = d.values || {};
+    } catch (e) {}
+    const extra = fields.filter((f) => values[f.id]).map((f) =>
+      '<span class="ap-kv"><i>' + esc2(f.label) + '</i>' + esc2(values[f.id]) + '</span>').join('');
+    card.innerHTML = '<div class="ap-head"><b>' + esc2(u.name || u.email) + '</b>'
+      + '<span class="ap-acc">' + esc2(u.email) + '</span>'
+      + '<span class="pg-tip">' + esc2(String(u.createdAt || u.created_at || '').replace('T', ' ').slice(0, 16)) + '</span></div>'
+      + (extra ? '<div class="ap-fields">' + extra + '</div>' : '')
+      + '<div class="ap-actions">'
+      + '<select class="pg-mini ap-role"><option value="viewer">只读</option><option value="editor">可编辑</option><option value="admin">管理员</option></select>'
+      + '<button class="btn primary small" data-a="ok">批准</button>'
+      + '<button class="btn ghost small" data-a="no">驳回</button></div>';
+    card.querySelector('[data-a="ok"]').onclick = async () => {
+      const role = card.querySelector('.ap-role').value;
+      const r = await fetch('/api/users/' + encodeURIComponent(u.id) + '/approve', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin', body: JSON.stringify({ ids, onConflict: strategy }),
+        credentials: 'same-origin', body: JSON.stringify({ role }),
       }).then((x) => x.json());
-      if (plan.error) return toast(plan.error);
+      if (r.error) return toast(r.error);
+      toast('已批准：' + (u.name || u.email));
+      close(); renderMembers(); openApplicationsDialog();
+    };
+    card.querySelector('[data-a="no"]').onclick = async () => {
+      const reason = prompt('驳回理由（会显示给对方）：', '');
+      if (reason == null) return;
+      const r = await fetch('/api/users/' + encodeURIComponent(u.id) + '/reject', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ reason }),
+      }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+      toast('已驳回');
+      close(); renderMembers(); openApplicationsDialog();
+    };
+    list.appendChild(card);
+  }
+}
 
-      const lines = (plan.steps || []).map((st) => {
-        const act = { import: '导入', replace: '替换', 'keep-both': '并存', blocked: '被拦下（同名冲突）', skip: '跳过' }[st.action] || st.action;
-        const aff = (st.affectedNodes || []).length
-          ? ' · 影响 ' + st.affectedNodes.length + ' 个节点：' + st.affectedNodes.map((x) => x.title).join('、')
-          : '';
-        return act + '：' + (st.name || st.id) + aff;
-      });
-      const summary = '将导入 ' + plan.counts.import + ' 个、替换 ' + plan.counts.replace + ' 个、并存 ' + plan.counts.keepBoth
-        + ' 个、拦下 ' + plan.counts.blocked + ' 个' + (plan.counts.affectedRefs ? '，涉及 ' + plan.counts.affectedRefs + ' 条引用' : '');
-      showSyncPlan(summary, lines, async () => {
-        const r = await fetch('/api/sync/resources/import', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin', body: JSON.stringify({ ids, onConflict: strategy }),
+/* 账号信息标签管理（0 号） */
+async function openAccountFieldsDialog(after) {
+  const d = await fetch('/api/account-fields', { credentials: 'same-origin' }).then((x) => x.json()).catch(() => ({}));
+  if (!d.isRoot) return toast('只有 0 号管理员能改申请要求');
+  const fields = d.fields || [];
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg pg-dlg3';
+  box.innerHTML = '<h3>账号信息标签 / 申请要求</h3>'
+    + '<div class="pg-dlg-sub">打勾的标签会成为新成员注册时必填项；固定选项用「，」分隔</div>'
+    + '<div class="pg-dlg-body">'
+    + '<div id="af-list" class="af-list"></div>'
+    + '<div class="af-add">'
+    + '<input id="af-label" class="pg-mini" placeholder="标签名，如 性别">'
+    + '<select id="af-type" class="pg-mini"><option value="text">文本</option><option value="select">固定选项</option><option value="number">数字</option><option value="email">邮箱</option></select>'
+    + '<input id="af-options" class="pg-mini" placeholder="固定选项：男，女">'
+    + '<input id="af-len" class="pg-mini af-len" placeholder="位数" type="number" min="1" max="20">'
+    + '<label class="pd-f-chk"><input type="checkbox" id="af-req" checked><span>必填</span></label>'
+    + '<button class="btn primary small" id="af-add-btn">新增标签</button>'
+    + '</div>'
+    + '<div class="pg-tip" id="af-tip"></div>'
+    + '</div>'
+    + '<div class="pg-dlg-actions"><button class="btn ghost small" data-a="close">关闭</button></div>';
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  const list = box.querySelector('#af-list');
+  const tip = box.querySelector('#af-tip');
+  const close = () => { mask.remove(); if (after) after(); };
+  box.querySelector('[data-a="close"]').onclick = close;
+  mask.onclick = (e) => { if (e.target === mask) close(); };
+
+  const draw = () => {
+    list.innerHTML = '';
+    if (!fields.length) { list.appendChild(div('pg-tip', '还没有标签')); return; }
+    fields.forEach((f) => {
+      const row = document.createElement('div');
+      row.className = 'af-row';
+      const typeName = { text: '文本', select: '固定选项', number: '数字', email: '邮箱' }[f.type] || f.type;
+      row.innerHTML = '<label class="pd-f-chk"><input type="checkbox"' + (f.required ? ' checked' : '') + '><span>' + esc2(f.label) + '</span></label>'
+        + '<span class="af-type">' + esc2(typeName) + (f.options && f.options.length ? '：' + esc2(f.options.join(' / ')) : '') + (f.length ? ' · ' + f.length + ' 位' : '') + '</span>'
+        + '<button class="btn ghost small" data-a="del">删除</button>';
+      row.querySelector('input[type=checkbox]').onchange = async (e) => {
+        await fetch('/api/account-fields/' + encodeURIComponent(f.id), {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin', body: JSON.stringify({ required: e.target.checked }),
+        });
+        f.required = e.target.checked;
+        toast(e.target.checked ? ('「' + f.label + '」改为必填') : ('「' + f.label + '」改为选填'));
+      };
+      row.querySelector('[data-a="del"]').onclick = async () => {
+        if (!confirm('删除标签「' + f.label + '」？已填的内容也会删除')) return;
+        await fetch('/api/account-fields/' + encodeURIComponent(f.id), { method: 'DELETE', credentials: 'same-origin' });
+        const idx = fields.indexOf(f);
+        if (idx >= 0) fields.splice(idx, 1);
+        draw();
+      };
+      list.appendChild(row);
+    });
+  };
+  draw();
+
+  const addBtn = box.querySelector('#af-add-btn');
+  addBtn.onclick = async () => {
+    const label = box.querySelector('#af-label').value.trim();
+    const type = box.querySelector('#af-type').value;
+    const optionsRaw = box.querySelector('#af-options').value;
+    const len = box.querySelector('#af-len').value;
+    const required = box.querySelector('#af-req').checked;
+    const payload = { label, type, required };
+    if (type === 'select') payload.options = optionsRaw.split(/[，,]/).map((x) => x.trim()).filter(Boolean);
+    if (type === 'number') payload.length = Number(len || 0);
+    const r = await fetch('/api/account-fields', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin', body: JSON.stringify(payload),
+    }).then((x) => x.json());
+    if (r.error) { tip.textContent = r.error; return; }
+    tip.textContent = '';
+    fields.push(r.field);
+    box.querySelector('#af-label').value = '';
+    box.querySelector('#af-options').value = '';
+    box.querySelector('#af-len').value = '';
+    draw();
+    toast('已新增标签：' + r.field.label);
+  };
+}
+
+/* 单个账号设置窗口 */
+async function openUserDialog(u) {
+  const isRootTarget = !!u.isRoot;
+  const me = (window.__PG_ME__ && window.__PG_ME__()) || {};
+  const myIsRoot = !!me.isRoot;
+  const [fieldsResp] = await Promise.all([
+    fetch('/api/users/' + encodeURIComponent(u.id) + '/fields', { credentials: 'same-origin' }).then((x) => x.json()).catch(() => ({})),
+  ]);
+  const fields = fieldsResp.fields || [];
+  const values = fieldsResp.values || {};
+  const mask = document.createElement('div');
+  mask.className = 'pg-mask';
+  const box = document.createElement('div');
+  box.className = 'pg-dlg pg-dlg3';
+  box.innerHTML = '<h3>' + esc2(u.name || u.email) + (isRootTarget ? '（0 号）' : '') + '</h3>'
+    + '<div class="pg-dlg-sub">账号：' + esc2(u.email) + '</div>'
+    + '<div class="pg-dlg-body">'
+    + (isRootTarget ? '<div class="pg-tip">0 号账户的角色不可修改</div>'
+      : '<label class="pd-f"><span>角色</span><select id="ud-role" class="pg-mini">'
+        + '<option value="viewer"' + (u.role === 'viewer' ? ' selected' : '') + '>只读</option>'
+        + '<option value="editor"' + (u.role === 'editor' ? ' selected' : '') + '>可编辑</option>'
+        + '<option value="admin"' + (u.role === 'admin' ? ' selected' : '') + '>管理员</option>'
+        + '</select></label>'
+        + '<div class="pg-tip">只有 0 号能授予/撤销管理员</div>')
+    + '<div class="pd-f"><span>状态</span><select id="ud-status" class="pg-mini">'
+    + '<option value="active"' + (u.status === 'active' ? ' selected' : '') + '>启用</option>'
+    + '<option value="disabled"' + (u.status === 'disabled' ? ' selected' : '') + '>停用</option></select></div>'
+    + (fields.length ? '<h4>账号信息</h4><div class="ud-fields">'
+      + fields.map((f) => '<label class="pd-f"><span>' + esc2(f.label) + '</span><input class="pg-mini" data-fid="' + esc2(f.id) + '" value="' + esc2(values[f.id] || '') + '"></label>').join('')
+      + '</div>' : '')
+    + '<h4>密码</h4><div class="pg-row"><button class="btn ghost small" data-a="pw">重置密码</button>'
+    + '<span class="pg-tip" id="ud-pwtip"></span></div>'
+    + '</div>'
+    + '<div class="pg-dlg-actions">'
+    + '<button class="btn primary small" data-a="save">保存</button>'
+    + (isRootTarget ? '' : '<button class="btn ghost small danger" data-a="del">删除账号</button>')
+    + '<button class="btn ghost small" data-a="close">关闭</button></div>';
+  mask.appendChild(box);
+  document.body.appendChild(mask);
+  const close = () => mask.remove();
+  box.querySelector('[data-a="close"]').onclick = close;
+  mask.onclick = (e) => { if (e.target === mask) close(); };
+
+  box.querySelector('[data-a="save"]').onclick = async () => {
+    const roleSel = box.querySelector('#ud-role');
+    const statusSel = box.querySelector('#ud-status');
+    if (roleSel) {
+      const role = roleSel.value;
+      if (role !== u.role) {
+        const r = await fetch('/api/users/' + encodeURIComponent(u.id), {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin', body: JSON.stringify({ role }),
         }).then((x) => x.json());
         if (r.error) return toast(r.error);
-        const rows = [];
-        (r.items || []).forEach((x) => {
-          rows.push({ text: '✓ ' + x.name + '（新增引用 ' + x.newRefs + ' 条）' });
-          (x.movedRefs || []).forEach((m) => rows.push({ nodeId: m.nodeId, text: '   ↳ 引用已迁到：' + m.title }));
-        });
-        (r.skippedItems || []).forEach((x) => rows.push({ text: '— 跳过：' + (x.id || '') + '（' + x.reason + '）' }));
-        if (rows.length) showSyncReceipt('文件导入完成', '导入 ' + r.imported + ' 个' + (r.skipped ? '，跳过 ' + r.skipped + ' 个' : ''), rows);
-        else toast('没有需要导入的文件');
-        refreshRes();
-      });
-    };
-  }
-  resBox.querySelector('#pg-res-check').onclick = refreshRes;
-  refreshRes();
-
-  imp.querySelector('#pg-sync-check').onclick = refreshDiff;
-  refreshDiff();
-  imp.querySelector('#pg-reimport').onclick = async () => {
-    if (!confirm('用桌面版最新数据覆盖同名条目？')) return;
-    const r = await fetch('/api/admin/reimport', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
-    const tip = imp.querySelector('#pg-reimport-tip');
-    tip.textContent = r.error || ('已导入：项目 ' + r.projects + ' · 条目 ' + r.nodes);
-    tip.className = 'pg-tip ' + (r.error ? 'err' : 'ok');
-    if (!r.error) await refreshState();
+      }
+    }
+    if (statusSel && statusSel.value !== (u.status || 'active')) {
+      const r = await fetch('/api/users/' + encodeURIComponent(u.id) + '/status', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ status: statusSel.value }),
+      }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+    }
+    const vals = {};
+    box.querySelectorAll('[data-fid]').forEach((inp) => { vals[inp.dataset.fid] = inp.value; });
+    if (Object.keys(vals).length) {
+      const r = await fetch('/api/users/' + encodeURIComponent(u.id) + '/fields', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ values: vals }),
+      }).then((x) => x.json());
+      if (r.error) return toast(r.error);
+    }
+    toast('已保存');
+    close();
+    renderMembers();
   };
-
-  const bk = document.createElement('div');
-  bk.className = 'pg-editor';
-  bk.innerHTML = '<h4>数据备份</h4><div class="pg-tip" id="pg-bk-info">加载中…</div>'
-    + '<div id="pg-bk-list" class="pg-sync-list"></div>'
-    + '<div class="pg-row"><button class="btn ghost small" id="pg-bk-refresh">刷新</button>'
-    + '<button class="btn primary small" id="pg-backup-now">立即备份</button>'
-    + '<button class="btn ghost small" id="pg-vacuum">压缩数据库</button></div>';
-  body.appendChild(bk);
-
-  async function refreshBackups() {
-    const info = bk.querySelector('#pg-bk-info');
-    const list = bk.querySelector('#pg-bk-list');
-    const d = await fetch('/api/admin/backups', { credentials: 'same-origin' }).then((x) => x.json());
-    if (d.error) { info.textContent = d.error; return; }
-    info.innerHTML = '共 <b>' + (d.items || []).length + '</b> 份备份 · <b>' + (d.snapshots || []).length + '</b> 份恢复前存档'
-      + '<span class="bk-dir" title="' + esc2(d.dir) + '">' + esc2(d.dir) + '</span>';
-    list.innerHTML = '';
-    const renderRow = (x, isSnap) => {
-      const row = document.createElement('div');
-      row.className = 'pg-sync-row';
-      row.title = x.file;
-      row.innerHTML = '<span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
-        + (function () {
-          const p = prettyBackupName(x.file);
-          return '<b>' + esc2(p.stamp) + '</b> <span class="bk-kind">' + esc2(p.kind) + '</span> · ' + x.sizeKb + ' KB';
-        })() + '</span>';
-      const vb = document.createElement('button');
-      vb.className = 'btn ghost small';
-      vb.id = 'pg-bk-verify';
-      vb.textContent = '校验';
-      const res = document.createElement('span');
-      res.className = 'pg-tip';
-      vb.onclick = async () => {
-        vb.disabled = true;
-        const r = await fetch('/api/admin/backup/verify?file=' + encodeURIComponent(x.file), { credentials: 'same-origin' }).then((y) => y.json());
-        vb.disabled = false;
-        res.textContent = r.ok ? ('✓ ' + (r.stats && r.stats.nodes != null ? r.stats.nodes + ' 节点' : '可用')) : ('✗ ' + (r.detail || r.error || '校验失败'));
-        res.className = 'pg-tip ' + (r.ok ? 'ok' : 'err');
-      };
-      const rb = document.createElement('button');
-      rb.className = 'btn ghost small';
-      rb.id = 'pg-bk-restore';
-      rb.textContent = '恢复';
-      rb.onclick = async () => {
-        const pv = await fetch('/api/admin/restore/preview?file=' + encodeURIComponent(x.file), { credentials: 'same-origin' }).then((y) => y.json());
-        if (pv.error) return toast(pv.error);
-        showRestorePreview(pv, async () => {
-        const r = await fetch('/api/admin/restore', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin', body: JSON.stringify({ file: x.file }),
-        }).then((y) => y.json());
-        if (r.error) return toast(r.error);
-        toast('已标记恢复，重启服务后生效（' + r.pending + '）');
-        res.textContent = '待重启生效';
-        res.className = 'pg-tip warn';
-        });
-      };
-      row.appendChild(vb);
-      row.appendChild(rb);
-      row.appendChild(res);
-      list.appendChild(row);
-    };
-
-    (d.items || []).forEach((x) => renderRow(x, false));
-    (d.snapshots || []).forEach((x) => renderRow(x, true));
-    if (!(d.items || []).length) list.textContent = '还没有备份。';
-  }
-  const stLine = document.createElement('div');
-  stLine.className = 'pg-tip';
-  stLine.id = 'pg-storage';
-  stLine.textContent = '存储占用统计中…';
-  const bkRow = bk.querySelector('.pg-row');
-  if (bkRow) bk.insertBefore(stLine, bkRow); else bk.appendChild(stLine);
-  async function refreshStorage() {
-    const el = bk.querySelector('#pg-storage');
-    const d = await fetch('/api/admin/storage', { credentials: 'same-origin' }).then((x) => x.json());
-    if (d.error) { el.textContent = d.error; return; }
-    const mb = (kb) => (kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB');
-    el.innerHTML = '存储：库 <b>' + mb(d.db.kb) + '</b> · 备份 <b>' + mb(d.backups.kb) + '</b>/' + d.backups.count + ' 份'
-      + ' · 存档 <b>' + mb(d.snapshots.kb) + '</b>/' + d.snapshots.count + ' 份'
-      + ' · 文件 <b>' + mb(d.files.kb) + '</b>/' + d.files.count + ' 个'
-      + ' · 合计 <b>' + mb(d.totalKb) + '</b>'
-      + (d.overWarn ? ' · <span style="color:#B42318">超过提醒阈值 ' + mb(d.warnKb) + '</span>' : '');
-  }
-  refreshStorage();
-
-  bk.querySelector('#pg-vacuum').onclick = async () => {
-    if (!confirm('压缩数据库会短暂锁库（通常不到 1 秒），期间别人保存会失败。继续？')) return;
-    const btn = bk.querySelector('#pg-vacuum');
-    btn.disabled = true; btn.textContent = '压缩中…';
-    const r = await fetch('/api/admin/vacuum', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
-    btn.disabled = false; btn.textContent = '压缩数据库';
+  box.querySelector('[data-a="pw"]').onclick = async () => {
+    const r = await fetch('/api/users/' + encodeURIComponent(u.id) + '/password', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: '{}',
+    }).then((x) => x.json());
+    const tip = box.querySelector('#ud-pwtip');
+    if (r.error) { if (tip) tip.textContent = r.error; return; }
+    if (tip) tip.textContent = '临时密码：' + (r.password || r.tempPassword || '（见返回）');
+    toast('已重置密码');
+  };
+  const delBtn = box.querySelector('[data-a="del"]');
+  if (delBtn) delBtn.onclick = async () => {
+    if (!confirm('删除账号「' + (u.name || u.email) + '」？该账号将无法登录')) return;
+    const r = await fetch('/api/users/' + encodeURIComponent(u.id), { method: 'DELETE', credentials: 'same-origin' }).then((x) => x.json());
     if (r.error) return toast(r.error);
-    toast('已压缩：' + r.beforeKb + ' KB → ' + r.afterKb + ' KB，省 ' + r.savedKb + ' KB');
-    refreshStorage(); refreshBackups();
+    toast('已删除');
+    close();
+    renderMembers();
   };
-
-  bk.querySelector('#pg-bk-refresh').onclick = () => { refreshBackups(); refreshStorage(); };
-  bk.querySelector('#pg-backup-now').onclick = async () => {
-    const r = await fetch('/api/admin/backup', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
-    if (r.error) return toast(r.error);
-    toast('已备份：' + r.file);
-    refreshBackups();
-    refreshStorage();
-  };
-  refreshBackups();
-
-  body.appendChild(h4('现有成员'));
-  (r.users || []).forEach((u) => {
-    const row = document.createElement('div');
-    row.className = 'res-row';
-    const last = u.last_login ? String(u.last_login).replace('T', ' ').slice(0, 16) : '从未登录';
-    row.innerHTML = '<span class="res-name">' + esc2(u.name) + '　<span style="color:#98A5B1">' + esc2(u.email) + '</span></span>'
-      + '<span class="res-size" title="最近登录">' + esc2(last) + '</span>';
-    const sel = document.createElement('select');
-    sel.className = 'pg-mini';
-    [['admin', '管理员'], ['editor', '可编辑'], ['viewer', '只读']].forEach((p) => {
-      const o = document.createElement('option'); o.value = p[0]; o.textContent = p[1];
-      if (u.role === p[0]) o.selected = true;
-      sel.appendChild(o);
-    });
-    sel.onchange = async () => {
-      const res = await fetch('/api/users/' + encodeURIComponent(u.id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ role: sel.value }) }).then((x) => x.json());
-      if (res.error) return toast(res.error);
-      toast('已改为 ' + sel.value);
-    };
-    const del = document.createElement('button');
-    del.className = 'btn ghost small'; del.textContent = '删除';
-    del.onclick = async () => {
-      if (!confirm('删除成员 ' + u.email + '？')) return;
-      const res = await fetch('/api/users/' + encodeURIComponent(u.id), { method: 'DELETE', credentials: 'same-origin' }).then((x) => x.json());
-      if (res.error) return toast(res.error);
-      renderMembers();
-    };
-    row.appendChild(sel); row.appendChild(del);
-    body.appendChild(row);
-  });
-  const panel = document.getElementById('panel');
-  if (panel) panel.classList.remove('hidden');
 }
 
 async function renderAudit() {
@@ -5924,6 +5889,8 @@ function renderPage(kind) {
   const nameEl = document.getElementById('pv-name');
   if (!box) return;
   if (nameEl) nameEl.textContent = kind === 'settings' ? '设置' : (kind === 'pending' ? '待处理库' : '我的账号');
+  const externBtn0 = document.getElementById('pv-extern');
+  if (externBtn0) externBtn0.style.display = 'none';
   box.innerHTML = '';
   if (kind === 'settings') renderSettingsPage(box);
   else if (kind === 'pending') renderPendingPage(box);
@@ -5948,12 +5915,8 @@ function isAdminNow() {
 function renderSettingsPage(box) {
   const me = (window.__PG_ME__ && window.__PG_ME__()) || {};
 
-  const acc = pageSection(box, '账号', '昵称、密码、登录会话都放在「我的账号」里');
-  const go = document.createElement('button');
-  go.className = 'btn ghost small';
-  go.textContent = '打开我的账号 →';
-  go.onclick = () => openPageTab('profile');
-  acc.appendChild(go);
+  const acc = pageSection(box, '账号', '昵称、密码、登录会话等个人设置请点左下角头像进入');
+  acc.appendChild(div('pg-tip', '当前账号：' + (me.email || '-') + (me.isRoot ? '（0 号）' : '')));
 
   if (!isAdminNow()) {
     // 普通成员：模型配置整块不出现
@@ -6042,6 +6005,16 @@ function renderSettingsPage(box) {
     toast(r.error ? r.error : ('已压缩：' + r.beforeKb + ' → ' + r.afterKb + ' KB'));
   };
 
+  const me0 = (window.__PG_ME__ && window.__PG_ME__()) || {};
+  if (me0.isRoot) {
+    const af = pageSection(box, '账号信息标签', '0 号可定义成员需要填写的标签，并决定哪些是申请必填');
+    const afBtn = document.createElement('button');
+    afBtn.className = 'btn ghost small';
+    afBtn.textContent = '管理账号标签 / 申请要求';
+    afBtn.onclick = () => openAccountFieldsDialog(function () { renderPage('settings'); });
+    af.appendChild(afBtn);
+  }
+
   const ab = pageSection(box, '关于');
   ab.appendChild(div('pg-tip', '项目Git 团队版 · 服务端 ' + location.host));
 }
@@ -6050,18 +6023,52 @@ function renderProfilePage(box) {
   const me = (window.__PG_ME__ && window.__PG_ME__()) || {};
   const roleName = { admin: '管理员', editor: '可编辑', viewer: '只读' }[me.role] || me.role;
 
-  const quick = pageSection(box, '快捷入口', '设置、模型（仅管理员）都在这里');
-  const qb = document.createElement('button');
-  qb.className = 'btn ghost small';
-  qb.textContent = '⚙ 设置';
-  qb.onclick = () => openPageTab('settings');
-  quick.appendChild(qb);
-
   const info = pageSection(box, '基本信息');
   info.innerHTML += '<div class="pg-page-row"><label>账号</label><span>' + esc2(me.email || '-') + '</span></div>'
     + '<div class="pg-page-row"><label>身份</label><span>' + esc2(roleName) + (me.isRoot ? '（0 号账户）' : '') + '</span></div>'
     + '<div class="pg-page-row"><label>昵称</label><input id="pgme-name" value="' + esc2(me.name || '') + '" maxlength="30">'
     + '<button class="btn ghost small" id="pgme-save">保存</button></div>';
+
+  // 自定义账号标签（0 号定义，成员填写）
+  const extraSec = pageSection(box, '账号信息', '由管理员定义的补充信息，部分为必填');
+  extraSec.innerHTML = '<div id="pg-fields" class="pg-tip">读取中…</div>';
+  fetch('/api/me/fields', { credentials: 'same-origin' }).then((r) => r.json()).then((d) => {
+    const host = extraSec.querySelector('#pg-fields');
+    if (!host) return;
+    const fields = d.fields || [];
+    const values = d.values || {};
+    if (!fields.length) { host.className = 'pg-tip'; host.textContent = '管理员还没有定义账号信息标签'; return; }
+    host.className = '';
+    host.innerHTML = fields.map((f) => {
+      const id = 'pf-' + f.id;
+      const val = esc2(values[f.id] || '');
+      let control = '<input id="' + id + '" class="pg-mini" data-fid="' + esc2(f.id) + '" value="' + val + '">';
+      if (f.type === 'select') {
+        control = '<select id="' + id + '" class="pg-mini" data-fid="' + esc2(f.id) + '"><option value="">（未填写）</option>'
+          + (f.options || []).map((o) => '<option value="' + esc2(o) + '"' + (values[f.id] === o ? ' selected' : '') + '>' + esc2(o) + '</option>').join('')
+          + '</select>';
+      } else if (f.type === 'number') {
+        control = '<input id="' + id + '" class="pg-mini" data-fid="' + esc2(f.id) + '" value="' + val + '" inputmode="numeric"' + (f.length ? ' maxlength="' + f.length + '"' : '') + '>';
+      } else if (f.type === 'email') {
+        control = '<input id="' + id + '" class="pg-mini" data-fid="' + esc2(f.id) + '" value="' + val + '">';
+      }
+      return '<label class="pg-page-row"><label>' + esc2(f.label) + (f.required ? ' *' : '') + '</label>' + control + '</label>';
+    }).join('')
+      + '<div class="pg-row"><button class="btn primary small" id="pg-fields-save">保存账号信息</button><span class="pg-tip" id="pg-fields-tip"></span></div>';
+    const btn = host.querySelector('#pg-fields-save');
+    btn.onclick = async () => {
+      const vals = {};
+      host.querySelectorAll('[data-fid]').forEach((inp) => { vals[inp.dataset.fid] = inp.value; });
+      const r = await fetch('/api/me/fields', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin', body: JSON.stringify({ values: vals }),
+      }).then((x) => x.json());
+      const tip = host.querySelector('#pg-fields-tip');
+      if (r.error) { if (tip) tip.textContent = r.error; return; }
+      if (tip) tip.textContent = '已保存';
+      toast('账号信息已保存');
+    };
+  }).catch(() => { const host = extraSec.querySelector('#pg-fields'); if (host) host.textContent = '读取失败'; });
 
   const pw = pageSection(box, '修改密码', '改完所有设备需要重新登录');
   pw.innerHTML += '<div class="pg-page-row"><label>原密码</label><input id="pgme-old" type="password" autocomplete="current-password"></div>'
@@ -7088,3 +7095,8 @@ window.addEventListener('DOMContentLoaded', function () {
     }
   });
 });
+
+window.__PG_MEMBERS_DIALOGS__ = {
+  applications: function () { openApplicationsDialog(); },
+  fields: function () { openAccountFieldsDialog(function () {}); },
+};

@@ -43,6 +43,15 @@ function migrate(db) {
   add('users', 'created_ip', 'created_ip TEXT');
   add('sessions', 'ip', 'ip TEXT');
   add('sessions', 'ua', 'ua TEXT');
+  db.exec(`CREATE TABLE IF NOT EXISTS account_fields (
+    id TEXT PRIMARY KEY, label TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'text',
+    options TEXT, required INTEGER NOT NULL DEFAULT 0, length INTEGER,
+    sort INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS user_field_values (
+    user_id TEXT NOT NULL, field_id TEXT NOT NULL, value TEXT,
+    PRIMARY KEY (user_id, field_id)
+  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS auth_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, action TEXT NOT NULL,
     email TEXT, user_id TEXT, ip TEXT, ua TEXT, meta TEXT
@@ -121,12 +130,14 @@ function createUser(db, { email, name, role, password, status }) {
 }
 
 /* 自助注册：一律 pending，等管理员审核 */
-function register(db, { email, name, password, ip }) {
+function register(db, { email, name, password, ip, fields }) {
   email = normAccount(email);
   const accErr2 = accountError(email);
   if (accErr2) return { error: accErr2 };
   if (!password) return { error: '账号与密码必填' };
   if (String(password).length < 8) return { error: '密码至少 8 位' };
+  const fieldCheck = validateRequiredFields(db, fields || {});
+  if (fieldCheck.error) return { error: fieldCheck.error };
   const dup = db.prepare('SELECT status FROM users WHERE lower(email) = ?').get(email);
   if (dup) {
     if (dup.status === 'pending') return { error: '这个账号已经提交过，正在等审核' };
@@ -138,6 +149,7 @@ function register(db, { email, name, password, ip }) {
   db.prepare(`INSERT INTO users (id, email, name, role, pass_hash, salt, created_at, status, created_ip)
               VALUES (?, ?, ?, 'viewer', ?, ?, ?, 'pending', ?)`)
     .run(id, email, String(name || '').trim() || email.split('@')[0], h, salt, nowIso(), ip || null);
+  setUserFieldValues(db, id, fields || {});
   logAuth(db, 'register.submit', { email, userId: id, ip });
   return { ok: true, id, status: 'pending', message: '已提交，等管理员审核后即可登录' };
 }
@@ -268,7 +280,8 @@ function clearCookie() { return COOKIE + '=; Path=/; HttpOnly; Max-Age=0'; }
 
 /* ---------- 用户管理 ---------- */
 function listUsers(db) {
-  return db.prepare("SELECT * FROM users WHERE status != 'rejected' ORDER BY (is_root IS NULL), is_root DESC, rowid")
+  // 已有账号列表：不含“待审核”和“已驳回”（待审核单独在申请里处理）
+  return db.prepare("SELECT * FROM users WHERE status NOT IN ('rejected', 'pending') ORDER BY (is_root IS NULL), is_root DESC, rowid")
     .all().map(publicUser);
 }
 
@@ -343,8 +356,113 @@ function logoutOthers(db, userId, keepToken) {
   return { ok: true, removed: r.changes };
 }
 
+/* ---------- 账号信息标签（0 号管理员维护的扩展字段） ---------- */
+const FIELD_TYPES = ['text', 'select', 'email', 'number'];
+
+function fieldRow(f) {
+  let opts = [];
+  try { opts = f.options ? JSON.parse(f.options) : []; } catch (e) { opts = []; }
+  return {
+    id: f.id, label: f.label, type: f.type, options: opts,
+    required: !!f.required, length: f.length == null ? null : Number(f.length), sort: Number(f.sort || 0),
+  };
+}
+function listAccountFields(db) {
+  return db.prepare('SELECT * FROM account_fields ORDER BY sort, rowid').all().map(fieldRow);
+}
+function createAccountField(db, { label, type, options, required, length }) {
+  label = String(label || '').trim();
+  if (!label) return { error: '标签名不能为空' };
+  if (label.length > 20) return { error: '标签名最多 20 个字' };
+  type = String(type || 'text');
+  if (FIELD_TYPES.indexOf(type) < 0) return { error: '类型不支持' };
+  if (type === 'select') {
+    const opts = (Array.isArray(options) ? options : []).map((x) => String(x).trim()).filter(Boolean);
+    if (opts.length < 2) return { error: '固定选项至少要有两个' };
+    options = opts;
+  } else {
+    options = null;
+  }
+  let len = null;
+  if (type === 'number') {
+    len = Number(length || 0);
+    if (!len || len < 1 || len > 20) return { error: '数字类型需要指定位数（1-20）' };
+  }
+  const id = 'af_' + crypto.randomBytes(6).toString('hex');
+  const maxSort = db.prepare('SELECT COALESCE(MAX(sort),0) AS m FROM account_fields').get().m;
+  db.prepare('INSERT INTO account_fields (id,label,type,options,required,length,sort,created_at) VALUES (?,?,?,?,?,?,?,?)')
+    .run(id, label, type, options ? JSON.stringify(options) : null, required ? 1 : 0, len, maxSort + 1, nowIso());
+  return { ok: true, field: fieldRow(db.prepare('SELECT * FROM account_fields WHERE id = ?').get(id)) };
+}
+function updateAccountField(db, id, patch) {
+  const f = db.prepare('SELECT * FROM account_fields WHERE id = ?').get(id);
+  if (!f) return { error: '标签不存在' };
+  const next = {
+    label: patch.label != null ? String(patch.label).trim() : f.label,
+    required: patch.required != null ? (patch.required ? 1 : 0) : f.required,
+    sort: patch.sort != null ? Number(patch.sort) : f.sort,
+  };
+  if (!next.label) return { error: '标签名不能为空' };
+  db.prepare('UPDATE account_fields SET label = ?, required = ?, sort = ? WHERE id = ?')
+    .run(next.label, next.required, next.sort, id);
+  return { ok: true, field: fieldRow(db.prepare('SELECT * FROM account_fields WHERE id = ?').get(id)) };
+}
+function deleteAccountField(db, id) {
+  db.prepare('DELETE FROM account_fields WHERE id = ?').run(id);
+  db.prepare('DELETE FROM user_field_values WHERE field_id = ?').run(id);
+  return { ok: true };
+}
+function getUserFieldValues(db, userId) {
+  const rows = db.prepare('SELECT field_id, value FROM user_field_values WHERE user_id = ?').all(userId);
+  const map = {};
+  rows.forEach((r) => { map[r.field_id] = r.value; });
+  return map;
+}
+function validateFieldValue(field, raw) {
+  const v = raw == null ? '' : String(raw).trim();
+  if (!v) return field.required ? { error: '「' + field.label + '」不能为空' } : { ok: true, value: '' };
+  if (field.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return { error: '「' + field.label + '」需要邮箱格式' };
+  if (field.type === 'number') {
+    if (!/^\d+$/.test(v)) return { error: '「' + field.label + '」只能是数字' };
+    if (field.length && v.length !== field.length) return { error: '「' + field.label + '」需要 ' + field.length + ' 位数字' };
+  }
+  if (field.type === 'select' && field.options.length && field.options.indexOf(v) < 0) {
+    return { error: '「' + field.label + '」只能从固定选项里选' };
+  }
+  if (v.length > 200) return { error: '「' + field.label + '」太长了' };
+  return { ok: true, value: v };
+}
+function setUserFieldValues(db, userId, values) {
+  if (!values || typeof values !== 'object') return { ok: true };
+  const fields = listAccountFields(db);
+  const errors = [];
+  const upsert = db.prepare('INSERT INTO user_field_values (user_id, field_id, value) VALUES (?, ?, ?) ON CONFLICT(user_id, field_id) DO UPDATE SET value = excluded.value');
+  fields.forEach((f) => {
+    if (!(f.id in values)) return;
+    const r = validateFieldValue(f, values[f.id]);
+    if (r.error) { errors.push(r.error); return; }
+    if (r.value === '') db.prepare('DELETE FROM user_field_values WHERE user_id = ? AND field_id = ?').run(userId, f.id);
+    else upsert.run(userId, f.id, r.value);
+  });
+  if (errors.length) return { error: errors[0] };
+  return { ok: true };
+}
+function validateRequiredFields(db, values) {
+  const fields = listAccountFields(db);
+  const errors = [];
+  fields.forEach((f) => {
+    if (!f.required) return;
+    const raw = values && values[f.id];
+    const r = validateFieldValue(f, raw);
+    if (r.error) errors.push(r.error);
+  });
+  return errors.length ? { error: errors[0] } : { ok: true };
+}
+
 module.exports = {
-  hash, verify, normAccount, accountError, migrate, seedAdmin, createUser, register, listPending, approve, reject,
+  hash, verify, normAccount, accountError,
+  FIELD_TYPES, listAccountFields, createAccountField, updateAccountField, deleteAccountField,
+  getUserFieldValues, setUserFieldValues, validateRequiredFields, validateFieldValue, migrate, seedAdmin, createUser, register, listPending, approve, reject,
   login, logout, logoutAll, userFromToken, parseCookies, cookieHeader, clearCookie,
   listUsers, setRole, setStatus, removeUser, transferRoot,
   changePassword, resetPassword, publicUser, logAuth, can, updateName, listSessions, logoutOthers, COOKIE, SESSION_DAYS,
