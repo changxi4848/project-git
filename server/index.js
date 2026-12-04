@@ -354,7 +354,7 @@ const SHIM = `
     qa: (p) => J('/api/ask', { method: 'POST', body: JSON.stringify(p) }),
     qaInfo: () => J('/api/qa-info'),
     qaConfig: () => J('/api/qa-config'),
-    setQaConfig: () => ({ error: '请在服务端配置模型' }),
+    setQaConfig: (p) => J('/api/qa-config', { method: 'PATCH', body: JSON.stringify(p || {}) }),
     search: (p) => J('/api/search?q=' + encodeURIComponent((p && p.q) || '') + '&project=' + encodeURIComponent((p && p.project) || '') + ((p && p.onlyActive) ? '&onlyActive=1' : '')),
     edit: (p) => {
       const patch = p.patch || {};
@@ -391,7 +391,7 @@ const SHIM = `
     openExtern: () => ({ error: '不支持' }),
     preview: () => ({ error: '不支持' }),
     openPdf: (p) => { if (p && p.nodeId) window.open('/api/view?node=' + encodeURIComponent(p.nodeId), '_blank'); return { ok: true }; },
-    aiModels: () => ({ error: '服务端配置' }),
+    aiModels: (p) => J('/api/ai/models', { method: 'POST', body: JSON.stringify({ baseURL: (p && p.base) || '', apiKey: (p && p.key) || '', protocol: (p && p.protocol) || '' }) }),
     exportTemplate: () => J('/api/export-template'),
     setExportTemplate: () => ({ error: '暂不支持' }),
     capture: () => ({ error: '暂不支持' }),
@@ -2464,9 +2464,61 @@ async function handleApi(req, res, url, user) {
     const d = qa.describe();
     return sendJson(res, 200, { mode: d.mode, model: d.model, tools: d.tools.map((t) => t.name) });
   }
-  if (p === '/api/qa-config') {
+  if (p === '/api/qa-config' && req.method === 'GET') {
     if (!PERMS.can(user, 'config.model.view')) return sendJson(res, 403, { error: '只有管理员能看模型配置' });
     return sendJson(res, 200, qa.configForUi());
+  }
+  if (p === '/api/qa-config' && req.method === 'PATCH') {
+    if (!PERMS.can(user, 'config.model.edit')) return sendJson(res, 403, { error: '只有管理员能改模型配置' });
+    const b = await readJson(req);
+    const r = qa.saveConfig({
+      baseURL: b.baseURL, model: b.model, vendor: b.vendor, apiKey: b.apiKey, models: b.models,
+    });
+    DB.writeAudit(db, { user, action: 'config.model', after: { vendor: r.vendor, baseURL: r.baseURL, model: r.model, hasKey: r.hasKey } });
+    return sendJson(res, 200, { ok: true, config: r });
+  }
+  if (p === '/api/ai/models' && req.method === 'POST') {
+    if (!PERMS.can(user, 'config.model.edit')) return sendJson(res, 403, { error: '只有管理员能拉取模型列表' });
+    const b = await readJson(req);
+    const base = String(b.baseURL || '').trim().replace(/\/+$/, '');
+    if (!base) return sendJson(res, 400, { error: '先填接口地址' });
+    let key = String(b.apiKey || '').trim();
+    if (!key) { try { key = String((qa.getConfig() || {}).apiKey || '').trim(); } catch (e) {} }
+    if (!key) return sendJson(res, 400, { error: '缺少 API Key' });
+    const protocol = String(b.protocol || '') || (/anthropic/i.test(base) ? 'anthropic' : (/generativelanguage|googleapis/i.test(base) ? 'gemini' : 'openai'));
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 20000);
+    let urls = [];
+    let headers = {};
+    if (protocol === 'anthropic') {
+      urls = [base + '/v1/models?limit=1000'];
+      headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01' };
+    } else if (protocol === 'gemini') {
+      urls = [base + '/models?key=' + encodeURIComponent(key)];
+    } else {
+      urls = [base + '/models'];
+      headers = { Authorization: 'Bearer ' + key };
+    }
+    let lastErr = '';
+    try {
+      for (const u of urls) {
+        try {
+          const r = await fetch(u, { headers, signal: ctrl.signal });
+          const txt = await r.text();
+          if (!r.ok) { lastErr = 'HTTP ' + r.status + '：' + String(txt).replace(/\s+/g, ' ').slice(0, 140); continue; }
+          let j = null;
+          try { j = JSON.parse(txt); } catch (e) { lastErr = '返回不是 JSON'; continue; }
+          const arr = Array.isArray(j) ? j : (j.data || j.models || []);
+          if (!Array.isArray(arr)) { lastErr = '返回格式不认识'; continue; }
+          const ids = arr.map((x) => (typeof x === 'string' ? x : (x.id || x.name || x.model))).filter(Boolean)
+            .map((x) => String(x).replace(/^models\//, ''));
+          return sendJson(res, 200, { models: Array.from(new Set(ids)), url: u, protocol });
+        } catch (e) {
+          lastErr = (e && e.name === 'AbortError') ? '拉取超时（20 秒）' : String((e && e.message) || e);
+        }
+      }
+    } finally { clearTimeout(timer); }
+    return sendJson(res, 400, { error: lastErr || '拉取失败' });
   }
   if (p === '/api/ask-stream' && req.method === 'POST') {
     const b = await readJson(req);

@@ -31,9 +31,29 @@ function config() {
     baseURL: process.env.PG_QA_BASE_URL || c.baseURL || 'https://api.deepseek.com/v1',
     apiKey: process.env.PG_QA_API_KEY || c.apiKey || '',
     model: process.env.PG_QA_MODEL || c.model || 'deepseek-chat',
+    vendor: c.vendor || '',
+    models: Array.isArray(c.models) ? c.models : [],
     timeoutMs: c.timeoutMs || 45000,
   };
 }
+
+/* 保存模型配置（写 data/qa_config.json，apiKey 留空表示不修改） */
+function saveConfig(patch) {
+  const file = path.join(store.dataDir(), 'qa_config.json');
+  let raw = {};
+  try { if (fs.existsSync(file)) raw = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { raw = {}; }
+  patch = patch || {};
+  if (typeof patch.baseURL === 'string' && patch.baseURL.trim()) raw.baseURL = patch.baseURL.trim();
+  if (typeof patch.model === 'string' && patch.model.trim()) raw.model = patch.model.trim();
+  if (typeof patch.vendor === 'string') raw.vendor = patch.vendor.trim();
+  if (Array.isArray(patch.models)) raw.models = patch.models.slice(0, 500);
+  if (typeof patch.apiKey === 'string' && patch.apiKey.trim()) raw.apiKey = patch.apiKey.trim();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try { if (fs.existsSync(file)) fs.writeFileSync(file + '.bak', fs.readFileSync(file)); } catch (e) {}
+  fs.writeFileSync(file, JSON.stringify(raw, null, 2));
+  return configForUi();
+}
+function getConfig() { return config(); }
 
 /* ================= 工具层 ================= */
 const TOOLS = [
@@ -483,11 +503,13 @@ function describe() {
 
 function configForUi() {
   const c = config();
-  const k = c.apiKey || '';
+  const k = String(c.apiKey || '');
   return {
-    baseURL: c.baseURL, model: c.model,
+    baseURL: c.baseURL, model: c.model, vendor: c.vendor || '',
+    models: Array.isArray(c.models) ? c.models : [],
     hasKey: !!k,
     keyMask: k ? (k.slice(0, 6) + '****' + k.slice(-4)) : '',
+    maskedKey: k ? (k.slice(0, 6) + '****' + k.slice(-4)) : '',
   };
 }
 
@@ -509,5 +531,5 @@ async function classify(prompt) {
   return { ok: true, text: String(text || '') };
 }
 
-module.exports = { init, setResourceRepo, ask, classify, describe, TOOLS, runTool, configForUi };
+module.exports = { init, setResourceRepo, ask, classify, describe, TOOLS, runTool, configForUi, saveConfig, getConfig };
 module.exports._repo = () => resRepo;

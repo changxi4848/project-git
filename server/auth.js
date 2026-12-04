@@ -61,6 +61,8 @@ function migrate(db) {
     email TEXT, user_id TEXT, ip TEXT, ua TEXT, meta TEXT
   )`);
   db.exec("CREATE INDEX IF NOT EXISTS idx_auth_events_at ON auth_events(at DESC)");
+  // 历史上“撤销”只是标记，启动时把这类占位行清掉（撤销即删除）
+  try { db.prepare('DELETE FROM api_tokens WHERE revoked_at IS NOT NULL').run(); } catch (e) {}
 }
 
 function logAuth(db, action, { email, userId, ip, ua, meta } = {}) {
@@ -377,7 +379,7 @@ function createApiToken(db, user, { name, days } = {}) {
   return { ok: true, id, name, token: raw, scopes, expiresAt };
 }
 function listApiTokens(db, userId) {
-  return db.prepare('SELECT id, name, scopes, created_at, expires_at, last_used_at, revoked_at FROM api_tokens WHERE user_id = ? ORDER BY rowid DESC')
+  return db.prepare('SELECT id, name, scopes, created_at, expires_at, last_used_at, revoked_at FROM api_tokens WHERE user_id = ? AND revoked_at IS NULL ORDER BY rowid DESC')
     .all(userId).map((r) => ({
       id: r.id, name: r.name, scopes: r.scopes, createdAt: r.created_at,
       expiresAt: r.expires_at, lastUsedAt: r.last_used_at, revoked: !!r.revoked_at,

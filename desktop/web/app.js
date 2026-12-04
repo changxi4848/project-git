@@ -2439,13 +2439,23 @@ function focusNode(id) {
 
 /* ================= AI 厂商预设与模型抓取 ================= */
 const PG_VENDORS = [
-  { id: 'deepseek', name: 'DeepSeek 官方', base: 'https://api.deepseek.com', hint: 'deepseek-chat', models: ['deepseek-chat', 'deepseek-reasoner'] },
-  { id: 'dashscope', name: '通义千问 · 百炼', base: 'https://dashscope.aliyuncs.com/compatible-mode/v1', hint: 'qwen-plus', models: ['qwen-plus', 'qwen-max', 'qwen-turbo', 'qwen-long'] },
-   { id: 'opencode', name: 'OpenCode Go', base: 'https://opencode.ai/inference/openai/v1', hint: 'deepseek-v4.1-flash' },
-  { id: 'openai', name: 'OpenAI', base: 'https://api.openai.com/v1', hint: 'gpt-4o-mini', models: ['gpt-4o', 'gpt-4o-mini', 'o3-mini'] },
-  { id: 'moonshot', name: 'Moonshot', base: 'https://api.moonshot.cn/v1', hint: 'kimi-k2', models: ['kimi-k2', 'moonshot-v1-8k'] },
-  { id: 'zhipu', name: '智谱 GLM', base: 'https://open.bigmodel.cn/api/paas/v4', hint: 'glm-4-plus', models: ['glm-4-plus', 'glm-4-air', 'glm-4-flash'] },
-  { id: 'custom', name: '自定义（手填地址）', base: '', hint: '' },
+  { id: 'deepseek', name: 'DeepSeek 官方', base: 'https://api.deepseek.com', hint: 'deepseek-chat', protocol: 'openai', models: ['deepseek-chat', 'deepseek-reasoner'] },
+  { id: 'dashscope', name: '通义千问 · 阿里百炼', base: 'https://dashscope.aliyuncs.com/compatible-mode/v1', hint: 'qwen-plus', protocol: 'openai', models: ['qwen-plus', 'qwen-max', 'qwen-turbo', 'qwen-long'] },
+  { id: 'moonshot', name: '月之暗面 Kimi', base: 'https://api.moonshot.cn/v1', hint: 'kimi-k2-0711-preview', protocol: 'openai', models: ['kimi-k2-0711-preview', 'moonshot-v1-8k'] },
+  { id: 'zhipu', name: '智谱 GLM', base: 'https://open.bigmodel.cn/api/paas/v4', hint: 'glm-4-plus', protocol: 'openai', models: ['glm-4-plus', 'glm-4-air', 'glm-4-flash'] },
+  { id: 'siliconflow', name: '硅基流动 SiliconFlow', base: 'https://api.siliconflow.cn/v1', hint: 'deepseek-ai/DeepSeek-V3', protocol: 'openai', models: ['deepseek-ai/DeepSeek-V3.1', 'Qwen/Qwen3-235B-A22B'] },
+  { id: 'ark', name: '火山方舟 · 豆包', base: 'https://ark.cn-beijing.volces.com/api/v3', hint: 'doubao-1-5-pro-32k', protocol: 'openai', models: ['doubao-1-5-pro-32k', 'doubao-1-5-lite-32k'] },
+  { id: 'minimax', name: 'MiniMax', base: 'https://api.minimaxi.com/v1', hint: 'MiniMax-Text-01', protocol: 'openai', models: ['MiniMax-Text-01'] },
+  { id: 'openai', name: 'OpenAI', base: 'https://api.openai.com/v1', hint: 'gpt-4o-mini', protocol: 'openai', models: ['gpt-4o', 'gpt-4o-mini', 'o3-mini'] },
+  { id: 'anthropic', name: 'Anthropic Claude', base: 'https://api.anthropic.com', hint: 'claude-sonnet-4-5', protocol: 'anthropic', models: ['claude-sonnet-4-5', 'claude-opus-4-1', 'claude-haiku-4-1'] },
+  { id: 'gemini', name: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta', hint: 'gemini-2.5-pro', protocol: 'gemini', models: ['gemini-2.5-pro', 'gemini-2.5-flash'] },
+  { id: 'xai', name: 'xAI Grok', base: 'https://api.x.ai/v1', hint: 'grok-4', protocol: 'openai', models: ['grok-4', 'grok-3'] },
+  { id: 'groq', name: 'Groq', base: 'https://api.groq.com/openai/v1', hint: 'llama-3.3-70b-versatile', protocol: 'openai', models: ['llama-3.3-70b-versatile'] },
+  { id: 'openrouter', name: 'OpenRouter', base: 'https://openrouter.ai/api/v1', hint: 'deepseek/deepseek-chat', protocol: 'openai', models: ['deepseek/deepseek-chat', 'anthropic/claude-sonnet-4'] },
+  { id: 'together', name: 'Together AI', base: 'https://api.together.ai/v1', hint: 'deepseek-ai/DeepSeek-V3', protocol: 'openai', models: [] },
+  { id: 'mistral', name: 'Mistral', base: 'https://api.mistral.ai/v1', hint: 'mistral-large-latest', protocol: 'openai', models: ['mistral-large-latest'] },
+  { id: 'opencode', name: 'OpenCode Go', base: 'https://opencode.ai/inference/openai/v1', hint: 'deepseek-v4.1-flash', protocol: 'openai', models: [] },
+  { id: 'custom', name: '自定义（兼容 OpenAI）', base: '', hint: '', protocol: 'openai', models: [] },
 ];
 
 function initVendorUI() {
@@ -5984,42 +5994,119 @@ function renderSettingsPage(box) {
     return;
   }
 
-  const model = pageSection(box, '模型与 Key', '改完立刻生效，不需要重启服务');
+  const model = pageSection(box, '模型与 Key', '选择厂商后会自动填好接口地址；用 Key 可以拉取该厂商的可用模型');
   model.innerHTML += ''
     + '<div class="pg-page-row"><label>厂商</label><select id="pgcfg-vendor" class="pg-mini"></select></div>'
     + '<div class="pg-page-row"><label>接口地址</label><input id="pgcfg-base" placeholder="https://api.deepseek.com/v1"></div>'
-    + '<div class="pg-page-row"><label>模型</label><input id="pgcfg-model" placeholder="deepseek-chat"></div>'
+    + '<div class="pg-page-row pg-row-tight"><label>模型</label><input id="pgcfg-model" class="pg-mini" list="pgcfg-model-options" placeholder="先选厂商，或拉取模型">'
+    + '<button class="btn ghost small" id="pgcfg-fetch">拉取模型</button></div>'
+    + '<datalist id="pgcfg-model-options"></datalist>'
     + '<div class="pg-page-row"><label>API Key</label><input id="pgcfg-key" type="password" placeholder="sk-..."></div>'
     + '<div class="pg-row"><button class="btn primary small" id="pgcfg-save">保存模型设置</button>'
+    + '<button class="btn ghost small" id="pgcfg-test">测试连接</button>'
     + '<span class="pg-tip" id="pgcfg-tip"></span></div>';
+  const vSel = box.querySelector('#pgcfg-vendor');
+  const bInp = box.querySelector('#pgcfg-base');
+  const mInp = box.querySelector('#pgcfg-model');
+  const kInp = box.querySelector('#pgcfg-key');
+  const dl = box.querySelector('#pgcfg-model-options');
+  const tip = box.querySelector('#pgcfg-tip');
+  let fetchedModels = [];
+  const fillModels = (ids, keep) => {
+    fetchedModels = Array.from(new Set((ids || []).filter(Boolean).map(String)));
+    if (!dl) return;
+    dl.innerHTML = fetchedModels.map((id) => '<option value="' + esc2(id) + '"></option>').join('');
+    if (!keep && mInp && !mInp.value) mInp.value = fetchedModels[0] || '';
+  };
+  const vendorOf = () => PG_VENDORS.find((x) => x.id === (vSel ? vSel.value : '')) || PG_VENDORS[PG_VENDORS.length - 1];
+  const matchVendorByBase = () => {
+    const cur = (bInp && bInp.value || '').replace(/\s/g, '');
+    if (!cur) return;
+    const hit = PG_VENDORS.find((v) => v.base && cur.startsWith(v.base.replace(/\/v1$/, '')));
+    if (hit && vSel) vSel.value = hit.id;
+  };
+  if (vSel) {
+    PG_VENDORS.forEach((v) => {
+      const o = document.createElement('option'); o.value = v.id; o.textContent = v.name; vSel.appendChild(o);
+    });
+    vSel.onchange = () => {
+      const v = vendorOf();
+      if (v.base && bInp) bInp.value = v.base;
+      if (mInp) mInp.placeholder = v.hint || '模型名';
+      // 切换厂商时把模型也换成该厂商的推荐模型，避免保留上一个厂商的模型名
+      if (mInp) mInp.value = v.hint || (v.models && v.models[0]) || '';
+      fillModels(v.models || [], false);
+      if (tip) tip.textContent = v.base ? ('已填入 ' + v.base + '，填 Key 后可拉取模型') : '自定义厂商：请填写完整的兼容 OpenAI 的 /v1 地址';
+    };
+  }
+  if (bInp) bInp.addEventListener('input', () => { try { matchVendorByBase(); } catch (e) {} });
   fetch('/api/qa-config', { credentials: 'same-origin' }).then((r) => r.json()).then((c) => {
-    const v = box.querySelector('#pgcfg-vendor');
-    if (v) {
-      [['openai', '自定义（兼容 OpenAI）'], ['deepseek', 'DeepSeek'], ['opencode', 'OpenCode Go']].forEach(([val, label]) => {
-        const o = document.createElement('option'); o.value = val; o.textContent = label; v.appendChild(o);
-      });
-      v.value = c.vendor || 'openai';
+    if (vSel) {
+      let vid = c.vendor || '';
+      if (!vid && c.baseURL) {
+        const hit = PG_VENDORS.find((v) => v.base && String(c.baseURL).startsWith(v.base.replace(/\/v1$/, '')));
+        vid = hit ? hit.id : 'custom';
+      }
+      vSel.value = vid || 'deepseek';
     }
-    const base = box.querySelector('#pgcfg-base'); if (base) base.value = c.baseURL || '';
-    const m = box.querySelector('#pgcfg-model'); if (m) m.value = c.model || '';
-    const tip = box.querySelector('#pgcfg-tip');
-    if (tip) tip.textContent = c.hasKey ? ('已配置：' + (c.maskedKey || '***')) : '尚未配置 Key';
+    if (bInp) bInp.value = c.baseURL || '';
+    if (mInp) mInp.value = c.model || '';
+    const savedModels = Array.isArray(c.models) ? c.models : [];
+    fillModels(savedModels.length ? savedModels : (vendorOf().models || []), true);
+    if (tip) {
+      const v = vendorOf();
+      tip.textContent = c.hasKey
+        ? ('已配置：' + v.name + ' · ' + (c.model || '-') + ' · Key ' + (c.maskedKey || c.keyMask || '***'))
+        : ('尚未配置 Key；选择厂商「' + v.name + '」并填入 Key 后保存');
+    }
   }).catch(() => {});
+  const fetchModels = async () => {
+    const v = vendorOf();
+    const base = (bInp && bInp.value || '').trim().replace(/\/$/, '');
+    const rawKey = (kInp && kInp.value || '').trim();
+    if (!base) { if (tip) tip.textContent = '先填接口地址'; return null; }
+    if (tip) tip.textContent = '正在拉取模型…';
+    const r = await window.api.aiModels({ base, key: rawKey, protocol: v.protocol || 'openai' });
+    if (r && r.error) {
+      if (tip) tip.textContent = '拉取失败：' + r.error + '（可手动填模型名）';
+      return null;
+    }
+    fillModels(r.models || [], false);
+    if (tip) tip.textContent = '拉到 ' + (r.models || []).length + ' 个模型，选一个保存即可';
+    return r;
+  };
+  const fetchBtn = box.querySelector('#pgcfg-fetch');
+  if (fetchBtn) fetchBtn.onclick = async () => {
+    fetchBtn.disabled = true; fetchBtn.textContent = '拉取中…';
+    try { await fetchModels(); } catch (e) { if (tip) tip.textContent = '拉取失败：' + String(e.message || e); }
+    fetchBtn.disabled = false; fetchBtn.textContent = '拉取模型';
+  };
+  const testBtn = box.querySelector('#pgcfg-test');
+  if (testBtn) testBtn.onclick = async () => {
+    testBtn.disabled = true; testBtn.textContent = '测试中…';
+    const r = await fetchModels();
+    if (r) { if (tip) tip.textContent = '连接正常，可用模型 ' + (r.models || []).length + ' 个'; toast('连接正常'); }
+    testBtn.disabled = false; testBtn.textContent = '测试连接';
+  };
   const saveBtn = box.querySelector('#pgcfg-save');
   if (saveBtn) saveBtn.onclick = async () => {
+    const v = vendorOf();
     const payload = {
-      vendor: box.querySelector('#pgcfg-vendor').value,
-      baseURL: box.querySelector('#pgcfg-base').value.trim(),
-      model: box.querySelector('#pgcfg-model').value.trim(),
-      apiKey: box.querySelector('#pgcfg-key').value.trim(),
+      vendor: v.id,
+      baseURL: (bInp && bInp.value || '').trim(),
+      model: (mInp && mInp.value || '').trim(),
+      apiKey: (kInp && kInp.value || '').trim(),
+      models: fetchedModels,
     };
+    if (!payload.baseURL) { if (tip) tip.textContent = '接口地址不能为空'; return; }
+    if (!payload.model) { if (tip) tip.textContent = '请选择或填写模型名'; return; }
     const r = await fetch('/api/qa-config', {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin', body: JSON.stringify(payload),
     }).then((x) => x.json());
-    const tip = box.querySelector('#pgcfg-tip');
     if (r.error) { if (tip) tip.textContent = r.error; return; }
-    if (tip) tip.textContent = '已保存，下一条提问开始使用新配置';
+    if (kInp) kInp.value = '';
+    if (tip) tip.textContent = '已保存：' + v.name + ' · ' + payload.model + '（下一条提问起生效）';
     toast('模型设置已保存');
   };
 
@@ -6182,14 +6269,14 @@ function renderProfilePage(box) {
 
   /* 衔接本地 Agent（API 令牌） */
   const ag = pageSection(box, '衔接本地 Agent', '把项目Git 接到你日常用的本地 agent（WorkBuddy / 千问办公 / Codex 等）：装上 skill 后，它能把你任务的产出自动上传、也能拉取仓库里的资料。令牌相当于这个 agent 的身份凭证，只能在你的账号权限范围内操作，可随时撤销。');
-  ag.innerHTML += '<div class="skill-install"><b>① 安装 skill</b>'
+  ag.innerHTML += '<div class="skill-install"><b>第 1 步 · 安装 skill</b>'
     + '<div class="skill-install-line">把下面这个地址贴给你的本地 agent，让它安装到全局：</div>'
     + '<div class="skill-url" id="pg-skill-url">https://github.com/changxi4848/project-git-skill</div>'
     + '<div class="pg-tip">也可以点下面按钮复制一句安装说明，直接粘给 agent。</div>'
     + '<div class="pg-row" style="margin-top:4px"><button class="btn ghost small" id="pg-skill-copy">复制安装说明</button><span class="pg-tip" id="pg-skill-copytip"></span></div>'
     + '<div class="skill-install-line" style="margin-top:6px">它让 agent 能把你任务的产出上传到项目Git、并拉取仓库资料。</div>'
     + '</div>'
-    + '<div class="pg-page-row pg-row-tight" style="margin-top:8px"><label><b>② 生成令牌</b></label>'
+    + '<div class="pg-page-row pg-row-tight" style="margin-top:8px"><label><b>第 2 步 · 生成令牌</b></label>'
     + '<input id="pg-token-name" class="pg-mini" placeholder="例如 codex-办公电脑" maxlength="40">'
     + '<select id="pg-token-days" class="pg-mini" style="width:110px">'
     + '<option value="90">90 天</option><option value="30">30 天</option><option value="365">1 年</option><option value="0">长期有效</option></select>'
@@ -6249,13 +6336,11 @@ function renderProfilePage(box) {
     mask.className = 'pg-mask';
     const bx = document.createElement('div');
     bx.className = 'pg-dlg';
-    const promptText = '帮我把这个 skill 安装到全局：https://github.com/changxi4848/project-git-skill'
-      + '\n装好后，在 skill 目录里执行（把 <skill目录> 换成实际安装路径）：'
-      + '\nnode <skill目录>/scripts/pg.js config set --server ' + location.origin + ' --token ' + r.token + ' --agent ' + r.name + '\n'
-      + '\n以后我说“传到项目Git”时，就用它上传文件给我确认。';
-    bx.innerHTML = '<h3>令牌已生成（只显示这一次）</h3>'
+    const promptText = 'node <skill目录>/scripts/pg.js config set --server ' + location.origin
+      + ' --token ' + r.token + ' --agent ' + r.name;
+    bx.innerHTML = '<h3>第 2 步 · 令牌已生成（只显示这一次）</h3>'
       + '<div class="pg-dlg-sub">' + esc2(r.name) + ' · ' + (r.expiresAt ? ('到期 ' + String(r.expiresAt).slice(0, 10)) : '长期有效') + ' · 权限 ' + esc2(r.scopes) + '</div>'
-      + '<div class="pg-dlg-body"><p class="pg-tip">下面这段直接复制，粘给你的本地 agent 就行：</p>'
+      + '<div class="pg-dlg-body"><p class="pg-tip">把这条配置命令交给已经装好 skill 的 agent（<skill目录> 换成它的安装路径）：</p>'
       + '<pre class="audit-raw" id="pg-token-cmd">' + esc2(promptText) + '</pre></div>'
       + '<div class="pg-dlg-actions"><button class="btn primary small" data-a="copy">复制这段（交给 agent）</button><button class="btn ghost small" data-a="close">关闭</button></div>';
     mask.appendChild(bx);
