@@ -193,9 +193,9 @@ button:disabled{opacity:.6;cursor:default}
 </style></head><body>
 <form class="card" id="f">
   <h1>项目Git · 团队版</h1>
-  <p class="s">用你的邮箱登录；没有账号可以<a href="/register">申请一个</a></p>
+  <p class="s">用账号登录；没有账号可以<a href="/register">申请一个</a></p>
   <div class="notice" id="hint"></div>
-  <label>邮箱</label><input id="email" type="email" autocomplete="username" required>
+  <label>账号</label><input id="email" type="text" autocomplete="username" placeholder="例如 admin 或 张三" required>
   <label>密码</label><input id="pwd" type="password" autocomplete="current-password" required>
   <button id="go">登录</button>
   <div class="err" id="err"></div>
@@ -212,7 +212,7 @@ document.getElementById('f').onsubmit = async (e) => {
   const go = document.getElementById('go'); go.disabled = true;
   try {
     const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: document.getElementById('email').value, password: document.getElementById('pwd').value }) });
+      body: JSON.stringify({ account: document.getElementById('email').value, email: document.getElementById('email').value, password: document.getElementById('pwd').value }) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
     location.href = '/';
@@ -240,8 +240,8 @@ a{color:#2C5C8F;font-size:12px;text-decoration:none}a:hover{text-decoration:unde
 </style></head><body>
 <form class="card" id="f">
   <h1>申请账号</h1>
-  <p class="s">提交后需要管理员审核，通过后即可用这个邮箱登录。内网邮箱（如 name@local）也可以。</p>
-  <label>邮箱</label><input id="email" type="email" autocomplete="username" required>
+  <p class="s">提交后需要管理员审核，通过后即可用这个账号登录。账号可以是中文、字母或数字，不需要邮箱格式。</p>
+  <label>账号</label><input id="email" type="text" autocomplete="username" placeholder="例如 zhangsan 或 张三" required>
   <label>姓名</label><input id="name" autocomplete="name" placeholder="显示在操作记录里">
   <label>密码（至少 8 位）</label><input id="pwd" type="password" autocomplete="new-password" minlength="8" required>
   <label>确认密码</label><input id="pwd2" type="password" autocomplete="new-password" minlength="8" required>
@@ -260,7 +260,7 @@ document.getElementById('f').onsubmit = async (e) => {
   const go = document.getElementById('go'); go.disabled = true;
   try {
     const r = await fetch('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: document.getElementById('email').value, name: document.getElementById('name').value, password: p1 }) });
+      body: JSON.stringify({ account: document.getElementById('email').value, email: document.getElementById('email').value, name: document.getElementById('name').value, password: p1 }) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status));
     ok.textContent = '已提交：' + (j.message || '等管理员审核') + '。审核通过后回到登录页即可。';
@@ -1237,7 +1237,7 @@ async function handleApi(req, res, url, user) {
   /* 认证 */
   if (p === '/api/login' && req.method === 'POST') {
     const b = await readJson(req);
-    const r = AUTH.login(db, b.email, b.password, {
+    const r = AUTH.login(db, b.account || b.email, b.password, {
       ip: (req.socket && req.socket.remoteAddress) || null,
       ua: String(req.headers['user-agent'] || '').slice(0, 200),
     });
@@ -1288,7 +1288,7 @@ async function handleApi(req, res, url, user) {
   if (p === '/api/register' && req.method === 'POST') {
     const b = await readJson(req);
     const r = AUTH.register(db, {
-      email: b.email, name: b.name, password: b.password,
+      email: b.account || b.email, name: b.name, password: b.password,
       ip: (req.socket && req.socket.remoteAddress) || null,
     });
     return sendJson(res, r.error ? 400 : 200, r);

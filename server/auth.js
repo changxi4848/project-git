@@ -93,12 +93,25 @@ function publicUser(u) {
   };
 }
 
+/* 账号：不再要求邮箱格式，字母/数字/中文/_.-@ 均可，不区分大小写 */
+function normAccount(v) { return String(v == null ? '' : v).trim().toLowerCase(); }
+function accountError(acc) {
+  if (!acc) return '账号不能为空';
+  if (acc.length < 2) return '账号至少 2 个字符';
+  if (acc.length > 40) return '账号最多 40 个字符';
+  if (/\s/.test(acc)) return '账号不能包含空格';
+  if (!/^[a-z0-9_.@\-\u4e00-\u9fa5]+$/i.test(acc)) return '账号只能包含中文、字母、数字、下划线、点、@、短横线';
+  return null;
+}
+
 function createUser(db, { email, name, role, password, status }) {
-  email = String(email || '').trim().toLowerCase();
-  if (!email || !password) return { error: '邮箱与密码必填' };
+  email = normAccount(email);
+  const accErr = accountError(email);
+  if (accErr) return { error: accErr };
+  if (!password) return { error: '账号与密码必填' };
   if (String(password).length < 8) return { error: '密码至少 8 位' };
   if (!['admin', 'editor', 'viewer'].includes(role)) return { error: '角色不合法' };
-  if (db.prepare('SELECT 1 FROM users WHERE lower(email) = ?').get(email)) return { error: '邮箱已存在' };
+  if (db.prepare('SELECT 1 FROM users WHERE lower(email) = ?').get(email)) return { error: '这个账号已存在' };
   const { salt, hash: h } = hash(password);
   const id = newId('u_');
   db.prepare(`INSERT INTO users (id, email, name, role, pass_hash, salt, created_at, status)
@@ -109,16 +122,16 @@ function createUser(db, { email, name, role, password, status }) {
 
 /* 自助注册：一律 pending，等管理员审核 */
 function register(db, { email, name, password, ip }) {
-  email = String(email || '').trim().toLowerCase();
-  if (!email || !password) return { error: '邮箱与密码必填' };
-  // 允许内网邮箱（如 name@local），只要求 有@、有域名部分、无空格
-  if (!/^[^\s@]+@[^\s@]{2,}$/.test(email)) return { error: '邮箱格式不对（例：name@company.com 或 name@local）' };
+  email = normAccount(email);
+  const accErr2 = accountError(email);
+  if (accErr2) return { error: accErr2 };
+  if (!password) return { error: '账号与密码必填' };
   if (String(password).length < 8) return { error: '密码至少 8 位' };
   const dup = db.prepare('SELECT status FROM users WHERE lower(email) = ?').get(email);
   if (dup) {
-    if (dup.status === 'pending') return { error: '这个邮箱已经提交过，正在等审核' };
-    if (dup.status === 'rejected') return { error: '这个邮箱的申请被驳回了，请联系管理员' };
-    return { error: '这个邮箱已注册，请直接登录' };
+    if (dup.status === 'pending') return { error: '这个账号已经提交过，正在等审核' };
+    if (dup.status === 'rejected') return { error: '这个账号的申请被驳回了，请联系管理员' };
+    return { error: '这个账号已注册，请直接登录' };
   }
   const { salt, hash: h } = hash(password);
   const id = newId('u_');
@@ -158,10 +171,10 @@ function reject(db, id, reason, byUser) {
 
 /* ---------- 登录 ---------- */
 function login(db, email, password, meta) {
-  email = String(email || '').trim().toLowerCase();
+  email = normAccount(email);
   const u = db.prepare('SELECT * FROM users WHERE lower(email) = ?').get(email);
   const ip = meta && meta.ip, ua = meta && meta.ua;
-  if (!u) { logAuth(db, 'login.fail', { email, ip, ua, meta: { why: 'no-user' } }); return { error: '邮箱或密码不对' }; }
+  if (!u) { logAuth(db, 'login.fail', { email, ip, ua, meta: { why: 'no-user' } }); return { error: '账号或密码不对' }; }
 
   if (u.locked_until && new Date(u.locked_until) > new Date()) {
     logAuth(db, 'login.locked', { email, userId: u.id, ip, ua });
@@ -176,7 +189,7 @@ function login(db, email, password, meta) {
     const lock = fails >= MAX_FAIL ? new Date(Date.now() + LOCK_MIN * 60000).toISOString() : null;
     db.prepare('UPDATE users SET fail_count = ?, locked_until = ? WHERE id = ?').run(fails, lock, u.id);
     logAuth(db, 'login.fail', { email, userId: u.id, ip, ua, meta: { fails, locked: !!lock } });
-    return { error: lock ? '密码错误次数过多，已锁定 ' + LOCK_MIN + ' 分钟' : '邮箱或密码不对' };
+    return { error: lock ? '密码错误次数过多，已锁定 ' + LOCK_MIN + ' 分钟' : '账号或密码不对' };
   }
 
   db.prepare('UPDATE users SET fail_count = 0, locked_until = NULL, last_login_at = ? WHERE id = ?').run(nowIso(), u.id);
@@ -331,7 +344,7 @@ function logoutOthers(db, userId, keepToken) {
 }
 
 module.exports = {
-  hash, verify, migrate, seedAdmin, createUser, register, listPending, approve, reject,
+  hash, verify, normAccount, accountError, migrate, seedAdmin, createUser, register, listPending, approve, reject,
   login, logout, logoutAll, userFromToken, parseCookies, cookieHeader, clearCookie,
   listUsers, setRole, setStatus, removeUser, transferRoot,
   changePassword, resetPassword, publicUser, logAuth, can, updateName, listSessions, logoutOthers, COOKIE, SESSION_DAYS,

@@ -3450,7 +3450,7 @@ async function renderMembers() {
   addBox.className = 'pg-editor';
   addBox.innerHTML = ''
     + '<h4>新增成员</h4>'
-    + '<label class="pg-l">邮箱<input id="pg-u-mail" placeholder="name@company.com"></label>'
+    + '<label class="pg-l">账号<input id="pg-u-mail" placeholder="例如 zhangsan 或 张三"></label>'
     + '<div class="pg-row"><label class="pg-l">姓名<input id="pg-u-name" placeholder="张三"></label>'
     + '<label class="pg-l">角色<select id="pg-u-role"><option value="editor">可编辑</option><option value="viewer">只读</option><option value="admin">管理员</option></select></label></div>'
     + '<label class="pg-l">初始密码<input id="pg-u-pass" placeholder="至少 8 位"></label>'
@@ -6058,7 +6058,7 @@ function renderProfilePage(box) {
   quick.appendChild(qb);
 
   const info = pageSection(box, '基本信息');
-  info.innerHTML += '<div class="pg-page-row"><label>邮箱</label><span>' + esc2(me.email || '-') + '</span></div>'
+  info.innerHTML += '<div class="pg-page-row"><label>账号</label><span>' + esc2(me.email || '-') + '</span></div>'
     + '<div class="pg-page-row"><label>身份</label><span>' + esc2(roleName) + (me.isRoot ? '（0 号账户）' : '') + '</span></div>'
     + '<div class="pg-page-row"><label>昵称</label><input id="pgme-name" value="' + esc2(me.name || '') + '" maxlength="30">'
     + '<button class="btn ghost small" id="pgme-save">保存</button></div>';

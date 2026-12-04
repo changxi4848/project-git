@@ -360,36 +360,51 @@ function Show-Level2($repo) {
     Say ("   数据目录：{0}" -f (Repo-AbsPath $repo))
     Say ("   创建时间：{0}" -f $repo.createdAt)
     HR
-    Say '   1) 打开仓库（启动并打开浏览器）'
-    Say '   2) 启动（不打开浏览器）'
-    Say '   3) 关闭仓库'
-    Say '   4) 重启仓库'
-    Say '   5) 查看访问信息（地址/账号）'
-    Say '   6) 立即备份'
-    Say '   7) 重置管理员密码'
-    Say '   8) 放行防火墙'
-    Say '   9) 删除仓库（软删除，可恢复）'
+    # 菜单随运行状态变化：运行中只给「打开」，不出现「启动」
+    $items = @()
+    if ($running) {
+      $items += @{ key = 'open'; text = '打开仓库（浏览器）' }
+      $items += @{ key = 'stop'; text = '关闭仓库' }
+      $items += @{ key = 'restart'; text = '重启仓库' }
+    } else {
+      $items += @{ key = 'start'; text = '启动仓库（打开浏览器）' }
+      $items += @{ key = 'startbg'; text = '启动仓库（不打开浏览器）' }
+    }
+    $items += @{ key = 'info'; text = '查看访问信息（地址/账号）' }
+    $items += @{ key = 'backup'; text = '立即备份' }
+    $items += @{ key = 'pass'; text = '重置管理员密码' }
+    $items += @{ key = 'fw'; text = '放行防火墙' }
+    $items += @{ key = 'del'; text = '删除仓库（软删除，可恢复）' }
+    $idx = 0
+    foreach ($it in $items) { $idx = $idx + 1; Say ("   {0}) {1}" -f $idx, $it.text) }
     Say '   0) 返回上一级'
     HR
     $c = Read-Host '   请选择'
-    if ($c -eq '1') { [void](Start-RepoProcess $repo -OpenBrowser); Pause-Key; continue }
-    if ($c -eq '2') { [void](Start-RepoProcess $repo); Pause-Key; continue }
-    if ($c -eq '3') { [void](Stop-RepoProcess $repo); Pause-Key; continue }
-    if ($c -eq '4') {
+    $pick = $null
+    $n2 = 0
+    if ([int]::TryParse($c, [ref]$n2) -and $n2 -ge 1 -and $n2 -le @($items).Count) {
+      $pick = @($items)[$n2 - 1].key
+    }
+    if ($c -eq '0') { return }
+    if ($pick -eq 'open') { Start-Process (Repo-Links $repo).Local; Pause-Key; continue }
+    if ($pick -eq 'start') { [void](Start-RepoProcess $repo -OpenBrowser); Pause-Key; continue }
+    if ($pick -eq 'startbg') { [void](Start-RepoProcess $repo); Pause-Key; continue }
+    if ($pick -eq 'stop') { [void](Stop-RepoProcess $repo); Pause-Key; continue }
+    if ($pick -eq 'restart') {
       [void](Stop-RepoProcess $repo)
       Start-Sleep -Milliseconds 500
       [void](Start-RepoProcess $repo)
       Pause-Key
       continue
     }
-    if ($c -eq '5') {
+    if ($pick -eq 'info') {
       Show-AccessInline $repo
       $info = Write-RepoInfo $repo
       Say ("   访问信息文件：{0}" -f $info) 'DarkGray'
       Pause-Key
       continue
     }
-    if ($c -eq '6') {
+    if ($pick -eq 'backup') {
       $abs = Repo-AbsPath $repo
       $dest = Join-Path $abs ('backups\backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
       New-Item -ItemType Directory -Path $dest -Force | Out-Null
@@ -399,7 +414,7 @@ function Show-Level2($repo) {
       Pause-Key
       continue
     }
-    if ($c -eq '7') {
+    if ($pick -eq 'pass') {
       $pw = Read-Host '  新密码（至少 8 位）'
       if ((Has-Text $pw) -and $pw.Length -ge 8) {
         $env:PG_DATA_DIR = Repo-AbsPath $repo
@@ -414,8 +429,8 @@ function Show-Level2($repo) {
       Pause-Key
       continue
     }
-    if ($c -eq '8') { & (Join-Path $PSScriptRoot 'firewall.ps1') -Port ([int]$repo.port); Pause-Key; continue }
-    if ($c -eq '9') {
+    if ($pick -eq 'fw') { & (Join-Path $PSScriptRoot 'firewall.ps1') -Port ([int]$repo.port); Pause-Key; continue }
+    if ($pick -eq 'del') {
       Say ''
       Say '  软删除：仓库从列表消失，数据文件保留（可在 设置 里恢复）。' 'Yellow'
       $a = Read-Host ('  确认删除「' + $repo.name + '」？输入 DELETE 继续')
