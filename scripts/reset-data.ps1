@@ -50,8 +50,8 @@ if ($resetCfg -match '^[Yy]' -and (Test-Path $cfg)) {
 }
 
 Write-Host ''
-Write-Host '  现在双击「一键启动.bat」即可从空白状态重新开始。' -ForegroundColor Cyan
+Write-Host '  现在双击「一键启动.bat」或「项目Git-控制台.bat」即可从空白状态重新开始。' -ForegroundColor Cyan
 $go = Read-Host '  现在就启动？(Y/n，默认 Y)'
 if ($go -eq '' -or $go -match '^[Yy]') {
-  & (Join-Path $PSScriptRoot 'start.ps1')
+  & (Join-Path $PSScriptRoot 'console.ps1') -Start
 }

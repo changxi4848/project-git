@@ -38,9 +38,8 @@ $dbg = Join-Path $desktopDst 'web\debug-panel.js'
 if (Test-Path $dbg) { Remove-Item $dbg -Force }
 
 # 3) 启动脚本与说明
-foreach ($item in @('scripts', '一键启动.bat', '停止服务.bat', '放行防火墙.bat',
-                    '安装开机自启.bat', '卸载开机自启.bat', '立即备份.bat',
-                    '重置管理员密码.bat', '完全清空重来.bat', '部署说明.md', 'tools\reset-root.js')) {
+foreach ($item in @('scripts', 'tools\reset-root.js',
+                    '项目Git-控制台.bat', '一键启动.bat', '部署说明.md')) {
   $src = Join-Path $root $item
   if (-not (Test-Path $src)) { Write-Host ("跳过（不存在）：{0}" -f $item) -ForegroundColor DarkGray; continue }
   if ((Get-Item $src).PSIsContainer) {
