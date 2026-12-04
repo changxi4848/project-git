@@ -1320,7 +1320,7 @@ async function handleApi(req, res, url, user) {
     return sendJson(res, 200, { ok: true });
   }
 
-  if (p === '/api/me') {
+  if (p === '/api/me' && req.method === 'GET') {
     if (!user) return sendJson(res, 200, { user: null, caps: [] });
     return sendJson(res, 200, {
       user: AUTH.publicUser(user),

@@ -2363,3 +2363,10 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .mem-main b{flex:0 1 auto; min-width:0}
 .mem-sub{flex:1 1 auto; min-width:0; display:block}
 .mem-row .mem-role{font-size:10px}
+
+
+/* 内置标签行 */
+.af-builtin{background:#F7F9FC; border-style:dashed}
+.af-builtin-name{flex:0 0 auto; font-size:11.5px; color:var(--v5-ink)}
+.af-builtin-tag{flex:0 0 auto; font-size:10px; color:var(--v5-ink3); border:1px solid var(--v5-line); border-radius:5px; padding:0 5px}
+.af-handle-off{color:#C8D0DA; cursor:default}

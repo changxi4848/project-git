@@ -3557,8 +3557,8 @@ async function openAccountFieldsDialog(after) {
     + '<div class="af-add">'
     + '<input id="af-label" class="pg-mini" placeholder="标签名，如 性别">'
     + '<select id="af-type" class="pg-mini"><option value="text">文本</option><option value="select">固定选项</option><option value="number">数字</option><option value="email">邮箱</option></select>'
-    + '<input id="af-options" class="pg-mini" placeholder="固定选项：男，女">'
-    + '<input id="af-len" class="pg-mini af-len" placeholder="位数" type="number" min="1" max="20">'
+    + '<input id="af-options" class="pg-mini af-only-select" placeholder="选项：男，女" style="display:none">'
+    + '<input id="af-len" class="pg-mini af-len af-only-number" placeholder="位数" type="number" min="1" max="20" style="display:none">'
     + '<label class="pd-f-chk"><input type="checkbox" id="af-req" checked><span>必填</span></label>'
     + '<button class="btn primary small" id="af-add-btn">新增标签</button>'
     + '</div>'
@@ -3576,7 +3576,17 @@ async function openAccountFieldsDialog(after) {
   let dragId = null;
   const draw = () => {
     list.innerHTML = '';
-    if (!fields.length) { list.appendChild(div('pg-tip', '还没有标签')); return; }
+    // 内置标签：账号、姓名（不可删除，作为默认账号信息）
+    [['账号', '注册时填写，不可修改'], ['姓名', '内置必填，注册与个人页都可编辑']].forEach((pair) => {
+      const row = document.createElement('div');
+      row.className = 'af-row af-builtin';
+      row.innerHTML = '<span class="af-handle af-handle-off">—</span>'
+        + '<span class="af-builtin-name">' + esc2(pair[0]) + '</span>'
+        + '<span class="af-type">' + esc2(pair[1]) + '</span>'
+        + '<span class="af-builtin-tag">内置</span>';
+      list.appendChild(row);
+    });
+    if (!fields.length) { list.appendChild(div('pg-tip', '还没有自定义标签')); return; }
     fields.forEach((f) => {
       const row = document.createElement('div');
       row.className = 'af-row';
@@ -3634,6 +3644,17 @@ async function openAccountFieldsDialog(after) {
   };
   draw();
 
+  const typeSel = box.querySelector('#af-type');
+  const syncTypeFields = () => {
+    const t = typeSel.value;
+    const optEl = box.querySelector('#af-options');
+    const lenEl = box.querySelector('#af-len');
+    if (optEl) optEl.style.display = t === 'select' ? '' : 'none';
+    if (lenEl) lenEl.style.display = t === 'number' ? '' : 'none';
+  };
+  typeSel.onchange = syncTypeFields;
+  syncTypeFields();
+
   const addBtn = box.querySelector('#af-add-btn');
   addBtn.onclick = async () => {
     const label = box.querySelector('#af-label').value.trim();
@@ -3641,9 +3662,16 @@ async function openAccountFieldsDialog(after) {
     const optionsRaw = box.querySelector('#af-options').value;
     const len = box.querySelector('#af-len').value;
     const required = box.querySelector('#af-req').checked;
+    if (!label) { tip.textContent = '标签名不能为空'; return; }
     const payload = { label, type, required };
-    if (type === 'select') payload.options = optionsRaw.split(/[，,]/).map((x) => x.trim()).filter(Boolean);
-    if (type === 'number') payload.length = Number(len || 0);
+    if (type === 'select') {
+      payload.options = optionsRaw.split(/[，,]/).map((x) => x.trim()).filter(Boolean);
+      if (payload.options.length < 2) { tip.textContent = '固定选项至少填两个，用「，」分隔'; return; }
+    }
+    if (type === 'number') {
+      payload.length = Number(len || 0);
+      if (!payload.length) { tip.textContent = '数字类型要填写位数'; return; }
+    }
     const r = await fetch('/api/account-fields', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin', body: JSON.stringify(payload),
@@ -3654,6 +3682,7 @@ async function openAccountFieldsDialog(after) {
     box.querySelector('#af-label').value = '';
     box.querySelector('#af-options').value = '';
     box.querySelector('#af-len').value = '';
+    syncTypeFields();
     draw();
     toast('已新增标签：' + r.field.label);
   };
@@ -3687,7 +3716,7 @@ async function openUserDialog(u) {
       + '<option value="active"' + (u.status === 'active' ? ' selected' : '') + '>启用</option>'
       + '<option value="disabled"' + (u.status === 'disabled' ? ' selected' : '') + '>停用</option></select></div>')
     + (fields.length ? '<h4>账号信息</h4><div class="ud-fields">'
-      + fields.map((f) => '<label class="pd-f"><span>' + esc2(f.label) + '</span><input class="pg-mini" data-fid="' + esc2(f.id) + '" value="' + esc2(values[f.id] || '') + '"></label>').join('')
+      + fields.map((f) => '<div class="pd-f"><span>' + esc2(f.label) + '</span>' + fieldControlHtml(f, values[f.id], 'ud') + '</div>').join('')
       + '</div>' : '')
     + '<h4>密码</h4><div class="pg-row"><button class="btn ghost small" data-a="pw">重置密码</button>'
     + '<span class="pg-tip" id="ud-pwtip"></span></div>'
@@ -6065,7 +6094,7 @@ function renderProfilePage(box) {
   const info = pageSection(box, '基本信息');
   info.innerHTML += '<div class="pg-page-row"><label>账号</label><span>' + esc2(me.email || '-') + '</span></div>'
     + '<div class="pg-page-row"><label>身份</label><span>' + esc2(roleName) + (me.isRoot ? '（0 号账户）' : '') + '</span></div>'
-    + '<div class="pg-page-row"><label>昵称</label><input id="pgme-name" value="' + esc2(me.name || '') + '" maxlength="30">'
+    + '<div class="pg-page-row"><label>姓名</label><input id="pgme-name" value="' + esc2(me.name || '') + '" maxlength="30">'
     + '<button class="btn ghost small" id="pgme-save">保存</button></div>';
 
   // 自定义账号标签（0 号定义，成员填写）：直接列在基本信息卡片里
@@ -6081,19 +6110,8 @@ function renderProfilePage(box) {
     if (!fields.length) { host.className = 'pg-tip'; host.textContent = '管理员还没有定义账号信息标签'; return; }
     host.className = '';
     host.innerHTML = fields.map((f) => {
-      const id = 'pf-' + f.id;
-      const val = esc2(values[f.id] || '');
-      let control = '<input id="' + id + '" class="pg-mini" data-fid="' + esc2(f.id) + '" value="' + val + '">';
-      if (f.type === 'select') {
-        control = '<select id="' + id + '" class="pg-mini" data-fid="' + esc2(f.id) + '"><option value="">（未填写）</option>'
-          + (f.options || []).map((o) => '<option value="' + esc2(o) + '"' + (values[f.id] === o ? ' selected' : '') + '>' + esc2(o) + '</option>').join('')
-          + '</select>';
-      } else if (f.type === 'number') {
-        control = '<input id="' + id + '" class="pg-mini" data-fid="' + esc2(f.id) + '" value="' + val + '" inputmode="numeric"' + (f.length ? ' maxlength="' + f.length + '"' : '') + '>';
-      } else if (f.type === 'email') {
-        control = '<input id="' + id + '" class="pg-mini" data-fid="' + esc2(f.id) + '" value="' + val + '">';
-      }
-      return '<label class="pg-page-row"><label>' + esc2(f.label) + (f.required ? ' *' : '') + '</label>' + control + '</label>';
+      return '<div class="pg-page-row"><label>' + esc2(f.label) + (f.required ? ' *' : '') + '</label>'
+        + fieldControlHtml(f, values[f.id], 'pf') + '</div>';
     }).join('')
       + '<div class="pg-row"><button class="btn primary small" id="pg-fields-save">保存账号信息</button><span class="pg-tip" id="pg-fields-tip"></span></div>';
     const btn = host.querySelector('#pg-fields-save');
@@ -6131,7 +6149,7 @@ function renderProfilePage(box) {
       credentials: 'same-origin', body: JSON.stringify({ name }),
     }).then((x) => x.json());
     if (r.error) return toast(r.error);
-    toast('昵称已更新');
+    toast('姓名已更新');
     try { await window.api.me(); } catch (e) {}
     renderPage('profile');
   };
@@ -7117,3 +7135,21 @@ window.__PG_MEMBERS_DIALOGS__ = {
   applications: function () { openApplicationsDialog(); },
   fields: function () { openAccountFieldsDialog(function () {}); },
 };
+
+/* 账号标签控件：按类型渲染（下拉/数字/邮箱/文本） */
+function fieldControlHtml(f, value, prefix) {
+  const id = prefix + '-' + f.id;
+  const fid = ' data-fid="' + esc2(f.id) + '"';
+  const val = value == null ? '' : String(value);
+  if (f.type === 'select') {
+    const opts = (f.options || []);
+    return '<select id="' + id + '" class="pg-mini"' + fid + '><option value="">请选择</option>'
+      + opts.map((o) => '<option value="' + esc2(o) + '"' + (val === o ? ' selected' : '') + '>' + esc2(o) + '</option>').join('')
+      + '</select>';
+  }
+  if (f.type === 'number') {
+    return '<input id="' + id + '" class="pg-mini"' + fid + ' value="' + esc2(val) + '" inputmode="numeric"'
+      + (f.length ? ' maxlength="' + f.length + '"' : '') + '>';
+  }
+  return '<input id="' + id + '" class="pg-mini"' + fid + ' value="' + esc2(val) + '">';
+}
