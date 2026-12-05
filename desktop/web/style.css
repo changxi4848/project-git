@@ -2958,3 +2958,55 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 #composer-model{width:104px !important;max-width:104px !important}
 #composer-effort{width:50px !important;max-width:50px !important}
 #composer-perm{width:60px !important;max-width:60px !important}
+
+
+/* 文件夹树 v62：横向嵌套 + 滚动框 */
+.ft-viewport{position:absolute;inset:0;overflow:auto;background:#F7F9FC;cursor:default}
+.ft-sizer2{position:relative}
+.ft-tree-stage{display:inline-block;transform-origin:0 0;padding:20px 24px;min-width:100%}
+.ft2-node{display:flex;align-items:flex-start}
+.ft2-card{flex:0 0 auto;background:#fff;border:1px solid #D9E2EC;border-radius:10px;
+  box-shadow:0 1px 2px rgba(15,23,42,.05),0 4px 10px rgba(15,23,42,.04);overflow:hidden;cursor:pointer;box-sizing:border-box}
+.ft2-card.on{border-color:#3B82F6;box-shadow:0 0 0 2px rgba(59,130,246,.14),0 4px 10px rgba(15,23,42,.06)}
+.ft2-card.root{background:#173B63;border-color:#173B63;color:#fff}
+.ft2-head{height:44px;display:flex;align-items:center;gap:6px;padding:0 8px 0 4px}
+.ft2-card.root .ft2-head{background:transparent}
+.ft2-chev{flex:0 0 24px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;
+  font-size:11px;color:#718096;cursor:pointer;border-radius:5px;user-select:none}
+.ft2-chev:hover{background:rgba(59,130,246,.10);color:#3B82F6}
+.ft2-chev.empty{cursor:default}
+.ft2-card.root .ft2-chev{color:#BFDBFE}
+.ft2-folder{flex:0 0 16px;width:16px;height:12px;position:relative;background:#3B82F6;border-radius:2px}
+.ft2-folder::before{content:"";position:absolute;left:1px;top:-3px;width:7px;height:4px;background:#3B82F6;border-radius:2px 2px 0 0}
+.ft2-folder.rooticon,.ft2-folder.rooticon::before{background:#BFDBFE}
+.ft2-name{flex:1 1 auto;min-width:0;font-size:14px;line-height:20px;font-weight:600;color:#172033;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ft2-card.root .ft2-name{font-size:15px;color:#fff}
+.ft2-cnt{flex:0 0 auto;font-size:12px;color:#718096;margin-left:2px}
+.ft2-card.root .ft2-cnt{color:#DCE8F7}
+.ft2-at{flex:0 0 22px;width:22px;height:22px;display:flex;align-items:center;justify-content:center;font-size:12px;
+  color:#3B82F6;background:rgba(59,130,246,.10);border-radius:5px;cursor:pointer;opacity:0;transition:opacity .1s}
+.ft2-card:hover .ft2-at,.ft2-card.on .ft2-at{opacity:1}
+.ft2-files{border-top:1px solid #E7EDF3;background:#FAFCFE}
+.ft2-filelist{overflow:hidden}
+.ft2-filelist.scroll{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#C4CFDB transparent}
+.ft2-filelist.scroll::-webkit-scrollbar{width:6px}
+.ft2-filelist.scroll::-webkit-scrollbar-thumb{background:#C4CFDB;border-radius:3px}
+.ft2-file{height:30px;display:flex;align-items:center;gap:6px;padding:0 10px 0 16px;cursor:pointer;box-sizing:border-box}
+.ft2-file:hover{background:#EEF4FB}
+.ft2-file.on{background:#EAF2FF}
+.ft2-doc{flex:0 0 12px;width:11px;height:14px;position:relative;border:1.5px solid #94A3B8;border-radius:2px;box-sizing:border-box}
+.ft2-doc::after{content:"";position:absolute;right:-1px;top:-1px;width:5px;height:5px;background:#FAFCFE;border-left:1.5px solid #94A3B8;border-bottom:1.5px solid #94A3B8;border-radius:0 2px 0 0}
+.ft2-fname{flex:1 1 auto;min-width:0;font-size:12.5px;line-height:18px;color:#4E5D70;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ft2-file.on .ft2-fname{color:#1D4ED8}
+.ft2-dot{flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:#AEB9C6}
+.ft2-dot.ok{background:#22C55E}
+.ft2-col{display:flex;flex-direction:column;gap:8px;margin-left:34px;padding-left:16px;position:relative;
+  border-left:1px solid #D6DFEA;justify-content:center}
+.ft2-col > .ft2-node{position:relative}
+.ft2-col > .ft2-node::before{content:"";position:absolute;left:-16px;top:22px;width:16px;border-top:1px solid #D6DFEA}
+.ft2-col.scroll{overflow-y:auto;overscroll-behavior:contain;border:1px solid #DCE4EE;border-radius:12px;
+  background:#FBFDFF;padding:10px 14px 10px 20px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.7);
+  scrollbar-width:thin;scrollbar-color:#C4CFDB transparent}
+.ft2-col.scroll::-webkit-scrollbar{width:7px}
+.ft2-col.scroll::-webkit-scrollbar-thumb{background:#C4CFDB;border-radius:3px}
+.ft2-col.scroll > .ft2-node::before{left:-20px;width:20px}
