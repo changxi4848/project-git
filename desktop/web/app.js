@@ -1740,14 +1740,14 @@ boot().catch(function (e) {
 function fileKind(f) {
   const m = String((f && f.mime) || '');
   const n = String((f && f.name) || '').toLowerCase();
-  if (m.indexOf('image/') === 0) return 'image';
+  if (m.indexOf('image/') === 0 || /\.(svg|webp|bmp|ico)$/.test(n)) return 'image';
   if (m === 'application/pdf' || /\.pdf$/.test(n)) return 'pdf';
   if (m.indexOf('video/') === 0) return 'video';
   if (m.indexOf('audio/') === 0) return 'audio';
   if (m === 'application/json' || /\.json$/.test(n)) return 'json';
   if (/\.(md|markdown)$/.test(n) || m === 'text/markdown') return 'markdown';
   if (/\.csv$/.test(n) || m === 'text/csv') return 'csv';
-  if (m.indexOf('text/') === 0 || /\.(txt|log|js|mjs|ts|py|html|css|xml|yml|yaml|ini|conf|sh)$/.test(n)) return 'text';
+  if (m.indexOf('text/') === 0 || /\.(txt|log|js|mjs|cjs|ts|tsx|jsx|vue|py|go|rs|java|kt|php|rb|c|cpp|h|hpp|cs|swift|sql|html|htm|css|scss|less|xml|yml|yaml|ini|conf|toml|sh|bat|ps1|mdx|rst|tex)$/.test(n)) return 'text';
   return 'binary';
 }
 
@@ -5840,6 +5840,7 @@ async function renderFiles() {
         }
         filesState.anchor = f.id;
         onFileClick(f);
+        if (!f.kind || f.kind !== 'link') { try { openFileById(f); } catch (err) {} }
       }
       document.querySelectorAll('.fb-row[data-file]').forEach((r) => {
         r.classList.toggle('sel', filesState.sel.has(r.dataset.file));
