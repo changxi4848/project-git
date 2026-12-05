@@ -2850,3 +2850,74 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 
 /* 文件过多才滚动 v53 */
 .ft-files.scroll{max-height:240px;overflow:auto;border:1px dashed #DCE4EE;border-radius:9px;background:#FBFDFF;padding:8px 10px;max-width:460px}
+
+
+/* 文件夹思维导图 v54 */
+.ft-viewport{position:absolute;inset:0;overflow:auto;background:#F8FAFC}
+.ft-sizer{position:relative}
+.ft-stage{position:absolute;left:0;top:0;transform-origin:0 0}
+.ft-edges{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+.ft-edges path{fill:none;stroke:#AAB8C5;stroke-width:1.5;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.ft-nodes{position:absolute;left:0;top:0}
+.ft-node{position:absolute;background:#fff;border:1px solid #D8E1EB;border-radius:10px;
+  box-shadow:0 1px 2px rgba(15,23,42,.06),0 4px 12px rgba(15,23,42,.04);overflow:hidden;cursor:pointer}
+.ft-node.on{border-color:#3B82F6;box-shadow:0 0 0 2px rgba(59,130,246,.14),0 4px 12px rgba(15,23,42,.06)}
+.ft-node.root{background:#173B63;border-color:#173B63;color:#fff}
+.ft-head{height:44px;display:flex;align-items:center;gap:6px;padding:0 8px 0 4px;box-sizing:border-box}
+.ft-node.on .ft-head{background:#EFF6FF}
+.ft-node.root.on .ft-head{background:transparent}
+.ft-chev{flex:0 0 24px;width:24px;height:24px;display:flex;align-items:center;justify-content:center;
+  font-size:11px;color:#718096;cursor:pointer;border-radius:5px;user-select:none}
+.ft-chev:hover{background:rgba(59,130,246,.10);color:#3B82F6}
+.ft-chev.empty{cursor:default}
+.ft-node.root .ft-chev{color:#BFDBFE}
+.ft-folder-ico{flex:0 0 16px;width:16px;height:12px;position:relative;background:#3B82F6;border-radius:2px}
+.ft-folder-ico::before{content:"";position:absolute;left:1px;top:-3px;width:7px;height:4px;background:#3B82F6;border-radius:2px 2px 0 0}
+.ft-node.root .ft-folder-ico,.ft-node.root .ft-folder-ico::before{background:#BFDBFE}
+.ft-name{flex:1 1 auto;min-width:0;font-size:14px;line-height:20px;font-weight:600;color:#172033;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ft-node.root .ft-name{font-size:15px;color:#fff}
+.ft-cnt{flex:0 0 auto;font-size:12px;color:#718096;margin-left:2px}
+.ft-node.root .ft-cnt{color:#DCE8F7}
+.ft-at{flex:0 0 22px;width:22px;height:22px;display:flex;align-items:center;justify-content:center;
+  font-size:12px;color:#3B82F6;background:rgba(59,130,246,.10);border-radius:5px;cursor:pointer;opacity:0;transition:opacity .1s}
+.ft-node:hover .ft-at,.ft-node.on .ft-at{opacity:1}
+.ft-at:hover{background:rgba(59,130,246,.2)}
+.ft-files{border-top:1px solid #E7EDF3;background:#FAFCFE;box-sizing:border-box}
+.ft-filelist{overflow:hidden;box-sizing:border-box}
+.ft-filelist.scroll{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#C4CFDB transparent}
+.ft-filelist.scroll::-webkit-scrollbar{width:6px}
+.ft-filelist.scroll::-webkit-scrollbar-thumb{background:#C4CFDB;border-radius:3px}
+.ft-filelist.scroll::-webkit-scrollbar-track{background:transparent}
+.ft-file{height:28px;display:flex;align-items:center;gap:6px;padding:0 8px 0 14px;box-sizing:border-box;cursor:pointer}
+.ft-file:hover{background:#EEF4FB}
+.ft-file.on{background:#EAF2FF}
+.ft-doc-ico{flex:0 0 14px;width:11px;height:14px;position:relative;border:1.5px solid #94A3B8;border-radius:2px;box-sizing:border-box}
+.ft-doc-ico::after{content:"";position:absolute;right:-1px;top:-1px;width:5px;height:5px;background:#FAFCFE;border-left:1.5px solid #94A3B8;border-bottom:1.5px solid #94A3B8;border-radius:0 2px 0 0}
+.ft-file.on .ft-doc-ico{border-color:#3B82F6}
+.ft-file.on .ft-doc-ico::after{border-color:#3B82F6;background:#EAF2FF}
+.ft-fname{flex:1 1 auto;min-width:0;font-size:12px;line-height:18px;color:#526175;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ft-file.on .ft-fname{color:#1D4ED8}
+.ft-dot{flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:#AEB9C6}
+.ft-dot.ok{background:#22C55E}
+.ft-zoom{position:fixed;right:calc(14px + 0px);bottom:20px;display:flex;align-items:center;gap:2px;
+  background:#fff;border:1px solid #D8E1EB;border-radius:8px;box-shadow:0 2px 8px rgba(15,23,42,.08);padding:3px;z-index:30}
+.ft-zoom button{width:28px;height:24px;border:0;background:transparent;color:#526175;font-size:14px;cursor:pointer;border-radius:5px}
+.ft-zoom button:hover{background:#EEF4FB;color:#1D4ED8}
+.ft-zoom span{font-size:11px;color:#526175;min-width:38px;text-align:center}
+
+
+/* 修正旧样式冲突 v55 */
+.ft-files{display:block !important;width:100%}
+.ft-filelist{display:block !important;width:100%}
+.ft-file{display:flex !important;width:100% !important;max-width:none !important;background:none;padding:0 8px 0 14px;box-sizing:border-box}
+.ft-file:hover{background:#EEF4FB}
+.ft-file.on{background:#EAF2FF}
+.ft-file .ft-fname{display:block;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ft-files .ft-files{display:block}
+
+
+/* 节点块级修正 v56 */
+.ft-node{display:block !important;box-sizing:border-box}
+.ft-node .ft-head{display:flex !important}
+.ft-files{width:100% !important;box-sizing:border-box}
+.ft-filelist{width:100% !important}
