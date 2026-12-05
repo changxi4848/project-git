@@ -6329,17 +6329,29 @@ function renderSettingsPage(box) {
     + '<span class="pg-tip">天（0 = 永久）</span>'
     + '<button class="btn ghost small" id="pgcfg-retention-save">保存</button></div>'
     + '<div class="pg-tip" id="pgcfg-storage">读取中…</div>'
-    + '<div class="pg-page-row"><label>自动备份</label><select id="pgcfg-autobk" class="pg-mini"><option value="1">每次启动时自动备份（保留最近 7 份）</option><option value="0">关闭自动备份</option></select></div>'
-    + '<div class="pg-tip">备份逻辑：自动备份在每次服务启动时做一份；「立即备份」会生成数据库快照并把文件内容打包；恢复时用快照覆盖数据库（可同时恢复文件），旧库会自动另存一份。</div>';
+    + '<div class="pg-page-row"><label>自动备份</label><select id="pgcfg-autobk" class="pg-mini"><option value="1">开启（每天一份）</option><option value="0">关闭</option></select>'
+    + '<select id="pgcfg-autobk-days" class="pg-mini" style="width:110px"><option value="7">保留 7 天</option><option value="30">保留 30 天</option><option value="90">保留 90 天</option><option value="365">保留 1 年</option></select></div>'
+    + '<div class="pg-tip">自动备份按天存（app-日期.db），同一天多次重启不会多存；保留期外的每日备份会被清理，手动备份不会自动删除。</div>';
   fetch('/api/config/files', { credentials: 'same-origin' }).then((r) => r.json()).then((d) => {
     const inp = box.querySelector('#pgcfg-retention');
     if (inp) inp.value = d.retentionDays;
     const abkEl = box.querySelector('#pgcfg-autobk');
     if (abkEl && d.autoBackup != null) abkEl.value = d.autoBackup ? '1' : '0';
+    const abkDaysEl = box.querySelector('#pgcfg-autobk-days');
+    if (abkDaysEl && d.autoBackupDays) abkDaysEl.value = String(d.autoBackupDays);
     const el = box.querySelector('#pgcfg-storage');
     if (el) el.textContent = '磁盘剩余 ' + (d.diskFree ? (d.diskFree / 1073741824).toFixed(1) + ' GB' : '未知')
       + '　·　blob ' + (d.blobs ? d.blobs.c : 0) + ' 个（' + Math.round(((d.blobs && d.blobs.bytes) || 0) / 1024) + ' KB）';
   }).catch(() => {});
+  const abkDays = box.querySelector('#pgcfg-autobk-days');
+  if (abkDays) abkDays.onchange = async () => {
+    const r = await fetch('/api/config/files', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin', body: JSON.stringify({ autoBackupDays: Number(abkDays.value) }),
+    }).then((x) => x.json());
+    if (r.error) return toast(r.error);
+    toast('自动备份保留 ' + abkDays.value + ' 天');
+  };
   const abk = box.querySelector('#pgcfg-autobk');
   if (abk) abk.onchange = async () => {
     const r = await fetch('/api/config/files', {

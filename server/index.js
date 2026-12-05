@@ -119,7 +119,7 @@ if (restoreInfo && restoreInfo.ok) {
 const backupInfo = (function () {
   try {
     if (String(FILES.getSetting(db, 'auto_backup') || '1') === '0') return { skipped: true };
-    return BACKUP.dailyBackup(db, DB.DATA_DIR, 7);
+    return BACKUP.dailyBackup(db, DB.DATA_DIR, Number(FILES.getSetting(db, 'auto_backup_keep') || 30));
   } catch (e) { return { error: String(e.message || e) }; }
 })();
 
@@ -2706,12 +2706,18 @@ async function handleApi(req, res, url, user) {
         FILES.putSetting(db, 'auto_backup', b.autoBackup ? '1' : '0');
         DB.writeAudit(db, { user, action: 'config.auto_backup', after: { autoBackup: !!b.autoBackup } });
       }
+      if (b.autoBackupDays != null) {
+        const kd = Math.max(7, Math.min(365, Number(b.autoBackupDays) || 30));
+        FILES.putSetting(db, 'auto_backup_keep', String(kd));
+        DB.writeAudit(db, { user, action: 'config.auto_backup_keep', after: { days: kd } });
+      }
     }
     return sendJson(res, 200, {
       retentionDays: Number(FILES.getSetting(db, 'trash_retention_days') || 30),
       diskFree: FILES.diskFreeBytes(),
       blobs: db.prepare('SELECT COUNT(*) AS c, COALESCE(SUM(size),0) AS bytes FROM blobs').get(),
       autoBackup: String(FILES.getSetting(db, 'auto_backup') || '1') !== '0',
+      autoBackupDays: Number(FILES.getSetting(db, 'auto_backup_keep') || 30),
     });
   }
 
@@ -3652,6 +3658,21 @@ function gitSnapshot(projectId, message, user) {
     return PROJECTGIT.snapshot(db, FILES, projectId, message || '更新', user);
   } catch (e) { return { error: String(e.message || e) }; }
 }
+
+/* 每天自动备份：服务长期运行也会在跨天时补一份 */
+let __lastAutoBkDate = '';
+function autoBackupTick() {
+  try {
+    if (String(FILES.getSetting(db, 'auto_backup') || '1') === '0') return;
+    const d = new Date();
+    const ds = String(d.getFullYear()) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+    if (ds === __lastAutoBkDate) return;
+    __lastAutoBkDate = ds;
+    BACKUP.dailyBackup(db, DB.DATA_DIR, Number(FILES.getSetting(db, 'auto_backup_keep') || 30));
+  } catch (e) {}
+}
+setTimeout(autoBackupTick, 60 * 1000);
+setInterval(autoBackupTick, 10 * 60 * 1000);
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://' + (req.headers.host || HOST));
