@@ -2459,6 +2459,7 @@ async function handleApi(req, res, url, user) {
     const force = url.searchParams.get('force') === '1';
     const r = STRUCTURE.get(db, pid, { force });
     if (r && r.error) return sendJson(res, 400, r);
+    try { if (AUTH.can.write(user)) STRUCTURE.syncCards(db, pid, user); } catch (e) { console.error('[structure] syncCards', e); }
     return sendJson(res, 200, r);
   }
   if (p === '/api/files/tree') {

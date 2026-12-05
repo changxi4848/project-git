@@ -8713,6 +8713,7 @@ async function renderStructure(force) {
     if (data && !data.error) { __structData = data; __structProject = curProject; }
   }
   if (!data || data.error) { host.innerHTML = '<div class="sv-empty">结构分析失败：' + structEsc(data && data.error || '未知错误') + '</div>'; return; }
+  try { window.api.state().then(function (s) { S = s; renderTabs(); }); } catch (e) {}
   __structSelected = 'root';
   __structExpanded = {};
   __structPicked.length = 0;
@@ -8729,7 +8730,7 @@ async function renderStructure(force) {
     + '<button class="btn ghost small" id="sv-refresh">重新分析</button>'
     + '<span class="sv-tip">点模块看摘要/文件；Ctrl 多选后可向 AI 提问</span>'
     + '</div><div class="sv-body"><div class="sv-canvas" id="sv-canvas"><svg id="sv-edges"></svg></div>'
-    + '<aside class="sv-drawer hidden" id="sv-drawer"></aside></div>';
+    + '</div>';
   host.querySelector('#sv-refresh').onclick = () => { __structData = null; renderStructure(true); };
   paintStructureMap(data);
 }
@@ -8776,7 +8777,7 @@ function paintStructureMap(data) {
       selectStructNode(nd, ev.ctrlKey || ev.metaKey || ev.shiftKey);
     };
   });
-  paintStructDrawer(data, findStructNode(data.tree, __structSelected));
+  try { paintStructDrawer(data, findStructNode(data.tree, __structSelected)); } catch (e) {}
 }
 
 function findStructNode(n, id) {
@@ -8795,6 +8796,7 @@ function selectStructNode(nd, multi) {
   }
   try { updateAskMentions(); } catch (e) {}
   paintStructureMap(__structData);
+  try { showStructSectionDetail(findStructNode(__structData.tree, nd.id)); } catch (e) {}
 }
 
 function paintStructDrawer(data, nd) {
@@ -8820,6 +8822,38 @@ function paintStructDrawer(data, nd) {
   if (q) q.oninput = (e) => {
     const s = e.target.value.trim().toLowerCase();
     drawer.querySelectorAll('.sv-f').forEach((el) => { el.style.display = (!s || String(el.dataset.name || '').toLowerCase().indexOf(s) >= 0) ? 'block' : 'none'; });
+  };
+}
+
+
+/* 结构节点 → 右侧「详情」面板 */
+function showStructSectionDetail(nd) {
+  if (!nd) return;
+  try { switchRight('detail'); } catch (e) {}
+  const title = document.getElementById('p-title');
+  const meta = document.getElementById('p-meta');
+  const body = document.getElementById('p-body');
+  if (!title || !body) return;
+  title.textContent = nd.title || '未命名部分';
+  const st = nd.counts || { total: (nd.files || []).length, parseable: 0 };
+  const proj = (S.projects || []).find((p) => p.id === curProject);
+  if (meta) meta.textContent = [proj ? proj.name : '', nd.folder || '项目根', st.total + ' 个文件', '可解析 ' + (st.parseable || 0)].filter(Boolean).join('　·　');
+  let h = '';
+  if (nd.summary) h += '<div class="sv-sum">' + structEsc(nd.summary) + '</div>';
+  (nd.keyPoints || []).forEach((k) => { h += '<div class="sv-kp">' + structEsc(k.text) + '<span class="sv-src">来源：' + structEsc(k.source) + '</span></div>'; });
+  h += '<div style="margin-top:10px"><input class="sv-q" id="p-struct-q" placeholder="搜索这 ' + st.total + ' 个文件…"></div>';
+  h += '<div class="sv-flist" id="p-struct-files">';
+  (nd.files || []).forEach((f) => {
+    h += '<div class="sv-f" data-name="' + structEsc(f.name) + '"><span class="sv-fn" title="' + structEsc(f.path) + '">' + structEsc(f.name) + '</span>'
+      + '<span class="sv-fb ' + (f.parseable ? 'ok' : '') + '">' + (f.parseable ? '文本' : '二进制') + '</span>'
+      + (f.excerpt ? '<span class="sv-fx">' + structEsc(f.excerpt.slice(0, 100)) + '</span>' : '') + '</div>';
+  });
+  h += '</div>';
+  body.innerHTML = h;
+  const q = body.querySelector('#p-struct-q');
+  if (q) q.oninput = (e) => {
+    const s = e.target.value.trim().toLowerCase();
+    body.querySelectorAll('.sv-f').forEach((el) => { el.style.display = (!s || String(el.dataset.name || '').toLowerCase().indexOf(s) >= 0) ? 'block' : 'none'; });
   };
 }
 

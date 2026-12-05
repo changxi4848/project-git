@@ -268,4 +268,59 @@ function evidence(db, projectId, ids, question) {
   return out;
 }
 
-module.exports = { init, get, build, evidence, signature };
+/* 结构节点 → 真实卡片（文件都能通过卡片找到；幂等） */
+function syncCards(db, projectId, user) {
+  const DB = require('./db');
+  const FILES = require('./files');
+  const data = get(db, projectId);
+  if (!data || data.error) return { error: data && data.error || '结构分析失败' };
+  const crypto = require('crypto');
+  const typeOf = (title) => {
+    if (/(需求|方案|策略|计划|规划|排期)/.test(title)) return 'plan';
+    if (/(决策|评审|复盘|结论)/.test(title)) return 'decision';
+    if (/(交付|成果|验收)/.test(title)) return 'output';
+    if (/(数据|报表|指标)/.test(title)) return 'data';
+    if (/(代码|研发|实现)/.test(title)) return 'code';
+    return 'doc';
+  };
+  let cards = 0, links = 0;
+  const sections = data.tree.children || [];
+  sections.forEach((sec) => {
+    const nodeId = 'n_struct_' + crypto.createHash('sha1').update(projectId + '|' + sec.id).digest('hex').slice(0, 10);
+    const exist = DB.getNode(db, nodeId);
+    const node = {
+      id: nodeId, project: projectId, type: typeOf(sec.title), title: sec.title,
+      summary: sec.summary || '', content_at: (exist && exist.content_at) || new Date().toISOString().slice(0, 10),
+      status: 'active', confidence: 1, auto: true, placement: 'grow', branch: 'main',
+      parents: [], parent: null,
+      extra: Object.assign({}, (exist && exist.extra) || {}, {
+        structure: true, sectionId: sec.id, folder: sec.folder, keyPoints: sec.keyPoints || [],
+        counts: sec.counts || null,
+      }),
+      resourceIds: [],
+    };
+    const ids = [];
+    (sec.files || []).forEach((f) => {
+      const file = FILES.getFile(db, f.id);
+      if (!file) return;
+      let rid = db.prepare('SELECT id FROM resources WHERE file_id = ? LIMIT 1').get(file.id);
+      rid = rid && rid.id;
+      if (!rid) {
+        rid = 'r_' + crypto.createHash('sha1').update(file.id + projectId).digest('hex').slice(0, 12);
+        const json = { id: rid, project: projectId, absPath: FILES.blobPath(file.sha256), relPath: file.path, name: file.name, ext: FILES.extOf(file.name), size: file.size, mtime: Date.now(), sha256: file.sha256, origin: 'structure', createdAt: Date.now(), fileId: file.id };
+        db.prepare('INSERT OR REPLACE INTO resources (id, project_id, json, file_id) VALUES (?, ?, ?, ?)').run(rid, projectId, JSON.stringify(json), file.id);
+      }
+      ids.push(rid);
+      const refId = 'rf_' + crypto.createHash('sha1').update(rid + '|' + nodeId).digest('hex').slice(0, 12);
+      const ref = { id: refId, projectId, nodeId, resourceId: rid, locator: { kind: 'whole' }, excerpt: '', createdAt: Date.now() };
+      db.prepare('INSERT OR REPLACE INTO refs (id, project_id, node_id, resource_id, json) VALUES (?, ?, ?, ?, ?)').run(refId, projectId, nodeId, rid, JSON.stringify(ref));
+      links++;
+    });
+    node.resourceIds = Array.from(new Set(ids));
+    DB.upsertNode(db, node, user || null);
+    cards++;
+  });
+  return { ok: true, cards, links };
+}
+
+module.exports = { init, get, build, evidence, signature, syncCards };
