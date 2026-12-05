@@ -2730,3 +2730,58 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 /* 最近改动列宽最终 v45 */
 #panel .recent-row, .recent-row{grid-template-columns:56px 80px minmax(0,1fr) 50px 32px !important}
 #panel .recent-row > button, .recent-row > button{font-size:10px !important; padding:0 2px !important}
+
+
+/* 结构图 v46 */
+.struct-view{position:absolute;left:0;right:0;top:0;bottom:0;z-index:20;background:
+  radial-gradient(circle at 1px 1px, rgba(120,145,175,.13) 1px, transparent 0) 0 0/22px 22px, #F2F5F9;
+  display:flex;flex-direction:column}
+.struct-view.hidden{display:none}
+.sv-empty{padding:30px;color:var(--v5-ink3);font-size:12px}
+.sv-head{height:42px;flex:0 0 42px;display:flex;align-items:center;gap:12px;padding:0 12px;background:#fff;border-bottom:1px solid var(--v5-line)}
+.sv-title{font-size:13px;white-space:nowrap}
+.sv-stat{font-size:11px;color:var(--v5-ink3);white-space:nowrap}.sv-stat b{color:var(--v5-ink);font-size:12px}
+.sv-tip{font-size:10.5px;color:var(--v5-ink3);white-space:nowrap}
+.sv-body{flex:1;display:flex;min-height:0}
+.sv-canvas{flex:1;overflow:auto;position:relative}
+#sv-nodes{position:absolute;left:0;top:0}
+.sv-node{position:absolute;border-radius:9px;background:#fff;border:1px solid var(--v5-line);cursor:pointer;
+  box-shadow:0 1px 2px rgba(20,40,70,.04);transition:box-shadow .12s,border-color .12s;overflow:hidden}
+.sv-node:hover{box-shadow:0 6px 18px rgba(20,40,70,.10);border-color:#A9C4E4}
+.sv-node.on{border-color:#1A6BD1;box-shadow:0 0 0 2px rgba(26,107,209,.16),0 6px 18px rgba(20,40,70,.10)}
+.sv-node .sv-bar{position:absolute;left:0;top:0;bottom:0;width:3px;background:#1A6BD1;opacity:.55}
+.sv-node .sv-bd{padding:8px 10px 6px 14px}
+.sv-node .sv-t{font-size:12.5px;font-weight:700;line-height:1.3;margin-bottom:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sv-node .sv-m{font-size:10px;color:var(--v5-ink3);white-space:nowrap}
+.sv-node.root{background:#16283F;border-color:#16283F;color:#fff}
+.sv-node.root .sv-bar{display:none}
+.sv-node.root .sv-t{font-size:14px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;margin-bottom:3px}
+.sv-node.root .sv-m{color:#9FB4CC}
+.sv-node.child .sv-t{font-size:11.5px;font-weight:600}
+.sv-node.child{background:#FAFCFF}
+.sv-toggle{position:absolute;right:5px;top:5px;font-size:9px;color:#6D7E92;background:#EEF3FA;border-radius:8px;padding:0 4px}
+.sv-drawer{width:340px;flex:0 0 340px;border-left:1px solid var(--v5-line);background:#fff;overflow:auto}
+.sv-dh{padding:12px 14px 8px;border-bottom:1px solid #EEF2F7;display:flex;flex-direction:column;gap:2px}
+.sv-dh b{font-size:14px}
+.sv-hint{font-size:10.5px;color:var(--v5-ink3);word-break:break-all}
+.sv-db{padding:10px 14px 20px}
+.sv-sum{font-size:11.5px;color:var(--v5-ink2);line-height:1.55;background:#F7FAFE;border:1px solid #E8EFF7;border-radius:8px;padding:7px 9px;margin-bottom:6px}
+.sv-kp{font-size:11.5px;color:var(--v5-ink2);border-left:2px solid #1A6BD1;padding:3px 0 3px 8px;margin:6px 0}
+.sv-src{display:block;font-size:9.5px;color:var(--v5-ink3);word-break:break-all}
+.sv-q{width:100%;padding:7px 9px;border:1px solid var(--v5-line);border-radius:7px;margin:8px 0;font-size:12px;outline:none;box-sizing:border-box}
+.sv-q:focus{border-color:#9BB0C9}
+.sv-flist{display:flex;flex-direction:column}
+.sv-f{padding:6px 0;border-bottom:1px dashed #EEF2F7;font-size:11px}
+.sv-fn{font-size:11.5px;color:var(--v5-ink);word-break:break-all}
+.sv-fb{display:inline-block;font-size:9px;padding:0 4px;border-radius:4px;background:#EEF3F9;color:var(--v5-ink3);margin-left:5px}
+.sv-fb.ok{background:#E9F5EE;color:#2F7D55}
+.sv-fx{display:block;color:var(--v5-ink3);font-size:9.5px;margin-top:2px;line-height:1.45}
+
+
+/* 结构图抽屉改为覆盖层 v47 */
+.sv-body{position:relative}
+.sv-drawer{position:absolute;right:0;top:0;bottom:0;width:330px;z-index:6;border-left:1px solid var(--v5-line);background:#fff;
+  box-shadow:-8px 0 24px rgba(20,40,70,.10)}
+.sv-drawer.hidden{display:none}
+.sv-close{position:absolute;right:10px;top:8px;cursor:pointer;color:#98A5B1;font-size:13px}
+.sv-close:hover{color:#1A6BD1}

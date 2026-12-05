@@ -556,6 +556,20 @@ async function askWithModel(cfg, question, onEvent) {
       }
     }
   } catch (e) {}
+  // 结构图里选中的部分：证据包
+  try {
+    const ev = opts && opts.evidence;
+    if (ev && ev.nodes && ev.nodes.length) {
+      const lines = ev.nodes.map((n) => '【' + n.title + '】' + (n.summary || '') + '（' + (n.counts ? n.counts.total : 0) + ' 个文件，可解析 ' + (n.counts ? n.counts.parseable : 0) + '）')
+        .concat((ev.nodes || []).flatMap((n) => (n.keyPoints || []).map((k) => '- ' + k.text + '（来源：' + k.source + '）')));
+      let ctx = '用户在项目结构图中选中了这些部分，回答必须基于下面的证据，并给出来源文件：\n' + lines.join('\n');
+      if (ev.excerpts && ev.excerpts.length) {
+        ctx += '\n\n相关正文片段：\n' + ev.excerpts.slice(0, 12).map((e) => '- ' + e.file + '：' + e.text).join('\n');
+      }
+      ctx += '\n\n文件清单：\n' + (ev.nodes || []).map((n) => n.title + '：' + (n.files || []).slice(0, 20).map((f) => f.path).join('、')).join('\n');
+      messages.push({ role: 'system', content: ctx.slice(0, 12000) });
+    }
+  } catch (e) {}
   // 流程图里选中的卡片：作为优先上下文
   try {
     const picks = (opts && Array.isArray(opts.cards)) ? opts.cards.slice(0, 20) : [];
@@ -755,6 +769,18 @@ async function ask(question, onEvent, opts) {
       return { ok: true, ...fb, mode: '本地兜底（模型暂时不可用）', error: String((e && e.message) || e), ms: Date.now() - started };
     }
   }
+  try {
+    const ev = opts && opts.evidence;
+    if (ev && ev.nodes && ev.nodes.length) {
+      const parts = [];
+      ev.nodes.forEach((n) => {
+        parts.push('【' + n.title + '】（' + (n.counts ? n.counts.total : 0) + ' 个文件）' + (n.summary || ''));
+        (n.keyPoints || []).slice(0, 3).forEach((k) => parts.push('- ' + k.text + '（来源：' + k.source + '）'));
+        if (n.files && n.files.length) parts.push('文件：' + n.files.slice(0, 8).map((f) => f.name).join('、') + (n.files.length > 8 ? ' 等' : ''));
+      });
+      return { ok: true, answer: parts.join('\n'), citations: [], trace: [], mode: '离线证据（模型不可用，直接读文件结构）', ms: Date.now() - started };
+    }
+  } catch (e) {}
   const r = askLocal(question);
   return { ok: true, ...r, ms: Date.now() - started };
 }

@@ -44,6 +44,7 @@ async function boot() {
   const first = S.projects.find((p) => S.nodes.some((n) => n.project === p.id && n.status !== 'deleted'));
   curProject = (S.projects.find((p) => p.id === 'p_relay') || first || S.projects[0] || {}).id;
   renderTabs(); resize(); rebuild();
+  try { activateTab(activeTab); } catch (e) {}
   window.addEventListener('resize', () => { resize(); draw(); });
   installAI();
 }
@@ -116,6 +117,7 @@ function setProject(id) {
   try { if (restoreCam()) draw(); } catch (e) {}
   try { if (String((document.getElementById('p-title') || {}).textContent || '') === '最近改动') renderRecent(!!window.__PG_RECENT_ALL__); } catch (e) {}
   try { onProjectSwitched(); } catch (e) {}
+  if (activeTab === 'structure') { try { renderStructure(); } catch (e) {} }
 }
 
 /* ================= 布局（固定、确定性） ================= */
@@ -892,16 +894,32 @@ function updateAskMentions() {
     if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
     else ask.appendChild(box);
   }
-  const ids = Array.from(selectedSet);
-  const nodes = ids.map((id) => (S.nodes || []).find((x) => x.id === id)).filter(Boolean);
-  const key = nodes.map((x) => x.id).join(',');
+  const cardNodes = Array.from(selectedSet).map((id) => (S.nodes || []).find((x) => x.id === id)).filter(Boolean);
+  const structs = (window.__PG_STRUCT_PICKED__ || []).slice();
+  const key = cardNodes.map((x) => 'c:' + x.id).join(',') + '|' + structs.map((x) => 's:' + x.id).join(',');
   if (box.dataset.key === key) return;
   box.dataset.key = key;
-  box.innerHTML = nodes.map((x) => '<span class="ask-mention" data-id="' + esc2(x.id) + '" title="点击取消选中">@' + esc2(x.title || '卡片') + ' ×</span>').join('');
-  box.querySelectorAll('[data-id]').forEach((el) => {
-    el.onclick = () => { selectedSet.delete(el.dataset.id); if (selected === el.dataset.id) selected = null; draw(); updateAskMentions(); updateSelStatus(); };
+  let html = '';
+  cardNodes.forEach((x) => { html += '<span class="ask-mention" data-kind="card" data-id="' + esc2(x.id) + '" title="点击取消选中">@' + esc2(x.title || '卡片') + ' ×</span>'; });
+  structs.forEach((x) => { html += '<span class="ask-mention" data-kind="struct" data-id="' + esc2(x.id) + '" title="点击取消选中">@' + esc2(x.title || '部分') + ' ×</span>'; });
+  box.innerHTML = html;
+  box.querySelectorAll('[data-kind]').forEach((el) => {
+    el.onclick = () => {
+      if (el.dataset.kind === 'card') {
+        selectedSet.delete(el.dataset.id);
+        if (selected === el.dataset.id) selected = null;
+        try { draw(); } catch (e) {}
+      } else {
+        const arr = window.__PG_STRUCT_PICKED__ || [];
+        const i = arr.findIndex((x) => x.id === el.dataset.id);
+        if (i >= 0) arr.splice(i, 1);
+        if (__structSelected === el.dataset.id) __structSelected = arr.length ? arr[arr.length - 1].id : 'root';
+        if (activeTab === 'structure' && __structData) { try { paintStructureMap(__structData); } catch (e) {} }
+      }
+      updateAskMentions(); updateSelStatus();
+    };
   });
-  box.style.display = nodes.length ? 'flex' : 'none';
+  box.style.display = (cardNodes.length || structs.length) ? 'flex' : 'none';
 }
 function updateSelStatus() {
   const selEl = document.getElementById('st-sel');
@@ -1386,6 +1404,7 @@ async function submitAsk() {
   const input = $('#ask-input');
   let q = (input.value || '').trim();
   const picked = Array.from(selectedSet).map((id) => (S.nodes || []).find((x) => x.id === id)).filter(Boolean);
+  const pickedStruct = (window.__PG_STRUCT_PICKED__ || []).slice();
   if (!q && picked.length) q = '请结合我选中的这些卡片说明一下当前情况。';
   if (!q) return;
   input.value = '';
@@ -1399,7 +1418,8 @@ async function submitAsk() {
   const qEl = document.createElement('div');
   qEl.className = 'ask-q';
   qEl.innerHTML = '<span class="ask-q-text">' + esc2(q) + '</span>'
-    + picked.map((x) => '<span class="ask-q-card">@' + esc2(x.title || '卡片') + '</span>').join('');
+    + picked.map((x) => '<span class="ask-q-card">@' + esc2(x.title || '卡片') + '</span>').join('')
+    + pickedStruct.map((x) => '<span class="ask-q-card">@' + esc2(x.title || '部分') + '</span>').join('');
   body.appendChild(qEl);
 
   const waitEl = document.createElement('div');
@@ -1905,8 +1925,11 @@ function openFileTab(f) {
 }
 
 /* ================= 标签页 ================= */
-let tabList = [{ kind: 'graph', key: 'graph', title: '流程图', closable: false }];
-let activeTab = 'graph';
+let tabList = [
+  { kind: 'structure', key: 'structure', title: '结构图', closable: false },
+  { kind: 'graph', key: 'graph', title: '流程图', closable: false },
+];
+let activeTab = 'structure';
 
 function renderTabbar() {
   const bar = document.getElementById('tabbar');
@@ -1916,7 +1939,7 @@ function renderTabbar() {
     const el = document.createElement('div');
     el.className = 'ftab' + (t.key === activeTab ? ' on' : '');
     el.dataset.kind = t.kind;
-    el.innerHTML = '<span class="ic">' + (t.kind === 'graph' ? '⌘' : '▤') + '</span><span class="nm">' + esc2(t.title) + '</span>' +
+    el.innerHTML = '<span class="ic">' + (t.kind === 'structure' ? '◈' : (t.kind === 'graph' ? '⌘' : '▤')) + '</span><span class="nm">' + esc2(t.title) + '</span>' +
       (t.closable ? '<span class="x">×</span>' : '');
     el.onclick = (e) => {
       if (e.target.classList.contains('x')) { closeTab(t.key); return; }
@@ -1933,6 +1956,15 @@ function activateTab(key) {
   renderTabbar();
   const cv = document.getElementById('c');
   const pv = document.getElementById('preview');
+  const sv = document.getElementById('struct-view');
+  if (sv) sv.classList.toggle('hidden', t.kind !== 'structure');
+  if (t.kind === 'structure') {
+    if (cv) cv.style.visibility = 'hidden';
+    if (pv) pv.classList.add('hidden');
+    try { if (window.__PG_STRUCT_PICKED__ && window.__PG_STRUCT_PICKED__.length) { window.__PG_STRUCT_PICKED__ = []; if (typeof updateAskMentions === 'function') updateAskMentions(); } } catch (e) {}
+    try { renderStructure(); } catch (e) {}
+    return;
+  }
   if (t.kind === 'graph') {
     if (cv) cv.style.visibility = 'visible';
     if (pv) pv.classList.add('hidden');
@@ -4273,7 +4305,13 @@ async function askStream(q, onEvent) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'same-origin',
-    body: JSON.stringify({ q: q, model: ((document.getElementById('composer-model') || {}).value || ''), cards: Array.from(selectedSet) }),
+    body: JSON.stringify({
+      q: q,
+      model: ((document.getElementById('composer-model') || {}).value || ''),
+      cards: Array.from(selectedSet),
+      structure: (window.__PG_STRUCT_PICKED__ || []).map((x) => x.id),
+      structureProject: curProject,
+    }),
   });
   if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
   const reader = r.body.getReader();
@@ -8595,3 +8633,197 @@ const __pgFilesSync = (function () {
   return { tick, reset() { lastSig = ''; } };
 })();
 window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
+
+
+/* ================= 结构图（思维导图视图） ================= */
+let __structData = null;
+let __structProject = null;
+let __structSelected = '';
+let __structExpanded = {};
+let __structPicked = [];
+window.__PG_STRUCT_PICKED__ = __structPicked;
+
+function structEsc(s) { return String(s == null ? '' : s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+
+function structLayout(data) {
+  const modules = data.tree.children || [];
+  const left = [], right = [];
+  modules.forEach((m, i) => ((i % 2) ? left : right).push(m));
+  const NODE_W = 190, NODE_H = 54, CH_W = 156, CH_H = 42, ROOT_W = 220, ROOT_H = 68, SIDE = 120, GAP = 18, CH_GAP = 8;
+  function sideH(arr) {
+    let h = 0;
+    arr.forEach((m) => {
+      h += NODE_H + GAP;
+      if (__structExpanded[m.id] && (m.children || []).length) h += m.children.length * (CH_H + CH_GAP) + 6;
+    });
+    return h;
+  }
+  const hL = sideH(left), hR = sideH(right);
+  const totalH = Math.max(hL, hR, ROOT_H) + 60;
+  const rootX = 30, rootY = Math.round(totalH / 2 - ROOT_H / 2);
+  const rightX = rootX + ROOT_W + SIDE;
+  const leftX = rootX - SIDE - NODE_W;
+  const nodes = [], lines = [];
+  nodes.push({ n: data.tree, x: rootX, y: rootY, w: ROOT_W, h: ROOT_H, cls: 'root' });
+  function place(arr, isLeft) {
+    if (!arr.length) return;
+    const heights = arr.map((m) => NODE_H + (__structExpanded[m.id] && (m.children || []).length ? m.children.length * (CH_H + CH_GAP) + 6 : 0));
+    const total = heights.reduce((a, b) => a + b, 0) + (arr.length - 1) * GAP;
+    let y = Math.round(totalH / 2 - total / 2);
+    arr.forEach((m) => {
+      const x = isLeft ? leftX : rightX;
+      nodes.push({ n: m, x, y, w: NODE_W, h: NODE_H, cls: 'mod' });
+      lines.push({ x1: isLeft ? rootX : rootX + ROOT_W, y1: rootY + ROOT_H / 2, x2: isLeft ? x + NODE_W : x, y2: y + NODE_H / 2 });
+      if (__structExpanded[m.id] && (m.children || []).length) {
+        let cy = y + NODE_H + 6;
+        m.children.forEach((c) => {
+          const cw = CH_W;
+          const cx = isLeft ? x - SIDE + (NODE_W - CH_W) : x + NODE_W + SIDE - (NODE_W - CH_W);
+          nodes.push({ n: c, x: cx, y: cy, w: cw, h: CH_H, cls: 'child' });
+          lines.push({ x1: isLeft ? x : x + NODE_W, y1: y + NODE_H / 2, x2: isLeft ? cx + cw : cx, y2: cy + CH_H / 2 });
+          cy += CH_H + CH_GAP;
+        });
+      }
+      y += NODE_H + GAP + (__structExpanded[m.id] && (m.children || []).length ? m.children.length * (CH_H + CH_GAP) + 6 : 0);
+    });
+  }
+  place(right, false); place(left, true);
+  let minX = 1e9, minY = 1e9, maxX = 0, maxY = 0;
+  nodes.forEach((o) => { minX = Math.min(minX, o.x); minY = Math.min(minY, o.y); maxX = Math.max(maxX, o.x + o.w); maxY = Math.max(maxY, o.y + o.h); });
+  const dx = minX < 0 ? -minX + 24 : 24, dy = minY < 0 ? -minY + 24 : 24;
+  nodes.forEach((o) => { o.x += dx; o.y += dy; });
+  lines.forEach((l) => { l.x1 += dx; l.x2 += dx; l.y1 += dy; l.y2 += dy; });
+  return { nodes, lines, w: maxX - minX + 48, h: maxY - minY + 48 };
+}
+
+async function renderStructure(force) {
+  const host = document.getElementById('struct-view');
+  if (!host) return;
+  if (!curProject) {
+    host.innerHTML = '<div class="sv-empty">先在左侧选择一个项目</div>';
+    return;
+  }
+  host.innerHTML = '<div class="sv-empty">正在分析项目结构…</div>';
+  let data = null;
+  if (!force && __structData && __structProject === curProject) data = __structData;
+  if (!data) {
+    try {
+      data = await fetch('/api/projects/' + encodeURIComponent(curProject) + '/structure' + (force ? '?force=1' : ''), { credentials: 'same-origin' }).then((r) => r.json());
+    } catch (e) { data = { error: String(e.message || e) }; }
+    if (data && !data.error) { __structData = data; __structProject = curProject; }
+  }
+  if (!data || data.error) { host.innerHTML = '<div class="sv-empty">结构分析失败：' + structEsc(data && data.error || '未知错误') + '</div>'; return; }
+  __structSelected = 'root';
+  __structExpanded = {};
+  __structPicked.length = 0;
+  try { updateAskMentions(); } catch (e) {}
+
+  const st = data.stats || {};
+  host.innerHTML = '<div class="sv-head">'
+    + '<b class="sv-title">' + structEsc(data.project.name) + ' · 项目结构</b>'
+    + '<span class="sv-stat">文件 <b>' + (st.files || 0) + '</b></span>'
+    + '<span class="sv-stat">可解析 <b>' + (st.parseable || 0) + '</b></span>'
+    + '<span class="sv-stat">模块 <b>' + (st.modules || 0) + '</b></span>'
+    + '<span class="sv-stat">单模块最多 <b>' + (st.maxModuleFiles || 0) + '</b> 文件</span>'
+    + '<span class="grow"></span>'
+    + '<button class="btn ghost small" id="sv-refresh">重新分析</button>'
+    + '<span class="sv-tip">点模块看摘要/文件；Ctrl 多选后可向 AI 提问</span>'
+    + '</div><div class="sv-body"><div class="sv-canvas" id="sv-canvas"><svg id="sv-edges"></svg></div>'
+    + '<aside class="sv-drawer hidden" id="sv-drawer"></aside></div>';
+  host.querySelector('#sv-refresh').onclick = () => { __structData = null; renderStructure(true); };
+  paintStructureMap(data);
+}
+
+function structNodeHtml(o) {
+  const nd = o.n;
+  const count = (nd.counts && nd.counts.total != null) ? nd.counts.total : ((nd.files || []).length);
+  const kids = (nd.children || []).length;
+  const picked = __structPicked.some((x) => x.id === nd.id);
+  const sel = __structSelected === nd.id || picked;
+  const cls = 'sv-node ' + (o.cls === 'root' ? 'root' : (o.cls === 'child' ? 'child' : 'mod')) + (sel ? ' on' : '');
+  const toggle = kids ? '<span class="sv-toggle">' + (__structExpanded[nd.id] ? '▾' : '▸') + kids + '</span>' : '';
+  return '<div class="' + cls + '" data-id="' + structEsc(nd.id) + '" title="' + structEsc(nd.summary || '') + '" style="left:0;top:0;width:' + o.w + 'px;height:' + o.h + 'px">'
+    + '<span class="sv-bar"></span><div class="sv-bd"><div class="sv-t">' + structEsc(nd.title) + '</div>'
+    + '<div class="sv-m">' + count + ' 个文件' + (kids ? ' · ' + kids + ' 个子项' : '') + '</div></div>' + toggle + '</div>';
+}
+
+function paintStructureMap(data) {
+  const canvas = document.getElementById('sv-canvas');
+  const drawer = document.getElementById('sv-drawer');
+  if (!canvas) return;
+  const L = structLayout(data);
+  canvas.style.width = L.w + 'px';
+  canvas.style.height = L.h + 'px';
+  let svg = '<svg width="' + L.w + '" height="' + L.h + '" style="position:absolute;left:0;top:0;overflow:visible">';
+  L.lines.forEach((l) => {
+    const mid = (l.x1 + l.x2) / 2;
+    svg += '<path d="M ' + l.x1 + ' ' + l.y1 + ' C ' + mid + ' ' + l.y1 + ', ' + mid + ' ' + l.y2 + ', ' + l.x2 + ' ' + l.y2 + '" fill="none" stroke="#C9D5E3" stroke-width="1.5"/>';
+  });
+  svg += '</svg>';
+  canvas.innerHTML = svg + '<div id="sv-nodes"></div>';
+  const holder = canvas.querySelector('#sv-nodes');
+  holder.innerHTML = L.nodes.map(structNodeHtml).join('');
+  L.nodes.forEach((o, i) => {
+    const el = holder.children[i];
+    if (!el) return;
+    el.style.left = o.x + 'px'; el.style.top = o.y + 'px';
+    el.onclick = (ev) => {
+      ev.stopPropagation();
+      const nd = o.n;
+      if (o.cls === 'mod' && (nd.children || []).length) {
+        __structExpanded[nd.id] = !__structExpanded[nd.id];
+      }
+      selectStructNode(nd, ev.ctrlKey || ev.metaKey || ev.shiftKey);
+    };
+  });
+  paintStructDrawer(data, findStructNode(data.tree, __structSelected));
+}
+
+function findStructNode(n, id) {
+  if (n.id === id) return n;
+  for (const c of n.children || []) { const r = findStructNode(c, id); if (r) return r; }
+  return null;
+}
+function selectStructNode(nd, multi) {
+  if (multi) {
+    const idx = __structPicked.findIndex((x) => x.id === nd.id);
+    if (idx >= 0) { __structPicked.splice(idx, 1); __structSelected = __structPicked.length ? __structPicked[__structPicked.length - 1].id : 'root'; }
+    else { __structPicked.push({ id: nd.id, title: nd.title }); __structSelected = nd.id; }
+  } else {
+    __structPicked.length = 0;
+    __structSelected = nd.id;
+  }
+  try { updateAskMentions(); } catch (e) {}
+  paintStructureMap(__structData);
+}
+
+function paintStructDrawer(data, nd) {
+  const drawer = document.getElementById('sv-drawer');
+  if (!drawer || !nd) return;
+  drawer.classList.remove('hidden');
+  const files = nd.files || [];
+  let h = '<div class="sv-dh"><span class="sv-close" id="sv-close">✕</span><b>' + structEsc(nd.title) + '</b>'
+    + '<span class="sv-hint">' + structEsc(nd.folder || '项目根') + ' · ' + files.length + ' 个文件</span></div><div class="sv-db">';
+  if (nd.summary) h += '<div class="sv-sum">' + structEsc(nd.summary) + '</div>';
+  (nd.keyPoints || []).slice(0, 4).forEach((k) => { h += '<div class="sv-kp">' + structEsc(k.text) + '<span class="sv-src">来源：' + structEsc(k.source) + '</span></div>'; });
+  h += '<input class="sv-q" id="sv-q" placeholder="搜索这 ' + files.length + ' 个文件…"><div class="sv-flist" id="sv-fl">';
+  files.forEach((f) => {
+    h += '<div class="sv-f" data-name="' + structEsc(f.name) + '"><span class="sv-fn" title="' + structEsc(f.path) + '">' + structEsc(f.name) + '</span>'
+      + '<span class="sv-fb ' + (f.parseable ? 'ok' : '') + '">' + (f.parseable ? '文本' : '二进制') + '</span>'
+      + (f.excerpt ? '<span class="sv-fx">' + structEsc(f.excerpt.slice(0, 90)) + '</span>' : '') + '</div>';
+  });
+  h += '</div></div>';
+  drawer.innerHTML = h;
+  const closeBtn = drawer.querySelector('#sv-close');
+  if (closeBtn) closeBtn.onclick = () => drawer.classList.add('hidden');
+  const q = drawer.querySelector('#sv-q');
+  if (q) q.oninput = (e) => {
+    const s = e.target.value.trim().toLowerCase();
+    drawer.querySelectorAll('.sv-f').forEach((el) => { el.style.display = (!s || String(el.dataset.name || '').toLowerCase().indexOf(s) >= 0) ? 'block' : 'none'; });
+  };
+}
+
+/* 结构选中 → 聊天框 @ 标签 */
+function updateStructMentions() {
+  try { updateAskMentions(); } catch (e) {}
+}

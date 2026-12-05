@@ -19,6 +19,7 @@ const ZIP = require('./zip');
 const AI = require('./ai-tools');
 const PROJECTGIT = require('./project-git');
 const TREE = require('./tree-logic');
+const STRUCTURE = require('./structure');
 const qa = require('../desktop/qa');
 const engine = require('../desktop/engine');
 const TPL = require('../desktop/export-template');
@@ -90,6 +91,7 @@ const db = DB.open();
 const imported = DB.importLegacy(db);
 const seeded = AUTH.seedAdmin(db);
 FILES.init(process.env.PG_DATA_DIR ? path.resolve(process.env.PG_DATA_DIR) : path.join(__dirname, 'data'));
+try { STRUCTURE.init(process.env.PG_DATA_DIR ? path.resolve(process.env.PG_DATA_DIR) : path.join(__dirname, 'data')); } catch (e) {}
 FILES.ensure(db);
 try { PROJECTGIT.ensure(db); } catch (e) {}
 // 清理历史脏数据：已删除文件残留的资源与引用
@@ -2451,6 +2453,14 @@ async function handleApi(req, res, url, user) {
     DB.writeAudit(db, { user, action: 'project.git.restore', projectId: pid, after: { hash: r.hash, added: r.added, updated: r.updated, removed: r.removed } });
     return sendJson(res, 200, r);
   }
+  if (/^\/api\/projects\/[^/]+\/structure$/.test(p) && req.method === 'GET') {
+    if (!PERMS.can(user, 'file.download')) return sendJson(res, 403, { error: '没有权限' });
+    const pid = decodeURIComponent(p.split('/')[3]);
+    const force = url.searchParams.get('force') === '1';
+    const r = STRUCTURE.get(db, pid, { force });
+    if (r && r.error) return sendJson(res, 400, r);
+    return sendJson(res, 200, r);
+  }
   if (p === '/api/files/tree') {
     const pid = String(url.searchParams.get('project') || '');
     if (!PERMS.can(user, 'file.download')) return sendJson(res, 403, { error: '没有查看文件的权限' });
@@ -2909,7 +2919,13 @@ async function handleApi(req, res, url, user) {
     const send = (obj) => { try { res.write('data: ' + JSON.stringify(obj) + '\n\n'); } catch (e) {} };
     send({ type: 'start' });
     try {
-      const r = await qa.ask(q, (ev) => send(ev), { model: b.model ? String(b.model) : '', cards: Array.isArray(b.cards) ? b.cards.slice(0, 30) : [] });
+      let evidence = null;
+      try {
+        if (Array.isArray(b.structure) && b.structure.length && b.structureProject) {
+          evidence = STRUCTURE.evidence(db, String(b.structureProject), b.structure.slice(0, 8), q);
+        }
+      } catch (e) {}
+      const r = await qa.ask(q, (ev) => send(ev), { model: b.model ? String(b.model) : '', cards: Array.isArray(b.cards) ? b.cards.slice(0, 30) : [], evidence });
       send({ type: 'done', result: r });
     } catch (e) {
       send({ type: 'error', error: String(e.message || e) });
@@ -2921,7 +2937,13 @@ async function handleApi(req, res, url, user) {
     const b = await readJson(req);
     const q = String(b.q || '').trim();
     if (!q) return sendJson(res, 400, { error: '缺少问题' });
-    try { return sendJson(res, 200, await qa.ask(q, null, { model: b.model ? String(b.model) : '', cards: Array.isArray(b.cards) ? b.cards.slice(0, 30) : [] })); }
+    let evidence2 = null;
+    try {
+      if (Array.isArray(b.structure) && b.structure.length && b.structureProject) {
+        evidence2 = STRUCTURE.evidence(db, String(b.structureProject), b.structure.slice(0, 8), q);
+      }
+    } catch (e) {}
+    try { return sendJson(res, 200, await qa.ask(q, null, { model: b.model ? String(b.model) : '', cards: Array.isArray(b.cards) ? b.cards.slice(0, 30) : [], evidence: evidence2 })); }
     catch (e) { return sendJson(res, 500, { error: String(e.message || e) }); }
   }
   if (p === '/api/search') {
