@@ -3408,6 +3408,12 @@ async function handleApi(req, res, url, user) {
     DB.writeAudit(db, { user, action: 'files.repair_links', projectId, after: { total: r.total } });
     return sendJson(res, 200, { ok: true, total: r.total, done: r.done });
   }
+  if (p === '/api/admin/restart' && req.method === 'POST') {
+    if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能重启服务' });
+    sendJson(res, 200, { ok: true, message: '服务正在重启，约 5 秒后自动恢复' });
+    setTimeout(() => { try { console.log('  [restart] 管理员请求重启'); } catch (e) {} process.exit(0); }, 300);
+    return;
+  }
   if (p === '/api/admin/backups') {
     if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能看备份' });
     return sendJson(res, 200, { dir: BACKUP.backupDir(DB.DATA_DIR), items: BACKUP.listBackups(DB.DATA_DIR), snapshots: BACKUP.listSnapshots(DB.DATA_DIR), fileSets: BACKUP.listFileBackups(DB.DATA_DIR) });

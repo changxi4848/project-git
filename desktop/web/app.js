@@ -5571,10 +5571,7 @@ async function renderFiles() {
   window.addEventListener('resize', closeMore);
   moreMenu.addEventListener('click', (e) => e.stopPropagation());
 
-  const tr = document.createElement('button');
-  tr.className = 'btn ghost small';
-  tr.textContent = '回收站';
-  tr.onclick = () => { filesState.trash = true; renderFiles(); };
+  // 回收站已挪到「设置 → 回收站」
   const lk = document.createElement('button');
   lk.className = 'btn ghost small';
   lk.textContent = '添加链接';
@@ -6350,7 +6347,9 @@ function renderSettingsPage(box) {
     toast('保留期已改为 ' + r.retentionDays + ' 天');
   };
 
-  st.innerHTML += '<div class="pg-subhead">备份</div>'
+  /* ---------- 备份与恢复 ---------- */
+  st.innerHTML += '<div class="pg-subhead">备份与恢复</div>'
+    + '<div class="pg-tip">备份是数据库快照（卡片、成员、文件索引、聊天记录）。点某一份的「恢复」会先用它和当前数据做对比，确认后服务自动重启生效。</div>'
     + '<div class="pg-row"><button class="btn ghost small" id="pgcfg-backup">立即备份</button>'
     + '<button class="btn ghost small" id="pgcfg-vacuum">压缩数据库</button></div>'
     + '<div class="bk-path" id="pgcfg-bkdir">备份位置：读取中…</div>'
@@ -6364,28 +6363,95 @@ function renderSettingsPage(box) {
     }
     const listEl = box.querySelector('#pgcfg-bklist');
     if (!listEl) return;
-    const items = (d.items || []).slice(0, 5);
-    const sets = (d.fileSets || []).slice(0, 3);
-    let html = (items.length || sets.length) ? '<div class="bk-title">最近备份</div>' : '';
-    if (!items.length && !sets.length) html += '<div class="pg-tip">还没有备份，点「立即备份」生成一份</div>';
+    const items = (d.items || []).slice(0, 8);
+    const sets = (d.fileSets || []).slice(0, 5);
+    let html = '';
+    if (!items.length) html += '<div class="pg-tip">还没有备份，点「立即备份」生成一份</div>';
     items.forEach((x) => {
-      html += '<div class="bk-row"><span class="bk-name" title="' + esc2(x.file) + '">' + esc2(x.file) + '</span>'
-        + '<span class="bk-meta">' + fmtT(x.mtime) + ' · ' + x.sizeKb + ' KB</span></div>';
-    });
-    sets.forEach((x) => {
-      const name = typeof x === 'string' ? x : (x.file || x.name || '');
-      html += '<div class="bk-row"><span class="bk-name" title="' + esc2(name) + '">' + esc2(name) + '</span>'
-        + '<span class="bk-meta">文件打包</span></div>';
+      const label = String(x.file || '').replace(/\.db$/, '').replace(/^app-/, '').replace(/^manual-/, '');
+      const hasFiles = sets.some((s) => {
+        const nm = typeof s === 'string' ? s : (s.file || s.name || '');
+        return nm.indexOf(label) >= 0;
+      });
+      html += '<div class="bk-row bk-row2"><span class="bk-name" title="' + esc2(x.file) + '">' + esc2(fmtT(x.mtime)) + ' · ' + x.sizeKb + ' KB' + (hasFiles ? ' · 含文件内容' : '') + '</span>'
+        + '<span class="bk-meta"><button class="btn ghost small" data-bk-restore="' + esc2(x.file) + '" data-bk-files="' + (hasFiles ? '1' : '0') + '">恢复…</button>'
+        + '<button class="btn ghost small" data-bk-verify="' + esc2(x.file) + '">校验</button></span></div>';
     });
     listEl.innerHTML = html;
+    listEl.querySelectorAll('[data-bk-verify]').forEach((b) => {
+      b.onclick = async () => {
+        const f = b.dataset.bkVerify;
+        const r = await fetch('/api/admin/backup/verify?file=' + encodeURIComponent(f), { credentials: 'same-origin' }).then((x) => x.json()).catch(() => ({}));
+        toast(r.ok ? '校验通过：' + f : ('校验失败：' + (r.error || r.detail || '未知')));
+      };
+    });
+    listEl.querySelectorAll('[data-bk-restore]').forEach((b) => {
+      b.onclick = () => openRestoreDialog(b.dataset.bkRestore, b.dataset.bkFiles === '1');
+    });
   };
-  fetch('/api/admin/backups', { credentials: 'same-origin' }).then((r) => r.json()).then(paintBackups).catch(() => {});
+  const fetchBackups = () => fetch('/api/admin/backups', { credentials: 'same-origin' })
+    .then((r) => r.json()).then(paintBackups).catch(() => {});
+  fetchBackups();
+
+  async function openRestoreDialog(file, hasFiles) {
+    // 先预演：对比备份与当前数据
+    let pv = null;
+    try {
+      pv = await fetch('/api/admin/restore/preview?file=' + encodeURIComponent(file), { credentials: 'same-origin' }).then((x) => x.json());
+    } catch (e) {}
+    const mask = document.createElement('div');
+    mask.className = 'pg-mask';
+    const bx = document.createElement('div');
+    bx.className = 'pg-dlg';
+    bx.innerHTML = '<h3>从备份恢复</h3>'
+      + '<div class="pg-dlg-sub">' + esc2(file) + '</div>'
+      + '<div class="pg-dlg-body">'
+      + (pv && pv.ok
+        ? '<div class="bk-preview">'
+          + '<div>备份内容：' + pv.backup.projects + ' 个项目 · ' + pv.backup.nodes + ' 张卡片</div>'
+          + '<div>当前内容：' + pv.current.projects + ' 个项目 · ' + pv.current.nodes + ' 张卡片</div>'
+          + '<div class="pg-tip">恢复后：会丢失 ' + pv.changes.lost + ' 张（备份之后新建的）、找回 ' + pv.changes.restoredOnly + ' 张、' + pv.changes.changed + ' 张内容会变回备份时的样子</div>'
+          + '</div>'
+        : '<div class="pg-tip">无法读取这份备份的对比信息，仍可继续恢复</div>')
+      + (hasFiles ? '<label class="ml-chk" style="margin-top:8px"><input type="checkbox" id="bk-with-files"> 同时恢复文件内容（这份备份包含文件打包）</label>' : '')
+      + '<div class="pg-tip" style="margin-top:8px">恢复会覆盖当前数据库；原数据库会先另存一份 app.db.before-restore-时间 作为回滚点。恢复完成后服务需要重启，约 5 秒自动回来。</div>'
+      + '</div>'
+      + '<div class="pg-dlg-actions"><button class="btn primary small" data-a="ok">确认恢复</button>'
+      + '<button class="btn ghost small" data-a="cancel">取消</button></div>';
+    mask.appendChild(bx);
+    document.body.appendChild(mask);
+    const close = () => mask.remove();
+    bx.querySelector('[data-a="cancel"]').onclick = close;
+    mask.onclick = (e) => { if (e.target === mask) close(); };
+    bx.querySelector('[data-a="ok"]').onclick = async () => {
+      const withFiles = !!(bx.querySelector('#bk-with-files') && bx.querySelector('#bk-with-files').checked);
+      const r = await fetch('/api/admin/restore', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ file, withFiles }),
+      }).then((x) => x.json());
+      if (r.error) { toast(r.error); return; }
+      close();
+      toast('已标记恢复，正在重启服务…');
+      try { await fetch('/api/admin/restart', { method: 'POST', credentials: 'same-origin' }); } catch (e) {}
+      // 等待服务重启后刷新
+      let tries = 0;
+      const timer = setInterval(async () => {
+        tries++;
+        try {
+          const h = await fetch('/api/health', { credentials: 'same-origin' });
+          if (h.ok) { clearInterval(timer); location.reload(); return; }
+        } catch (e) {}
+        if (tries > 30) { clearInterval(timer); toast('服务未自动回来，请到控制台重启'); }
+      }, 1000);
+    };
+  }
+
   const bb = box.querySelector('#pgcfg-backup');
   if (bb) bb.onclick = async () => {
     const r = await fetch('/api/admin/backup', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
     if (r.error) return toast(r.error);
     toast('已备份：' + r.file);
-    fetch('/api/admin/backups', { credentials: 'same-origin' }).then((x) => x.json()).then(paintBackups).catch(() => {});
+    fetchBackups();
   };
   const vb = box.querySelector('#pgcfg-vacuum');
   if (vb) vb.onclick = async () => {
@@ -6393,6 +6459,41 @@ function renderSettingsPage(box) {
     const r = await fetch('/api/admin/vacuum', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
     toast(r.error ? r.error : ('已压缩：' + r.beforeKb + ' → ' + r.afterKb + ' KB'));
   };
+
+  /* ---------- 回收站（独立卡片） ---------- */
+  const trashSec = pageSection(box, '回收站', '删掉的文件先放这里，可恢复或彻底删除；超过保留期会自动清理');
+  trashSec.innerHTML += '<div id="pgcfg-trash" class="pg-tip">读取中…</div>';
+  const paintTrash = async () => {
+    const host = box.querySelector('#pgcfg-trash');
+    if (!host) return;
+    if (!curProject) { host.textContent = '先在左侧选择一个项目'; return; }
+    const d = await fetch('/api/trash?project=' + encodeURIComponent(curProject), { credentials: 'same-origin' }).then((r) => r.json()).catch(() => ({}));
+    const items = d.items || [];
+    if (!items.length) { host.innerHTML = '<div class="pg-tip">回收站是空的</div>'; return; }
+    host.innerHTML = '<div class="bk-list">' + items.map((it) => {
+      return '<div class="bk-row bk-row2"><span class="bk-name" title="' + esc2(it.path || it.name) + '">' + esc2(it.path || it.name) + '</span>'
+        + '<span class="bk-meta">' + fsize(it.size) + ' · 删除于 ' + esc2(fmtT(it.deletedAt)) + ' · ' + esc2(it.deletedByName || it.ownerName || '-')
+        + ' <button class="btn ghost small" data-tr-restore="' + esc2(it.id) + '">恢复</button>'
+        + ' <button class="btn ghost small" data-tr-purge="' + esc2(it.id) + '">彻底删除</button></span></div>';
+    }).join('') + '</div>'
+      + '<div class="pg-tip">保留期 ' + (d.retention || 30) + ' 天（可在上面「存储与备份」里调整）</div>';
+    host.querySelectorAll('[data-tr-restore]').forEach((b) => {
+      b.onclick = async () => {
+        const r = await fetch('/api/files/' + encodeURIComponent(b.dataset.trRestore) + '/restore', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
+        if (r.error) return toast(r.error);
+        toast('已恢复'); paintTrash();
+      };
+    });
+    host.querySelectorAll('[data-tr-purge]').forEach((b) => {
+      b.onclick = async () => {
+        if (!confirm('彻底删除后不可恢复，确定？')) return;
+        const r = await fetch('/api/files/' + encodeURIComponent(b.dataset.trPurge) + '?purge=1', { method: 'DELETE', credentials: 'same-origin' }).then((x) => x.json());
+        if (r.error) return toast(r.error);
+        toast('已彻底删除'); paintTrash();
+      };
+    });
+  };
+  paintTrash();
 
   // 公开访问：注册开关
   const pub = pageSection(box, '公开访问', '公网/外网访问时建议关闭注册，改由管理员建号');
@@ -6428,7 +6529,11 @@ function renderSettingsPage(box) {
   }
 
   const ab = pageSection(box, '关于');
-  ab.appendChild(div('pg-tip', '项目Git 团队版 · 服务端 ' + location.host));
+  ab.innerHTML += '<div class="pg-page-row"><label>项目</label><span>项目Git 团队版 · 服务端 ' + esc2(location.host) + '</span></div>'
+    + '<div class="pg-page-row"><label>作者</label><span>changxi4848</span></div>'
+    + '<div class="pg-page-row"><label>GitHub</label><span><a href="https://github.com/changxi4848" target="_blank" rel="noopener">github.com/changxi4848</a></span></div>'
+    + '<div class="pg-page-row"><label>Skill</label><span><a href="https://github.com/changxi4848/project-git-skill" target="_blank" rel="noopener">github.com/changxi4848/project-git-skill</a></span></div>'
+    + '<div class="pg-tip">本机数据位置：' + esc2(location.origin) + '　·　备份/回收站都在「设置」里</div>';
 }
 
 function renderProfilePage(box) {
