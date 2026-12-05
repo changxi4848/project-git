@@ -42,7 +42,7 @@ $dbg = Join-Path $desktopDst 'web\debug-panel.js'
 if (Test-Path $dbg) { Remove-Item $dbg -Force -ErrorAction SilentlyContinue }
 
 # ---------- 3) 启动脚本、说明、工具 ----------
-foreach ($item in @('scripts', 'skill', '项目Git-控制台.bat', '部署说明.md')) {
+foreach ($item in @('scripts', 'skill', '项目Git-控制台.bat', '部署说明.md', '运行说明-任意系统.md', 'start.sh', 'stop.sh')) {
   $src = Join-Path $root $item
   if (-not (Test-Path $src)) { continue }
   if ((Get-Item $src).PSIsContainer) { Copy-Item $src -Destination $stage -Recurse -Force }
@@ -65,6 +65,12 @@ Get-ChildItem $stage -Recurse -Include '访问信息*.txt', '*.bak*', '*.log', '
 Get-ChildItem $stage -Recurse -Filter *.ps1 -File -ErrorAction SilentlyContinue | ForEach-Object {
   $txt = [IO.File]::ReadAllText($_.FullName, [Text.Encoding]::UTF8)
   [IO.File]::WriteAllText($_.FullName, $txt, (New-Object Text.UTF8Encoding($true)))
+}
+
+# Linux/mac 启动脚本必须是 LF
+Get-ChildItem $stage -Recurse -Filter *.sh -File -ErrorAction SilentlyContinue | ForEach-Object {
+  $txt = [IO.File]::ReadAllText($_.FullName, [Text.Encoding]::UTF8) -replace "`r`n", "`n"
+  [IO.File]::WriteAllText($_.FullName, $txt, (New-Object Text.UTF8Encoding($false)))
 }
 
 # ---------- 5) 压缩：内网版（Windows） ----------
