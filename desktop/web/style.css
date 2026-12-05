@@ -3115,3 +3115,11 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .ft3-filerow:hover{background:#F5F8FC}
 .ft3-dot{flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:#AEB9C6;margin-right:2px}
 .ft3-dot.ok{background:#22C55E}
+
+
+/* 禁止横向滚动 v71 */
+.ft-viewport{overflow:hidden !important}
+.ft3-box{overflow-x:hidden !important}
+.ft3-box.scroll{overflow-x:hidden !important;overflow-y:auto !important}
+.ft3-row{max-width:100%}
+.ft3-name,.ft3-fname{min-width:0}
