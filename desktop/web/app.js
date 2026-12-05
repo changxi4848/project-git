@@ -9000,6 +9000,7 @@ async function renderFolderTree(force) {
     + '<svg class="ft-edges" id="ft-edges"></svg><div class="ft-nodes" id="ft-nodes"></div></div></div></div>'
     + '<div class="ft-zoom"><button data-z="-" title="缩小">−</button><span id="ft-pct">100%</span><button data-z="+" title="放大">＋</button></div>';
   ftPaint();
+  ftBindPanZoom();
   try {
     const vp = document.getElementById('ft-viewport');
     if (vp && __ftData && __ftData.tree) {
@@ -9011,9 +9012,7 @@ async function renderFolderTree(force) {
   host.querySelectorAll('.ft-zoom button').forEach((b) => {
     b.onclick = () => {
       const dir = b.getAttribute('data-z');
-      __ftScale = Math.max(0.75, Math.min(1.5, __ftScale + (dir === '+' ? 0.1 : -0.1)));
-      const pct = document.getElementById('ft-pct'); if (pct) pct.textContent = Math.round(__ftScale * 100) + '%';
-      ftApplyScale();
+      ftSetScale(__ftScale + (dir === '+' ? 0.1 : -0.1));
     };
   });
 }
@@ -9023,15 +9022,20 @@ function ftNodeH(node) {
   return FT.HEAD_H + (n ? 1 + Math.min(n, FT.FILE_LIMIT) * FT.FILE_H : 0);
 }
 function ftIsExpanded(node, depth) {
-  return __ftCollapsed[node.id] !== true; // 默认展开所有层级
+  if (__ftCollapsed[node.id] === true) return false;
+  if (__ftCollapsed[node.id] === false) return true;
+  return depth < 2; // 默认展开根和第一层，更深的点开
 }
+let __ftOpenFiles = {};
 function ftKids(node) { return (node.children || []); }
 
 function ftMeasure(node, depth, store) {
   node.__depth = depth;
   const exp = ftIsExpanded(node, depth);
   node.__expanded = exp;
-  const n = exp ? (node.files || []).length : 0;
+  const openFiles = !!__ftOpenFiles[node.id];
+  node.__openFiles = openFiles;
+  const n = (exp && openFiles) ? (node.files || []).length : 0;
   node.__nodeH = FT.HEAD_H + (n ? 1 + Math.min(n, FT.FILE_LIMIT) * FT.FILE_H : 0);
   const kids = exp ? ftKids(node) : [];
   let childrenH = 0;
@@ -9109,7 +9113,7 @@ function ftNodeHtml(n) {
     + '<span class="ft-cnt">' + total + '</span>'
     + '<span class="ft-at" data-at="1" title="引用到聊天框">@</span>'
     + '</header>';
-  if (n.__expanded && files.length) {
+  if (n.__openFiles && files.length) {
     const nScroller = files.length > FT.FILE_LIMIT;
     h += '<section class="ft-files"><div class="ft-filelist' + (nScroller ? ' scroll' : '') + '" data-files="' + ftEsc(n.id) + '" style="' + (nScroller ? ('height:' + FT.FILE_MAX_H + 'px') : '') + '">';
     files.forEach((f) => {
@@ -9133,6 +9137,10 @@ function ftBindNode(el, n) {
         return;
       }
       if (ev.target.closest('[data-at]')) { ftPick(n); return; }
+      const wasOpen = !!__ftOpenFiles[n.id];
+      __ftOpenFiles = {};
+      if (!wasOpen && (n.files || []).length) __ftOpenFiles[n.id] = true;
+      ftPaint();
       ftSelect(n);
     };
   }
@@ -9183,6 +9191,11 @@ function ftRestoreFileScroll() {
 }
 let __ftFileScroll = {};
 let __ftW = 0, __ftH = 0;
+function ftSetScale(s) {
+  __ftScale = Math.max(0.75, Math.min(1.5, s));
+  const pct = document.getElementById('ft-pct'); if (pct) pct.textContent = Math.round(__ftScale * 100) + '%';
+  ftApplyScale();
+}
 function ftApplyScale() {
   const sizer = document.getElementById('ft-sizer');
   const stage = document.getElementById('ft-stage');
@@ -9190,4 +9203,35 @@ function ftApplyScale() {
   sizer.style.width = (__ftW * __ftScale) + 'px';
   sizer.style.height = (__ftH * __ftScale) + 'px';
   stage.style.transform = 'scale(' + __ftScale + ')';
+}
+function ftBindPanZoom() {
+  const vp = document.getElementById('ft-viewport');
+  if (!vp || vp.dataset.pz === '1') return;
+  vp.dataset.pz = '1';
+  let drag = null;
+  vp.addEventListener('mousedown', (ev) => {
+    if (ev.target.closest('.ft-node') || ev.target.closest('.ft-zoom')) return;
+    drag = { x: ev.clientX, y: ev.clientY, sl: vp.scrollLeft, st: vp.scrollTop };
+    vp.style.cursor = 'grabbing';
+  });
+  window.addEventListener('mousemove', (ev) => {
+    if (!drag) return;
+    vp.scrollLeft = drag.sl - (ev.clientX - drag.x);
+    vp.scrollTop = drag.st - (ev.clientY - drag.y);
+  });
+  window.addEventListener('mouseup', () => { drag = null; vp.style.cursor = ''; });
+  vp.addEventListener('wheel', (ev) => {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    ev.preventDefault();
+    const rect = vp.getBoundingClientRect();
+    const mx = ev.clientX - rect.left + vp.scrollLeft;
+    const my = ev.clientY - rect.top + vp.scrollTop;
+    const old = __ftScale;
+    const next = Math.max(0.75, Math.min(1.5, old * Math.exp(-ev.deltaY * 0.0012)));
+    __ftScale = next;
+    ftApplyScale();
+    vp.scrollLeft = mx * (next / old) - (ev.clientX - rect.left);
+    vp.scrollTop = my * (next / old) - (ev.clientY - rect.top);
+    const pct = document.getElementById('ft-pct'); if (pct) pct.textContent = Math.round(next * 100) + '%';
+  }, { passive: false });
 }
