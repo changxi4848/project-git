@@ -2,10 +2,10 @@
 'use strict';
 /* 项目Git · 启动器（Windows / Linux / macOS 通用）
    管理本机多个仓库：新建、启动/停止/重启、访问信息、备份、重置密码、软删除、开机自启。
-   用法：node 启动器.js           交互菜单
-        node 启动器.js --start-all  启动所有未删除仓库（开机自启用）
-        node 启动器.js --list       只打印仓库状态
-        node 启动器.js --stop-all   停止所有仓库
+   用法：node launcher.js           交互菜单
+        node launcher.js --start-all  启动所有未删除仓库（开机自启用）
+        node launcher.js --list       只打印仓库状态
+        node launcher.js --stop-all   停止所有仓库
 */
 const fs = require('fs');
 const path = require('path');
@@ -239,7 +239,7 @@ function autoStartQuery() {
 function autoStartSet(on) {
   if (IS_WIN) {
     if (!on) { spawnSync('schtasks', ['/Delete', '/TN', TASK_NAME, '/F'], { windowsHide: true }); return { ok: true }; }
-    const tr = '"' + process.execPath + '" "' + path.join(ROOT, '启动器.js') + '" --start-all';
+    const tr = '"' + process.execPath + '" "' + path.join(ROOT, 'launcher.js') + '" --start-all';
     const r = spawnSync('schtasks', ['/Create', '/TN', TASK_NAME, '/SC', 'ONSTART', '/RL', 'HIGHEST', '/TR', tr, '/F'], { encoding: 'utf8', windowsHide: true });
     return { ok: r.status === 0, out: (r.stdout || '') + (r.stderr || '') };
   }
@@ -253,7 +253,7 @@ function autoStartSet(on) {
     }
     if (process.getuid && process.getuid() !== 0) return { ok: false, out: '需要 sudo 运行启动器才能设置开机自启' };
     const unit = '[Unit]\nDescription=ProjectGit Launcher (start all repos)\nAfter=network.target\n\n[Service]\nType=simple\nExecStart="' +
-      process.execPath + '" "' + path.join(ROOT, '启动器.js') + '" --start-all\nRestart=no\n\n[Install]\nWantedBy=multi-user.target\n';
+      process.execPath + '" "' + path.join(ROOT, 'launcher.js') + '" --start-all\nRestart=no\n\n[Install]\nWantedBy=multi-user.target\n';
     fs.writeFileSync(file, unit);
     spawnSync('systemctl', ['daemon-reload']);
     const r = spawnSync('systemctl', ['enable', 'projectgit-launcher'], { encoding: 'utf8' });

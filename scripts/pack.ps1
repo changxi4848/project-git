@@ -42,7 +42,7 @@ $dbg = Join-Path $desktopDst 'web\debug-panel.js'
 if (Test-Path $dbg) { Remove-Item $dbg -Force -ErrorAction SilentlyContinue }
 
 # ---------- 3) 启动脚本、说明、工具 ----------
-foreach ($item in @('skill', '启动器.bat', '启动器.sh', '启动器.js', '部署说明.md', '运行说明-任意系统.md')) {
+foreach ($item in @('skill', 'windows启动点这里.bat', 'linux启动点这里.sh', 'launcher.js', '部署说明.md', '运行说明-任意系统.md')) {
   $src = Join-Path $root $item
   if (-not (Test-Path $src)) { continue }
   if ((Get-Item $src).PSIsContainer) { Copy-Item $src -Destination $stage -Recurse -Force }
@@ -122,7 +122,7 @@ Remove-Item $buildRoot -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
 Write-Host ("✔ 内网版（Windows）：{0}  ({1} MB)" -f $zip, $mb) -ForegroundColor Green
 Write-Host ("✔ 公网版（Linux）：  {0}  ({1} MB)" -f $zipPub, $mbPub) -ForegroundColor Green
-Write-Host '  内网版：解压后双击「启动器.bat」（Windows）或 bash 启动器.sh（Linux/mac）。' -ForegroundColor Gray
+Write-Host '  内网版：Windows 双击「windows启动点这里.bat」；Linux/mac 运行 bash linux启动点这里.sh。' -ForegroundColor Gray
 Write-Host '  公网版：上传到 Linux 服务器，sudo bash deploy/linux/install.sh（详见 部署说明-公网版.md）。' -ForegroundColor Gray
 Start-Process explorer.exe $outRoot
 Read-Host '按回车退出'
