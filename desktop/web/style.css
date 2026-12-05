@@ -3019,3 +3019,41 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .ft-tree-stage{position:absolute !important;left:0;top:0;display:block !important;width:max-content;padding:0 !important}
 .ft-tree-stage .ft2-node{width:max-content}
 .ft2-col.scroll{overscroll-behavior:contain}
+
+
+/* 思维导图去卡片化 + 滚动框对齐/连线 v65 */
+.ft-tree-stage .ft2-node{display:flex;align-items:center;width:max-content}
+.ft2-card{background:transparent !important;border:1px solid transparent !important;border-radius:8px !important;
+  box-shadow:none !important;min-width:236px;transition:background .12s}
+.ft2-card:hover{background:#EEF4FB !important}
+.ft2-card.on{background:#EAF2FF !important;border-color:#B7D3F2 !important}
+.ft2-card.root{background:#173B63 !important;border-color:#173B63 !important;color:#fff !important;box-shadow:0 1px 3px rgba(15,23,42,.18) !important}
+.ft2-head{height:44px;padding:0 8px 0 6px}
+.ft2-col{margin-left:30px !important;padding-left:16px !important;border-left:1px solid #D6DFEA;justify-content:flex-start !important;
+  gap:2px !important;position:relative}
+/* 父节点到子项列的横向连线（对齐父节点中心） */
+.ft2-node > .ft2-col::before{content:"";position:absolute;left:-30px;top:50%;width:30px;border-top:1px solid #C9D5E3;pointer-events:none}
+.ft2-col > .ft2-node{padding:2px 0}
+.ft2-col > .ft2-node::before{display:none}
+/* 滚动框：顶部对齐第一项、不居中裁剪 */
+.ft2-col.scroll{overflow-y:auto !important;border:1px solid #DCE4EE !important;border-radius:12px !important;
+  background:#FBFDFF !important;padding:6px 12px 6px 18px !important;margin-left:34px !important;
+  scrollbar-width:thin;scrollbar-color:#C4CFDB transparent}
+.ft2-col.scroll::before{left:-34px !important;width:34px !important}
+.ft2-col.scroll::-webkit-scrollbar{width:7px}
+.ft2-col.scroll::-webkit-scrollbar-thumb{background:#C4CFDB;border-radius:3px}
+.ft2-col.scroll::-webkit-scrollbar-track{background:transparent}
+/* 文件列表同样扁平化 */
+.ft2-files{background:transparent !important;border-top:1px solid #EDF2F7 !important}
+.ft2-file:hover{background:#EEF4FB}
+
+
+/* 每级独立列/滚动框 v66 */
+.ft2-item{padding:2px 0}
+.ft2-node{align-items:flex-start !important}
+.ft2-col{margin-left:30px !important;padding-left:16px !important;border-left:1px solid #D6DFEA;
+  justify-content:flex-start !important;gap:2px !important;position:relative;flex:0 0 auto}
+.ft2-node > .ft2-col::before{content:"";position:absolute;left:-30px;top:24px;width:30px;border-top:1px solid #C9D5E3}
+.ft2-col.scroll{overflow-y:auto !important;border:1px solid #DCE4EE !important;border-radius:12px !important;
+  background:#FBFDFF !important;padding:6px 12px 6px 18px !important;margin-left:34px !important;max-height:400px}
+.ft2-col.scroll::before{left:-34px !important;top:24px !important;width:34px !important}

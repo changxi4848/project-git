@@ -9054,16 +9054,29 @@ function ftRenderNode(node, depth, isRoot) {
   node.__renderExpanded = exp;
   const kids = exp ? (node.children || []) : [];
   let h = '<div class="ft2-node">' + ftCardHtml(node, depth);
-  if (kids.length) {
-    const scroll = kids.length > FT.MAX_VISIBLE ? ' scroll' : '';
-    const maxH = FT.MAX_VISIBLE * (FT.ROW_H + 8) + 8;
-    h += '<div class="ft2-col' + scroll + '" data-key="col:' + ftEsc(node.id) + '" style="' + (scroll ? 'max-height:' + maxH + 'px' : '') + '">';
-    kids.forEach((c) => { h += ftRenderNode(c, depth + 1, false); });
-    h += '</div>';
-  }
+  if (kids.length) h += ftRenderColumn(node, kids, depth);
+  kids.forEach((c) => { if (c.__renderExpanded) h += ftRenderChain(c, depth + 1); });
   return h + '</div>';
 }
-
+function ftRenderColumn(node, kids, depth) {
+  const scroll = kids.length > FT.MAX_VISIBLE ? ' scroll' : '';
+  const maxH = FT.MAX_VISIBLE * (FT.ROW_H + 8) + 8;
+  let h = '<div class="ft2-col' + scroll + '" data-key="col:' + ftEsc(node.id) + '" style="' + (scroll ? 'max-height:' + maxH + 'px' : '') + '">';
+  kids.forEach((c) => {
+    const exp = c.kind === 'root' ? true : ftExpanded(c, depth + 1);
+    c.__renderExpanded = exp;
+    h += '<div class="ft2-item">' + ftCardHtml(c, depth + 1) + '</div>';
+  });
+  return h + '</div>';
+}
+/* 已展开的子节点：它自己的子列单独放在外层，绝不塞进上一级滚动框 */
+function ftRenderChain(node, depth) {
+  const kids = (node.children || []);
+  if (!kids.length) return '';
+  let h = ftRenderColumn(node, kids, depth);
+  kids.forEach((c) => { if (c.__renderExpanded) h += ftRenderChain(c, depth + 1); });
+  return h;
+}
 function ftBindStage() {
   const stage = document.getElementById('ft-tree-stage');
   if (!stage) return;
