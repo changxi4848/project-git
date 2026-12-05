@@ -90,7 +90,48 @@ function alive(pid) {
   if (!pid) return false;
   try { process.kill(pid, 0); return true; } catch (e) { return false; }
 }
-function isRunning(repo) { return alive(readPid(repo)); }
+let __portPidCache = new Map();
+function findPidByPort(port) {
+  const hit = __portPidCache.get(port);
+  if (hit && Date.now() - hit.t < 3000) return hit.pid;
+  let pid = 0;
+  try {
+    if (IS_WIN) {
+      const r = spawnSync('netstat', ['-ano'], { encoding: 'utf8', windowsHide: true });
+      (r.stdout || '').split(/\r?\n/).forEach((line) => {
+        if (!pid && /LISTENING/i.test(line) && new RegExp(':' + port + '\\s').test(line)) {
+          const m = line.trim().split(/\s+/);
+          const p = Number(m[m.length - 1]);
+          if (p > 4) pid = p;
+        }
+      });
+    } else if (IS_LINUX) {
+      const r = spawnSync('ss', ['-ltnp'], { encoding: 'utf8' });
+      (r.stdout || '').split(/\r?\n/).forEach((line) => {
+        if (pid) return;
+        if (new RegExp(':' + port + '\\s').test(line)) {
+          const m = /pid=(\d+)/.exec(line);
+          if (m) pid = Number(m[1]);
+        }
+      });
+    } else {
+      const r = spawnSync('lsof', ['-ti', 'tcp:' + port], { encoding: 'utf8' });
+      pid = Number(String(r.stdout || '').trim().split(/\s+/)[0]) || 0;
+    }
+  } catch (e) {}
+  __portPidCache.set(port, { pid, t: Date.now() });
+  return pid;
+}
+function isRunning(repo) {
+  const pid = readPid(repo);
+  if (alive(pid)) return true;
+  const byPort = findPidByPort(repo.port);
+  if (byPort) {
+    try { fs.mkdirSync(repoRoot(repo), { recursive: true }); fs.writeFileSync(repoPidFile(repo), String(byPort)); } catch (e) {}
+    return true;
+  }
+  return false;
+}
 function portFree(port) {
   return new Promise((resolve) => {
     const s = net.createServer();
