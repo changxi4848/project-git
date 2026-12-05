@@ -3057,3 +3057,36 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .ft2-col.scroll{overflow-y:auto !important;border:1px solid #DCE4EE !important;border-radius:12px !important;
   background:#FBFDFF !important;padding:6px 12px 6px 18px !important;margin-left:34px !important;max-height:400px}
 .ft2-col.scroll::before{left:-34px !important;top:24px !important;width:34px !important}
+
+
+/* 分级盒子结构图 v67 */
+.ft-viewport{position:absolute;inset:0;overflow:hidden;background:#F7F9FC;cursor:grab}
+.ft-stage3{position:absolute;left:0;top:0;transform-origin:0 0}
+.ft-edges3{position:absolute;left:0;top:0;pointer-events:none}
+.ft-edges3 path{fill:none;stroke:#B9C6D4;stroke-width:1.5;vector-effect:non-scaling-stroke}
+.ft3-boxes{position:absolute;left:0;top:0}
+.ft3-box{position:absolute;border:1.5px solid #C9D5E3;border-radius:12px;background:#fff;box-sizing:border-box}
+.ft3-box.scroll{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#C4CFDB transparent}
+.ft3-box.scroll::-webkit-scrollbar{width:7px}
+.ft3-box.scroll::-webkit-scrollbar-thumb{background:#C4CFDB;border-radius:3px}
+.ft3-rows{position:absolute;left:0;top:0}
+.ft3-root{position:absolute;height:44px;display:flex;align-items:center;gap:8px;padding:0 12px;box-sizing:border-box;
+  background:#fff;border:1.5px solid #C0524A;border-radius:10px;color:#1F2A37}
+.ft3-rootico{width:16px;height:12px;background:#C0524A;border-radius:2px;position:relative}
+.ft3-rootico::before{content:"";position:absolute;left:1px;top:-3px;width:7px;height:4px;background:#C0524A;border-radius:2px 2px 0 0}
+.ft3-rootname{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ft3-rootcnt{margin-left:auto;font-size:12px;color:#718096}
+.ft3-row{position:absolute;display:flex;align-items:center;gap:7px;padding:0 8px;box-sizing:border-box;cursor:pointer;border-radius:8px}
+.ft3-row:hover{background:#F1F6FD}
+.ft3-row.on{background:#EAF2FF;box-shadow:inset 0 0 0 1.5px #9CC3F0}
+.ft3-chev{flex:0 0 22px;width:22px;height:22px;display:flex;align-items:center;justify-content:center;font-size:11px;color:#718096;border-radius:5px}
+.ft3-chev:hover{background:rgba(59,130,246,.10);color:#3B82F6}
+.ft3-chev.empty{cursor:default}
+.ft3-folder{flex:0 0 16px;width:16px;height:12px;position:relative;background:#3B82F6;border-radius:2px}
+.ft3-folder::before{content:"";position:absolute;left:1px;top:-3px;width:7px;height:4px;background:#3B82F6;border-radius:2px 2px 0 0}
+.ft3-name{flex:1 1 auto;min-width:0;font-size:13.5px;font-weight:600;color:#172033;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ft3-cnt{flex:0 0 auto;font-size:11.5px;color:#718096}
+.ft3-at{flex:0 0 20px;width:20px;height:20px;display:flex;align-items:center;justify-content:center;font-size:11px;
+  color:#3B82F6;background:rgba(59,130,246,.10);border-radius:5px;cursor:pointer;opacity:0}
+.ft3-row:hover .ft3-at,.ft3-row.on .ft3-at{opacity:1}
+.ft3-row.hidden{display:none}
