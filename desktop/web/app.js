@@ -8727,12 +8727,71 @@ async function renderStructure(force) {
     + '<span class="sv-stat">模块 <b>' + (st.modules || 0) + '</b></span>'
     + '<span class="sv-stat">单模块最多 <b>' + (st.maxModuleFiles || 0) + '</b> 文件</span>'
     + '<span class="grow"></span>'
+    + '<span class="sv-zoom"><button id="sv-zo" title="缩小">−</button><button id="sv-fit" title="适应窗口">适应</button><button id="sv-zi" title="放大">＋</button></span>'
     + '<button class="btn ghost small" id="sv-refresh">重新分析</button>'
     + '<span class="sv-tip">点模块看摘要/文件；Ctrl 多选后可向 AI 提问</span>'
-    + '</div><div class="sv-body"><div class="sv-canvas" id="sv-canvas"><svg id="sv-edges"></svg></div>'
+    + '</div><div class="sv-body"><div class="sv-canvas" id="sv-canvas"><div id="sv-world"></div></div>'
     + '</div>';
   host.querySelector('#sv-refresh').onclick = () => { __structData = null; renderStructure(true); };
+  const zoomIn = host.querySelector('#sv-zi'), zoomOut = host.querySelector('#sv-zo'), fitBtn = host.querySelector('#sv-fit');
+  if (zoomIn) zoomIn.onclick = () => { __structScale = Math.min(2.2, __structScale * 1.15); applyStructView(); };
+  if (zoomOut) zoomOut.onclick = () => { __structScale = Math.max(0.35, __structScale / 1.15); applyStructView(); };
+  if (fitBtn) fitBtn.onclick = () => fitStructView();
   paintStructureMap(data);
+}
+
+
+let __structScale = 1, __structPanX = 0, __structPanY = 0, __structLayout = null;
+function applyStructView() {
+  const world = document.querySelector('#sv-world');
+  if (!world) return;
+  world.style.transform = 'translate(' + __structPanX + 'px,' + __structPanY + 'px) scale(' + __structScale + ')';
+  world.style.transformOrigin = '0 0';
+}
+function fitStructView() {
+  const L = __structLayout;
+  const box = document.getElementById('sv-canvas');
+  if (!L || !box) return;
+  const availW = Math.max(200, box.clientWidth - 40), availH = Math.max(200, box.clientHeight - 40);
+  __structScale = Math.min(1.2, Math.max(0.35, Math.min(availW / L.w, availH / L.h)));
+  __structPanX = Math.max(10, (box.clientWidth - L.w * __structScale) / 2);
+  __structPanY = Math.max(10, (box.clientHeight - L.h * __structScale) / 2);
+  applyStructView();
+}
+function bindStructPanZoom(canvas) {
+  if (canvas.dataset.pz === '1') return;
+  canvas.dataset.pz = '1';
+  let drag = null;
+  canvas.addEventListener('mousedown', (e) => {
+    if (e.target.closest('.sv-node')) return;
+    drag = { x: e.clientX, y: e.clientY, px: __structPanX, py: __structPanY, moved: false };
+    canvas.style.cursor = 'grabbing';
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+    __structPanX = drag.px + dx;
+    __structPanY = drag.py + dy;
+    applyStructView();
+  });
+  window.addEventListener('mouseup', () => {
+    if (!drag) return;
+    drag = null;
+    canvas.style.cursor = '';
+  });
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    const factor = Math.exp(-e.deltaY * 0.0012);
+    const next = Math.min(2.2, Math.max(0.35, __structScale * factor));
+    const wx = (mx - __structPanX) / __structScale, wy = (my - __structPanY) / __structScale;
+    __structScale = next;
+    __structPanX = mx - wx * next;
+    __structPanY = my - wy * next;
+    applyStructView();
+  }, { passive: false });
 }
 
 function structNodeHtml(o) {
@@ -8753,16 +8812,19 @@ function paintStructureMap(data) {
   const drawer = document.getElementById('sv-drawer');
   if (!canvas) return;
   const L = structLayout(data);
-  canvas.style.width = L.w + 'px';
-  canvas.style.height = L.h + 'px';
+  __structLayout = L;
+  const world = canvas.querySelector('#sv-world');
+  if (!world) return;
+  world.style.width = L.w + 'px';
+  world.style.height = L.h + 'px';
   let svg = '<svg width="' + L.w + '" height="' + L.h + '" style="position:absolute;left:0;top:0;overflow:visible">';
   L.lines.forEach((l) => {
     const mid = (l.x1 + l.x2) / 2;
     svg += '<path d="M ' + l.x1 + ' ' + l.y1 + ' C ' + mid + ' ' + l.y1 + ', ' + mid + ' ' + l.y2 + ', ' + l.x2 + ' ' + l.y2 + '" fill="none" stroke="#C9D5E3" stroke-width="1.5"/>';
   });
   svg += '</svg>';
-  canvas.innerHTML = svg + '<div id="sv-nodes"></div>';
-  const holder = canvas.querySelector('#sv-nodes');
+  world.innerHTML = svg + '<div id="sv-nodes"></div>';
+  const holder = world.querySelector('#sv-nodes');
   holder.innerHTML = L.nodes.map(structNodeHtml).join('');
   L.nodes.forEach((o, i) => {
     const el = holder.children[i];
@@ -8777,7 +8839,8 @@ function paintStructureMap(data) {
       selectStructNode(nd, ev.ctrlKey || ev.metaKey || ev.shiftKey);
     };
   });
-  try { paintStructDrawer(data, findStructNode(data.tree, __structSelected)); } catch (e) {}
+  applyStructView();
+  bindStructPanZoom(canvas);
 }
 
 function findStructNode(n, id) {

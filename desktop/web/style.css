@@ -2785,3 +2785,11 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .sv-drawer.hidden{display:none}
 .sv-close{position:absolute;right:10px;top:8px;cursor:pointer;color:#98A5B1;font-size:13px}
 .sv-close:hover{color:#1A6BD1}
+
+
+/* 结构图缩放/拖拽 v48 */
+.sv-canvas{overflow:hidden;cursor:grab}
+#sv-world{position:absolute;left:0;top:0;will-change:transform}
+.sv-zoom{display:flex;gap:3px}
+.sv-zoom button{min-width:26px;height:24px;padding:0 7px;border:1px solid var(--v5-line);background:#fff;border-radius:6px;cursor:pointer;color:var(--v5-ink2);font-size:12px}
+.sv-zoom button:hover{background:#F3F8FF;border-color:#A9C4E4}

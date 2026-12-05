@@ -319,6 +319,39 @@ function syncCards(db, projectId, user) {
     node.resourceIds = Array.from(new Set(ids));
     DB.upsertNode(db, node, user || null);
     cards++;
+    // 第二层（如 18 个迭代）也落成子卡片，挂到模块卡下
+    (sec.children || []).forEach((ch) => {
+      const chId = 'n_struct_' + crypto.createHash('sha1').update(projectId + '|' + ch.id).digest('hex').slice(0, 10);
+      const chExist = DB.getNode(db, chId);
+      const chNode = {
+        id: chId, project: projectId, type: 'doc', title: ch.title,
+        summary: ch.summary || '', content_at: (chExist && chExist.content_at) || new Date().toISOString().slice(0, 10),
+        status: 'active', confidence: 1, auto: true, placement: 'grow', branch: 'main',
+        parents: [nodeId], parent: nodeId,
+        extra: Object.assign({}, (chExist && chExist.extra) || {}, { structure: true, sectionId: ch.id, folder: ch.folder, parentSection: sec.id, keyPoints: ch.keyPoints || [], counts: ch.counts || null }),
+        resourceIds: [],
+      };
+      const chIds = [];
+      (ch.files || []).forEach((f) => {
+        const file = FILES.getFile(db, f.id);
+        if (!file) return;
+        let rid = db.prepare('SELECT id FROM resources WHERE file_id = ? LIMIT 1').get(file.id);
+        rid = rid && rid.id;
+        if (!rid) {
+          rid = 'r_' + crypto.createHash('sha1').update(file.id + projectId).digest('hex').slice(0, 12);
+          const json = { id: rid, project: projectId, absPath: FILES.blobPath(file.sha256), relPath: file.path, name: file.name, ext: FILES.extOf(file.name), size: file.size, mtime: Date.now(), sha256: file.sha256, origin: 'structure', createdAt: Date.now(), fileId: file.id };
+          db.prepare('INSERT OR REPLACE INTO resources (id, project_id, json, file_id) VALUES (?, ?, ?, ?)').run(rid, projectId, JSON.stringify(json), file.id);
+        }
+        chIds.push(rid);
+        const refId = 'rf_' + crypto.createHash('sha1').update(rid + '|' + chId).digest('hex').slice(0, 12);
+        const ref = { id: refId, projectId, nodeId: chId, resourceId: rid, locator: { kind: 'whole' }, excerpt: '', createdAt: Date.now() };
+        db.prepare('INSERT OR REPLACE INTO refs (id, project_id, node_id, resource_id, json) VALUES (?, ?, ?, ?, ?)').run(refId, projectId, chId, rid, JSON.stringify(ref));
+        links++;
+      });
+      chNode.resourceIds = Array.from(new Set(chIds));
+      DB.upsertNode(db, chNode, user || null);
+      cards++;
+    });
   });
   return { ok: true, cards, links };
 }
