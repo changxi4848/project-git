@@ -2563,8 +2563,8 @@ function initComposer() {
     + '<select id="composer-model"><option value="">默认</option></select>'
     + '<span class="lab">思考</span>'
     + '<select id="composer-effort"><option value="low">低</option><option value="medium" selected>中</option><option value="high">高</option></select>'
-    + '<span class="lab">权限</span>'
-    + '<select id="composer-perm"><option value="workspace">工作区</option><option value="global">全局</option></select>';
+    + '<span class="lab">范围</span>'
+    + '<select id="composer-perm"><option value="workspace">本项目</option><option value="global">全项目</option></select>';
   bar.parentNode.insertBefore(wrap, bar.nextSibling);
 
   const modelSel = document.getElementById('composer-model');
@@ -2577,8 +2577,9 @@ function initComposer() {
 
   const shortModel = (id) => String(id || '').replace(/^opencode-go\//, '').replace(/^opencode\//, '');
 
-  const fill = (models, current) => {
-    modelSel.innerHTML = '<option value="">默认</option>';
+  const fill = (models, current, defaultModel) => {
+    const defLabel = defaultModel ? ('默认（' + shortModel(defaultModel) + '）') : '默认';
+    modelSel.innerHTML = '<option value="">' + defLabel + '</option>';
     (models || []).forEach((id) => {
       const o = document.createElement('option'); o.value = id; o.textContent = shortModel(id); o.title = id;
       modelSel.appendChild(o);
@@ -2598,7 +2599,7 @@ function initComposer() {
       const ids = (Array.isArray(info.models) && info.models.length)
         ? info.models.map((x) => (typeof x === 'string' ? x : x.id)).filter(Boolean)
         : (info.model ? [info.model] : []);
-      fill(ids, saved.model || info.model || ids[0]);
+      fill(ids, saved.model || info.model || ids[0], info.model || ids[0]);
     }).catch(() => {});
   };
   window.addEventListener('pg:models-changed', refreshComposerModels);
@@ -3831,13 +3832,13 @@ async function renderAudit() {
   const title = document.getElementById('p-title');
   const meta = document.getElementById('p-meta');
   const body = document.getElementById('p-body');
-  const r = await fetch('/api/audit?project=' + encodeURIComponent(curProject || ''), { credentials: 'same-origin' }).then((x) => x.json());
+  const r = await fetch('/api/audit?scope=system', { credentials: 'same-origin' }).then((x) => x.json());
   if (title) title.textContent = '操作记录';
-  if (meta) meta.textContent = '';
+  if (meta) meta.textContent = '非项目内操作：新建/删除项目、成员与权限、模型配置、备份等；项目内的改动看「最近改动」';
   if (!body) return;
   body.innerHTML = '';
   const items = r.items || [];
-  if (!items.length) body.appendChild(emptyState('还没有记录', '有修改后这里会按时间列出'));
+  if (!items.length) body.appendChild(emptyState('还没有系统操作记录', '新建/删除项目、成员或模型变更后会出现在这里'));
 
   const bar = document.createElement('div');
   bar.className = 'audit-filter';
@@ -4494,6 +4495,34 @@ function showDraftDiff(rows) {
 
 /* ================= 最近改动（活动流） ================= */
 const ACT_CN = {
+  'node.auto_remove': '自动清理卡片',
+  'admin.restore': '恢复备份',
+  'user.fields': '账号标签',
+  'user.name': '修改姓名',
+  'config.registration': '注册开关',
+  'project.git.restore': '恢复项目版本',
+  'skill.upload': 'agent 上传',
+  'file.drop_ai': '拖入文件',
+  'file.link': '添加链接',
+  'files.finalize_batch': '整理上传文件',
+  'files.batch_card': '批量建卡',
+  'files.repair_links': '修复文件关联',
+  'admin.vacuum': '压缩数据库',
+  'admin.restore.request': '请求恢复备份',
+  'admin.backup': '手动备份',
+  'config.public': '公开访问设置',
+  'config.auto_backup_keep': '备份保留期',
+  'config.auto_backup': '自动备份设置',
+  'config.retention': '回收站设置',
+  'config.model': '模型配置',
+  'user.remove': '删除成员',
+  'user.status': '修改状态',
+  'user.role': '修改角色',
+  'user.reject': '拒绝注册',
+  'user.approve': '通过注册',
+  'project.rename': '重命名项目',
+  'project.delete': '删除项目',
+  'project.create': '新建项目',
   undo: '撤销',
   'node.create': '新建卡片', 'node.update': '修改卡片', 'node.delete': '删除卡片',
   'file.upload': '上传文件', 'file.delete': '删除文件', 'file.restore': '恢复文件',

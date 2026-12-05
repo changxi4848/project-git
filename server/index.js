@@ -1961,8 +1961,13 @@ async function handleApi(req, res, url, user) {
   if (p === '/api/audit') {
     const pid = url.searchParams.get('project');
     const nid = url.searchParams.get('node');
-    let items = DB.listAudit(db, pid, 300);
+    const scope = url.searchParams.get('scope') || '';
+    let items = DB.listAudit(db, pid, 500);
     if (nid) items = items.filter((x) => x.node_id === nid);
+    if (scope === 'system') {
+      // 操作记录只放“非项目内”的动作：项目增删、成员、模型、备份、登录等
+      items = items.filter((x) => !x.project_id || /^(login|logout|token\.|config\.|user\.|admin\.|project\.)/.test(x.action));
+    }
     return sendJson(res, 200, { items });
   }
 
