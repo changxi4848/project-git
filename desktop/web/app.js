@@ -9040,57 +9040,54 @@ function ftPaint3() {
   function parentX(parent) { return parent.kind === 'root' ? rootX : (parent.__boxX || 0); }
   const rootW = BOX.NODEW;
   const kids = root.children || [];
-  const visible = Math.min(kids.length, BOX.MAXROWS);
-  const boxH = visible * BOX.ROW + BOX.PAD * 2;
+  function rowsOf(parent) {
+    let cnt = 0;
+    (parent.children || []).forEach((c) => { cnt += 1; if (__ftOpenFiles[c.id]) cnt += (c.files || []).length; });
+    return cnt;
+  }
+  const firstTotal = rowsOf(root);
+  const firstVis = Math.min(firstTotal, BOX.MAXROWS);
+  const boxH = firstVis * BOX.ROW + BOX.PAD * 2;
   const firstBoxY = 40;
-  // 根
   const rootY = firstBoxY + boxH / 2 - 22;
   root.__renderExpanded = true;
-  // 第一个孩子盒子
   const boxX = rootX + rootW + BOX.GAPX;
-  boxes.push({ id: 'box:root', x: boxX, y: firstBoxY, w: BOX.W, h: boxH, scroll: kids.length > BOX.MAXROWS, key: 'col:root' });
+  boxes.push({ id: 'box:root', x: boxX, y: firstBoxY, w: BOX.W, h: boxH, scroll: firstTotal > BOX.MAXROWS, key: 'col:root' });
   edges.push({ x1: rootX + rootW, y1: rootY + 22, x2: boxX, y2: firstBoxY + boxH / 2 });
-  kids.forEach((c, i) => {
-    const rowY = firstBoxY + BOX.PAD + i * BOX.ROW;
-    rows.push({ node: c, x: boxX, y: rowY, w: BOX.W, h: BOX.ROW, depth: 1, visible: i < visible });
+  let cur = firstBoxY + BOX.PAD;
+  kids.forEach((c) => {
+    const rowY = cur;
+    rows.push({ node: c, x: boxX, y: rowY, w: BOX.W, h: BOX.ROW, depth: 1, visible: true, box: 'box:root' });
+    cur += BOX.ROW;
     c.__renderExpanded = ftExpanded(c, 1);
-    if (c.__openFiles) addFileBox(c, boxX, rowY);
-    if (c.__renderExpanded) {
-      c.__boxX = boxX;
-      placeBoxFrom(c, boxX + BOX.W, rowY + BOX.ROW / 2, 2);
+    if (__ftOpenFiles[c.id] && (c.files || []).length) {
+      c.files.forEach((f) => { frows.push({ file: f, x: boxX, y: cur, w: BOX.W, h: BOX.ROW, visible: true, box: 'box:root' }); cur += BOX.ROW; });
     }
+    if (c.__renderExpanded) placeBoxFrom(c, boxX + BOX.W, rowY + BOX.ROW / 2, 2);
   });
   maxRight = Math.max(maxRight, boxX + BOX.W); maxBottom = Math.max(maxBottom, firstBoxY + boxH);
-  function addFileBox(node, rowX, rowY) {
-    const fsx = (node.files || []);
-    if (!fsx.length) return;
-    const vis = Math.min(fsx.length, BOX.MAXROWS);
-    const h = vis * 40 + BOX.PAD * 2;
-    const bx = rowX + BOX.W + BOX.GAPX;
-    const by = Math.max(8, rowY + BOX.ROW / 2 - h / 2);
-    boxes.push({ id: 'files:' + node.id, x: bx, y: by, w: BOX.W, h, scroll: fsx.length > BOX.MAXROWS, key: 'files:' + node.id, files: true });
-    edges.push({ x1: rowX + BOX.W, y1: rowY + BOX.ROW / 2, x2: bx, y2: by + h / 2 });
-    maxRight = Math.max(maxRight, bx + BOX.W); maxBottom = Math.max(maxBottom, by + h);
-    fsx.forEach((f, i) => {
-      const ry = by + BOX.PAD + i * 40;
-      frows.push({ file: f, x: bx, y: ry, w: BOX.W - 16, h: 36, visible: i < vis });
-    });
-  }
   function placeBoxFrom(parent, anchorX, anchorY, depth) {
     const ks = parent.children || [];
     if (!ks.length) return;
-    const vis = Math.min(ks.length, BOX.MAXROWS);
+    let total = 0;
+    ks.forEach((c) => { total += 1; if (__ftOpenFiles[c.id]) total += (c.files || []).length; });
+    const vis = Math.min(total, BOX.MAXROWS);
     const h = vis * BOX.ROW + BOX.PAD * 2;
     const bx = anchorX + BOX.GAPX;
     const by = Math.max(8, anchorY - h / 2);
-    boxes.push({ id: 'box:' + parent.id, x: bx, y: by, w: BOX.W, h, scroll: ks.length > BOX.MAXROWS, key: 'col:' + parent.id });
+    const bid = 'box:' + parent.id;
+    boxes.push({ id: bid, x: bx, y: by, w: BOX.W, h, scroll: total > BOX.MAXROWS, key: 'col:' + parent.id });
     edges.push({ x1: anchorX, y1: anchorY, x2: bx, y2: by + h / 2 });
     maxRight = Math.max(maxRight, bx + BOX.W); maxBottom = Math.max(maxBottom, by + h);
-    ks.forEach((c, i) => {
-      const ry = by + BOX.PAD + i * BOX.ROW;
-      rows.push({ node: c, x: bx, y: ry, w: BOX.W, h: BOX.ROW, depth: depth, visible: i < vis });
+    let cur = by + BOX.PAD;
+    ks.forEach((c) => {
+      const ry = cur;
+      rows.push({ node: c, x: bx, y: ry, w: BOX.W, h: BOX.ROW, depth: depth, visible: true, box: bid });
+      cur += BOX.ROW;
       c.__renderExpanded = ftExpanded(c, depth);
-      if (c.__openFiles) addFileBox(c, bx, ry);
+      if (__ftOpenFiles[c.id] && (c.files || []).length) {
+        c.files.forEach((f) => { frows.push({ file: f, x: bx, y: cur, w: BOX.W, h: BOX.ROW, visible: true, box: bid }); cur += BOX.ROW; });
+      }
       if (c.__renderExpanded) placeBoxFrom(c, bx + BOX.W, ry + BOX.ROW / 2, depth + 1);
     });
   }
@@ -9101,25 +9098,29 @@ function ftPaint3() {
     svg += '<path d="M ' + e.x1 + ' ' + e.y1 + ' C ' + midX + ' ' + e.y1 + ', ' + midX + ' ' + e.y2 + ', ' + e.x2 + ' ' + e.y2 + '"/>';
   });
   svg += '</svg>';
-  let boxesHtml = boxes.map((b) => '<div class="ft3-box' + (b.scroll ? ' scroll' : '') + '" data-key="' + b.key + '" style="left:' + b.x + 'px;top:' + b.y + 'px;width:' + b.w + 'px;height:' + b.h + 'px"></div>').join('');
-  // 根节点
+  function rowHtml(r, boxTop, padTop) {
+    const node = r.node;
+    const hasKids = (node.children || []).length > 0;
+    const exp = node.__renderExpanded;
+    return '<div class="ft3-row' + (__ftSelected === node.id ? ' on' : '') + '" data-id="' + ftEsc(node.id) + '" style="left:0;top:' + (r.y - boxTop) + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
+      + '<span class="ft3-chev' + (hasKids ? '' : ' empty') + '" data-nav="1">' + (hasKids ? (exp ? '▾' : '▸') : '') + '</span>'
+      + '<span class="ft3-folder"></span><span class="ft3-name" title="' + ftEsc(node.title) + '">' + ftEsc(node.title) + '</span>'
+      + '<span class="ft3-cnt">' + (node.counts ? node.counts.total : '') + '</span>'
+      + '<span class="ft3-at" data-at="1">@</span></div>';
+  }
+  function fileHtml(r, boxTop) {
+    return '<div class="ft3-row ft3-filerow" data-file="' + ftEsc(r.file.id) + '" title="' + ftEsc(r.file.path) + '" style="left:0;top:' + (r.y - boxTop) + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
+      + '<span class="ft3-chev empty"></span><span class="ft3-doc"></span><span class="ft3-name">' + ftEsc(r.file.name) + '</span><span class="ft3-dot' + (r.file.parseable ? ' ok' : '') + '"></span></div>';
+  }
+  let boxesHtml = boxes.map((b) => {
+    const inRows = rows.filter((r) => r.box === b.id).sort((x, y) => x.y - y.y);
+    const inFiles = frows.filter((r) => r.box === b.id).sort((x, y) => x.y - y.y);
+    return '<div class="ft3-box' + (b.scroll ? ' scroll' : '') + '" data-key="' + b.key + '" style="left:' + b.x + 'px;top:' + b.y + 'px;width:' + b.w + 'px;height:' + b.h + 'px">'
+      + inRows.map((r) => rowHtml(r, b.y)).join('') + inFiles.map((r) => fileHtml(r, b.y)).join('') + '</div>';
+  }).join('');
   const rootHtml = '<div class="ft3-root" style="left:' + rootX + 'px;top:' + rootY + 'px;width:' + rootW + 'px">'
     + '<span class="ft3-rootico"></span><span class="ft3-rootname">' + ftEsc(root.title) + '</span><span class="ft3-rootcnt">' + (root.counts ? root.counts.total : '') + '</span></div>';
-  // 行
-  let rowsHtml = rows.map((r) => {
-    const n = r.node;
-    const hasKids = (n.children || []).length > 0;
-    const exp = n.__renderExpanded;
-    return '<div class="ft3-row' + (__ftSelected === n.id ? ' on' : '') + (r.visible ? '' : ' hidden') + '" data-id="' + ftEsc(n.id) + '" data-box="' + ftEsc('col:' + (n.__parent ? n.__parent.id : 'root')) + '" style="left:' + r.x + 'px;top:' + r.y + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
-      + '<span class="ft3-chev' + (hasKids ? '' : ' empty') + '" data-nav="1">' + (hasKids ? (exp ? '▾' : '▸') : '') + '</span>'
-      + '<span class="ft3-folder"></span><span class="ft3-name" title="' + ftEsc(n.title) + '">' + ftEsc(n.title) + '</span>'
-      + '<span class="ft3-cnt">' + (n.counts ? n.counts.total : '') + '</span>'
-      + '<span class="ft3-at" data-at="1">@</span></div>';
-  }).join('');
-  stage.innerHTML = svg + '<div class="ft3-boxes">' + boxesHtml + '</div><div class="ft3-rows">' + rootHtml + rowsHtml
-    + frows.map((r) => '<div class="ft3-file' + (r.visible ? '' : ' hidden') + '" data-file="' + ftEsc(r.file.id) + '" title="' + ftEsc(r.file.path) + '" style="left:' + (r.x + 8) + 'px;top:' + r.y + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
-      + '<span class="ft3-doc"></span><span class="ft3-fname">' + ftEsc(r.file.name) + '</span><span class="ft3-dot' + (r.file.parseable ? ' ok' : '') + '"></span></div>').join('')
-    + '</div>';
+  stage.innerHTML = svg + '<div class="ft3-boxes">' + boxesHtml + '</div><div class="ft3-rows">' + rootHtml + '</div>';
   stage.style.width = W + 'px'; stage.style.height = H + 'px';
   ftBindRows();
   ftApply3();
@@ -9172,7 +9173,7 @@ function ftBindRows() {
       ftPaint3();
     };
   });
-  stage.querySelectorAll('.ft3-file').forEach((el) => {
+  stage.querySelectorAll('.ft3-filerow').forEach((el) => {
     el.onclick = (ev) => { ev.stopPropagation(); try { openFileById(el.getAttribute('data-file')); } catch (e) {} };
   });
 }

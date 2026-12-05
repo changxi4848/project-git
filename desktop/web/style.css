@@ -3107,3 +3107,11 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .ft3-dot{flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:#AEB9C6}
 .ft3-dot.ok{background:#22C55E}
 .ft3-file.hidden{display:none}
+
+
+/* 文件行与文件夹行同结构，视觉区分 v70 */
+.ft3-filerow .ft3-name{font-weight:400 !important;font-size:12.5px !important;color:#4E5D70 !important}
+.ft3-filerow .ft3-chev{cursor:default}
+.ft3-filerow:hover{background:#F5F8FC}
+.ft3-dot{flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:#AEB9C6;margin-right:2px}
+.ft3-dot.ok{background:#22C55E}
