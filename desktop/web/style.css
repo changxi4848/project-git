@@ -2805,3 +2805,17 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .sv-node.group{background:#F4F8FE;border-style:dashed}
 .sv-node.group .sv-t{font-weight:600;color:#2C5C8F}
 .sv-node.group .sv-m{color:#7B8EA6}
+
+
+/* 结构图文件面板 v51 */
+.sv-node.files{background:#FCFDFF;border-style:solid;cursor:default;overflow:hidden;display:flex;flex-direction:column}
+.sv-node.files:hover{box-shadow:0 1px 2px rgba(20,40,70,.04);border-color:var(--v5-line)}
+.sv-filehead{flex:0 0 auto;font-size:10.5px;font-weight:600;color:#5B6673;padding:6px 8px 4px;border-bottom:1px dashed #EEF2F7}
+.sv-filelist{flex:1;overflow:auto;display:flex;flex-wrap:wrap;gap:4px;padding:6px 8px;align-content:flex-start}
+.sv-chip{display:inline-block;max-width:100%;font-size:10px;padding:2px 6px;border-radius:5px;background:#EEF4FB;color:#2C5C8F;cursor:pointer;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sv-chip:hover{background:#DDEBFA}
+/* 右栏变窄时输入区不重叠 */
+.ask-bar{left:8px !important;right:8px !important}
+#ask .floating-composer{display:flex;flex-wrap:wrap;gap:4px;max-width:100%;overflow:hidden}
+#ask .floating-composer select{max-width:46%;min-width:80px}

@@ -540,7 +540,7 @@ async function chat(cfg, messages, tools) {
 }
 
 /* ================= Agent 循环（有模型） ================= */
-async function askWithModel(cfg, question, onEvent) {
+async function askWithModel(cfg, question, onEvent, opts) {
   const messages = [{ role: 'system', content: SYSTEM }];
   // 预置：问题点名了某个项目，就把该项目总览先给模型（省一轮工具调用）
   try {
@@ -756,17 +756,32 @@ function askLocal(question) {
 }
 
 /* ================= 对外入口 ================= */
+function evidenceAnswerText(ev) {
+  const parts = [];
+  (ev.nodes || []).forEach((n) => {
+    parts.push('【' + n.title + '】（' + (n.counts ? n.counts.total : 0) + ' 个文件）' + (n.summary || ''));
+    (n.keyPoints || []).slice(0, 3).forEach((k) => parts.push('- ' + k.text + '（来源：' + k.source + '）'));
+    if (n.files && n.files.length) parts.push('文件：' + n.files.slice(0, 8).map((f) => f.name).join('、') + (n.files.length > 8 ? ' 等' : ''));
+  });
+  if (ev.excerpts && ev.excerpts.length) parts.push('相关正文：' + ev.excerpts.slice(0, 5).map((e) => e.text).join(' / '));
+  return parts.join('\n');
+}
+
 async function ask(question, onEvent, opts) {
   const cfg = config();
   if (opts && opts.model) cfg.model = String(opts.model);
   const started = Date.now();
   if (modelEnabled(cfg)) {
     try {
-      const r = await askWithModel(cfg, question, onEvent);
+      const r = await askWithModel(cfg, question, onEvent, opts);
       return { ok: true, ...r, ms: Date.now() - started };
     } catch (e) {
-      const fb = askLocal(question);
-      return { ok: true, ...fb, mode: '本地兜底（模型暂时不可用）', error: String((e && e.message) || e), ms: Date.now() - started };
+      const ev0 = opts && opts.evidence;
+    if (ev0 && ev0.nodes && ev0.nodes.length) {
+      return { ok: true, answer: evidenceAnswerText(ev0), citations: [], trace: [], mode: '离线证据（模型不可用，只读选中的结构部分）', error: String((e && e.message) || e), ms: Date.now() - started };
+    }
+    const fb = askLocal(question);
+    return { ok: true, ...fb, mode: '本地兜底（模型暂时不可用）', error: String((e && e.message) || e), ms: Date.now() - started };
     }
   }
   try {

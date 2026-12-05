@@ -8642,6 +8642,7 @@ window.__PG_STRUCT_PICKED__ = __structPicked;
 
 function structEsc(s) { return String(s == null ? '' : s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
 
+function structFilePanelH(files) { return files.length > 10 ? 240 : Math.max(54, 32 + files.length * 24); }
 function structDisplayChildren(m) {
   const kids = m.children || [];
   const CHUNK = 8;
@@ -8665,6 +8666,7 @@ function structLayout(data) {
       const nk = (__structExpanded[m.id] && (m.children || []).length) ? structDisplayChildren(m).length : 0;
       h += NODE_H + GAP;
       if (nk) h += nk * (CH_H + CH_GAP) + 6;
+      if (__structExpanded[m.id] && (m.directFiles || []).length) h += structFilePanelH(m.directFiles) + 8;
     });
     return h;
   }
@@ -8678,7 +8680,8 @@ function structLayout(data) {
   modules.forEach((m) => {
     nodes.push({ n: m, x: modX, y, w: NODE_W, h: NODE_H, cls: 'mod' });
     lines.push({ x1: rootX + ROOT_W, y1: rootY + ROOT_H / 2, x2: modX, y2: y + NODE_H / 2 });
-    if (__structExpanded[m.id] && (m.children || []).length) {
+    let fileY = null;
+    if (__structExpanded[m.id]) {
       let cy = y + NODE_H + 6;
       structDisplayChildren(m).forEach((it) => {
         const cx = modX + NODE_W + X2;
@@ -8686,8 +8689,18 @@ function structLayout(data) {
         lines.push({ x1: modX + NODE_W, y1: y + NODE_H / 2, x2: cx, y2: cy + CH_H / 2 });
         cy += CH_H + CH_GAP;
       });
+      fileY = cy;
     }
-    y += NODE_H + GAP + (__structExpanded[m.id] && (m.children || []).length ? structDisplayChildren(m).length * (CH_H + CH_GAP) + 6 : 0);
+    const df = m.directFiles || [];
+    if (__structExpanded[m.id] && df.length) {
+      const fh = structFilePanelH(df);
+      const cx = modX + NODE_W + X2;
+      nodes.push({ n: { id: m.id + '|files', title: '文件 ' + df.length, files: df, _files: true }, x: cx, y: fileY, w: CH_W, h: fh, cls: 'files' });
+      lines.push({ x1: modX + NODE_W, y1: y + NODE_H / 2, x2: cx, y2: fileY + fh / 2 });
+    }
+    y += NODE_H + GAP
+      + (__structExpanded[m.id] && (m.children || []).length ? structDisplayChildren(m).length * (CH_H + CH_GAP) + 6 : 0)
+      + (__structExpanded[m.id] && (m.directFiles || []).length ? structFilePanelH(m.directFiles) + 8 : 0);
   });
   let maxX = 0, maxY = 0;
   nodes.forEach((o) => { maxX = Math.max(maxX, o.x + o.w); maxY = Math.max(maxY, o.y + o.h); });
@@ -8717,19 +8730,7 @@ async function renderStructure(force) {
   __structPicked.length = 0;
   try { updateAskMentions(); } catch (e) {}
 
-  const st = data.stats || {};
-  host.innerHTML = '<div class="sv-head">'
-    + '<b class="sv-title">' + structEsc(data.project.name) + ' · 项目结构</b>'
-    + '<span class="sv-stat">文件 <b>' + (st.files || 0) + '</b></span>'
-    + '<span class="sv-stat">可解析 <b>' + (st.parseable || 0) + '</b></span>'
-    + '<span class="sv-stat">模块 <b>' + (st.modules || 0) + '</b></span>'
-    + '<span class="sv-stat">单模块最多 <b>' + (st.maxModuleFiles || 0) + '</b> 文件</span>'
-    + '<span class="grow"></span>'
-    + '<button class="btn ghost small" id="sv-refresh">重新分析</button>'
-    + '<span class="sv-tip">点模块看摘要/文件；Ctrl 多选后可向 AI 提问</span>'
-    + '</div><div class="sv-body"><div class="sv-canvas" id="sv-canvas"><div id="sv-world"></div></div></div>'
-    + '</div>';
-  host.querySelector('#sv-refresh').onclick = () => { __structData = null; renderStructure(true); };
+  host.innerHTML = '<div class="sv-body"><div class="sv-canvas" id="sv-canvas"><div id="sv-world"></div></div></div>';
 
   paintStructureMap(data);
 }
@@ -8818,7 +8819,7 @@ function structNodeHtml(o) {
   const kids = (nd.children || []).length;
   const picked = __structPicked.some((x) => x.id === nd.id);
   const sel = __structSelected === nd.id || picked;
-  const cls = 'sv-node ' + (o.cls === 'root' ? 'root' : (o.cls === 'child' ? 'child' : (o.cls === 'group' ? 'group' : 'mod'))) + (sel ? ' on' : '');
+  const cls = 'sv-node ' + (o.cls === 'root' ? 'root' : (o.cls === 'child' ? 'child' : (o.cls === 'group' ? 'group' : (o.cls === 'files' ? 'files' : 'mod')))) + (sel ? ' on' : '');
   const toggle = kids ? '<span class="sv-toggle">' + (__structExpanded[nd.id] ? '▾' : '▸') + kids + '</span>' : '';
   return '<div class="' + cls + '" data-id="' + structEsc(nd.id) + '" title="' + structEsc(nd.summary || '') + '" style="left:0;top:0;width:' + o.w + 'px;height:' + o.h + 'px">'
     + '<span class="sv-bar"></span><div class="sv-bd"><div class="sv-t">' + structEsc(nd.title) + '</div>'
@@ -8848,6 +8849,16 @@ function paintStructureMap(data) {
     const el = holder.children[i];
     if (!el) return;
     el.style.left = o.x + 'px'; el.style.top = o.y + 'px';
+    if (o.cls === 'files') {
+      el.innerHTML = '<div class="sv-filehead">' + structEsc(o.n.title) + '</div><div class="sv-filelist">'
+        + (o.n.files || []).map((f) => '<span class="sv-chip" data-file="' + structEsc(f.id) + '" title="' + structEsc(f.path) + '">' + structEsc(f.name) + '</span>').join('')
+        + '</div>';
+      el.style.height = o.h + 'px';
+      Array.prototype.forEach.call(el.querySelectorAll('.sv-chip'), (ch) => {
+        ch.onclick = (ev) => { ev.stopPropagation(); try { openFileById(ch.getAttribute('data-file')); } catch (err) {} };
+      });
+      return;
+    }
     el.onclick = (ev) => {
       ev.stopPropagation();
       const nd = o.n;
@@ -8856,7 +8867,7 @@ function paintStructureMap(data) {
         paintStructureMap(__structData);
         return;
       }
-      if (o.cls === 'mod' && (nd.children || []).length) {
+      if (o.cls === 'mod' && ((nd.children || []).length || (nd.directFiles || []).length)) {
         __structExpanded[nd.id] = !__structExpanded[nd.id];
       }
       selectStructNode(nd, ev.ctrlKey || ev.metaKey || ev.shiftKey);

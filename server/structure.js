@@ -22,7 +22,7 @@ const FOLDER_LABEL = {
 };
 const INFO_FILE = /(README|章程|需求|计划|验收|报告|决策|复盘|总结|说明|方案|立项|里程碑|风险|规范|配置|策略|定位|渠道|预算|排期|清单|合同|报价|脚本|文案|物料|洞察|纪要|brief)/i;
 /* 顶层分类合并规则：把相近的小目录合并成 6~8 个大类，避免一屏十几块 */
-const CACHE_VER = 'v5';
+const CACHE_VER = 'v8';
 const MERGE_RULES = [
   { title: '研发与质量', re: /(研发|开发|work|质量|quality|测试|qa)/i },
   { title: '需求与验收', re: /(需求|require|验收|acceptance|prd)/i },
@@ -169,14 +169,15 @@ function build(db, projectId) {
       });
       const subKeys = Array.from(subs.keys());
       const maxChildren = 12;
-      if (subs.size >= 2 && subKeys.length <= maxChildren) {
+      if (subs.size >= 1 && subKeys.length <= maxChildren * 4) {
         subKeys.forEach((sub) => {
           const sl = subs.get(sub);
+          const directSub = sl.filter((f) => f.path.slice((top + '/' + sub).length + 1).indexOf('/') < 0);
           node.children.push({
             id: 'sec_' + String(++nid).padStart(2, '0'),
             title: sub, folder: top + '/' + sub, kind: 'sub',
             summary: summaryOf(sl), keyPoints: pointsOf(sl, 2),
-            counts: countsOf(sl), files: sl.map(publicFile), children: [],
+            counts: countsOf(sl), files: sl.map(publicFile), directFiles: directSub.map(publicFile), children: [],
           });
         });
       }
@@ -185,6 +186,7 @@ function build(db, projectId) {
     node.keyPoints = pointsOf(list, 4);
     node.counts = countsOf(list);
     node.files = list.map(publicFile);
+    node.directFiles = list.filter((f) => f.path.slice(top.length + 1).indexOf('/') < 0).map(publicFile);
     if (node.children.length >= 2) {
       node.summary = '含 ' + node.children.length + ' 个子部分，共 ' + list.length + ' 个文件';
     }
@@ -210,13 +212,18 @@ function build(db, projectId) {
         if (list.length === 1) { merged.push(list[0]); return; }
         const rule = gi < 1000 ? MERGE_RULES[gi] : null;
         const allFiles = [];
+        const directFiles = [];
         const children = [];
-        list.forEach((m) => { m.files.forEach((f) => allFiles.push(f)); (m.children || []).forEach((c) => children.push(c)); });
+        list.forEach((m) => {
+          m.files.forEach((f) => allFiles.push(f));
+          (m.directFiles || []).forEach((f) => directFiles.push(f));
+          (m.children || []).forEach((c) => children.push(c));
+        });
         merged.push({
           id: 'tmp', title: rule ? rule.title : '其他资料',
           folder: list.map((m) => m.folder).join('、'), kind: 'module',
           summary: (rule ? rule.title + '：' : '') + '共 ' + allFiles.length + ' 个文件' + (children.length ? '、' + children.length + ' 个子项' : ''),
-          keyPoints: pointsOf(allFiles, 4), counts: countsOf(allFiles), files: allFiles, children,
+          keyPoints: pointsOf(allFiles, 4), counts: countsOf(allFiles), files: allFiles, directFiles, children,
         });
       });
       root.children = merged;
