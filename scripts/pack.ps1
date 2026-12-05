@@ -42,7 +42,7 @@ $dbg = Join-Path $desktopDst 'web\debug-panel.js'
 if (Test-Path $dbg) { Remove-Item $dbg -Force -ErrorAction SilentlyContinue }
 
 # ---------- 3) 启动脚本、说明、工具 ----------
-foreach ($item in @('scripts', 'skill', '项目Git-控制台.bat', '部署说明.md', '运行说明-任意系统.md', 'start.sh', 'stop.sh')) {
+foreach ($item in @('skill', '启动器.bat', '启动器.sh', '启动器.js', '部署说明.md', '运行说明-任意系统.md')) {
   $src = Join-Path $root $item
   if (-not (Test-Path $src)) { continue }
   if ((Get-Item $src).PSIsContainer) { Copy-Item $src -Destination $stage -Recurse -Force }
@@ -54,7 +54,7 @@ $resetTool = Join-Path $root 'tools\reset-root.js'
 if (Test-Path $resetTool) { Copy-Item $resetTool -Destination $toolsDst -Force }
 
 # ---------- 4) 排除本机运行时文件 ----------
-foreach ($rel in @('setup.json', 'repos.json', '访问信息.txt', 'tunnel.pid', 'scripts\pack.ps1')) {
+foreach ($rel in @('setup.json', 'repos.json', '访问信息.txt', 'tunnel.pid')) {
   $f = Join-Path $stage $rel
   if (Test-Path $f) { Remove-Item $f -Force -ErrorAction SilentlyContinue }
 }
@@ -122,7 +122,7 @@ Remove-Item $buildRoot -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
 Write-Host ("✔ 内网版（Windows）：{0}  ({1} MB)" -f $zip, $mb) -ForegroundColor Green
 Write-Host ("✔ 公网版（Linux）：  {0}  ({1} MB)" -f $zipPub, $mbPub) -ForegroundColor Green
-Write-Host '  内网版：对方解压后双击「项目Git-控制台.bat」→ N 新建仓库。' -ForegroundColor Gray
+Write-Host '  内网版：解压后双击「启动器.bat」（Windows）或 bash 启动器.sh（Linux/mac）。' -ForegroundColor Gray
 Write-Host '  公网版：上传到 Linux 服务器，sudo bash deploy/linux/install.sh（详见 部署说明-公网版.md）。' -ForegroundColor Gray
 Start-Process explorer.exe $outRoot
 Read-Host '按回车退出'
