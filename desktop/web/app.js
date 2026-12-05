@@ -1348,6 +1348,8 @@ async function submitAsk() {
   const input = $('#ask-input');
   const q = (input.value || '').trim();
   if (!q) return;
+  input.value = '';
+  try { input.style.height = '34px'; input.dispatchEvent(new Event('input')); } catch (e) {}
   const body = $('#ask-body');
   if (!body) return;
 
@@ -5755,6 +5757,8 @@ function fileUploadHere() {
   inp.onchange = async () => {
     const files = Array.prototype.slice.call(inp.files || []);
     if (!files.length) return;
+    const batchId = 'b_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const batchTitle = '上传：' + (files.length > 1 ? files.length + ' 个文件' : files[0].name);
     let ok = 0, fail = 0, i = 0;
     for (const f of files) {
       i++;
@@ -5762,7 +5766,8 @@ function fileUploadHere() {
       try {
         const r = await fetch('/api/files/upload?project=' + encodeURIComponent(curProject)
           + '&path=' + encodeURIComponent(fjoin(filesState.dir, f.name)), {
-          method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(f.name) },
+          method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(f.name),
+            'X-Batch-Id': batchId, 'X-Batch-Title': encodeURIComponent(batchTitle) },
           credentials: 'same-origin', body: f,
         }).then((x) => x.json());
         if (r.error) fail++; else ok++;
@@ -8096,9 +8101,17 @@ function initDragMatrix() {
     try {
       if (localFiles.length) {
         if (filesZone) {
+          const batchId = 'b_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+          const batchTitle = '上传：' + (localFiles.length > 1 ? localFiles.length + ' 个文件' : localFiles[0].name);
           let ok = 0;
-          for (const f of localFiles) { const r = await pgUploadOne(curProject, filesState.dir, f); if (!r.error) ok++; }
-          toast('已放入当前文件夹：' + ok + ' 个文件');
+          for (const f of localFiles) {
+            const r = await fetch('/api/files/upload?project=' + encodeURIComponent(curProject) + '&path=' + encodeURIComponent(fjoin(filesState.dir, f.name)), {
+              method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(f.name), 'X-Batch-Id': batchId, 'X-Batch-Title': encodeURIComponent(batchTitle) },
+              credentials: 'same-origin', body: f,
+            }).then((x) => x.json());
+            if (!r.error) ok++;
+          }
+          toast('已放入当前文件夹：' + ok + ' 个文件（同一张卡片）');
           renderFiles();
         } else if (graphZone) {
           let ok = 0;

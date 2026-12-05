@@ -1656,18 +1656,20 @@ async function handleApi(req, res, url, user) {
           }
         }
         const mtimeDate = f.mtime ? new Date(Number(f.mtime)).toISOString().slice(0, 10) : null;
-        // 有已关联卡片就复用（同步更新时不重复建卡），否则新建并挂到批次卡下
-        const ensured = AI.ensureCardForFile({ DB, db, FILES }, {
-          fileId: targetFile.id, role: f.role, user: su,
-          parent: mode === 'sync' ? null : batchId,
-          date: mtimeDate || undefined,
-          summary: String(mf.instruction || mf.summary || '').slice(0, 300),
-        });
-        if (ensured && ensured.card) {
-          placements.push({ path: ensured.path, fileId: targetFile.id, cardId: ensured.card.id, existing: !!ensured.existing, type: ensured.type, size: uploaded[rel].size });
-        } else {
-          placements.push({ path: target, fileId: targetFile.id, cardId: null, size: uploaded[rel].size, error: (ensured && ensured.error) || '建卡失败' });
+        // 同一批文件挂在同一张批次卡上（不互相连成上下级）
+        const placed = AI.placeFile({ DB, db, FILES }, { fileId: targetFile.id, role: f.role, user: su });
+        const finalPath = (placed && placed.path) || targetFile.path;
+        let existingCardId = null;
+        try {
+          const linked = db.prepare('SELECT r.node_id AS id FROM refs r JOIN resources s ON s.id = r.resource_id WHERE s.file_id = ? AND r.node_id IS NOT NULL LIMIT 1').get(targetFile.id);
+          existingCardId = linked ? linked.id : null;
+        } catch (e) {}
+        if (batchId) AI.attachFileToCard({ DB, db, FILES }, { nodeId: batchId, fileId: targetFile.id, user: su });
+        else if (!existingCardId) {
+          const ensured = AI.ensureCardForFile({ DB, db, FILES }, { fileId: targetFile.id, place: false, user: su, date: mtimeDate || undefined });
+          if (ensured && ensured.card) AI.attachFileToCard({ DB, db, FILES }, { nodeId: ensured.card.id, fileId: targetFile.id, user: su });
         }
+        placements.push({ path: finalPath, fileId: targetFile.id, cardId: batchId || existingCardId || null, existing: !!existingCardId, type: f.role || 'file', size: uploaded[rel].size });
       }
       const newCards = placements.filter((x) => x.cardId && !x.existing).length;
       const message = '已归入「' + proj.name + '」：' + (newCards ? ('新增 ' + newCards + ' 张卡片、') : '')
@@ -2389,15 +2391,27 @@ async function handleApi(req, res, url, user) {
     });
     if (r.error) return sendJson(res, 400, r);
     DB.writeAudit(db, { user, action: 'file.upload', projectId: pid, nodeId: null, after: { path: r.file.path, size: up.size } });
-    // 约束：文件夹里的每个文件都必须能通过卡片找到
+    // 约束：文件夹里的每个文件都必须能通过卡片找到；同批上传共用一张卡
     let cardId = null;
     try {
-      const linked = db.prepare('SELECT 1 FROM resources WHERE file_id = ? LIMIT 1').get(r.file.id);
-      if (!linked) {
-        const ensured = AI.ensureCardForFile({ DB, db, FILES }, {
-          fileId: r.file.id, place: false, title: r.file.name, summary: '上传文件：' + r.file.path, user,
-        });
-        if (ensured && ensured.card) cardId = ensured.card.id;
+      const batchId = String(req.headers['x-batch-id'] || '').trim();
+      if (batchId) {
+        let bt = String(req.headers['x-batch-title'] || '');
+        try { bt = decodeURIComponent(bt); } catch (e) {}
+        const bc = ensureBatchCard(db, pid, batchId, user, bt || undefined);
+        if (bc) {
+          AI.attachFileToCard({ DB, db, FILES }, { nodeId: bc.id, fileId: r.file.id, user });
+          cardId = bc.id;
+        }
+      }
+      if (!cardId) {
+        const linked = db.prepare('SELECT 1 FROM resources WHERE file_id = ? LIMIT 1').get(r.file.id);
+        if (!linked) {
+          const ensured = AI.ensureCardForFile({ DB, db, FILES }, {
+            fileId: r.file.id, place: false, title: r.file.name, summary: '上传文件：' + r.file.path, user,
+          });
+          if (ensured && ensured.card) cardId = ensured.card.id;
+        }
       }
     } catch (e) {}
     try { gitSnapshot(pid, '上传 ' + r.file.path, user); } catch (e) {}
@@ -2586,6 +2600,7 @@ async function handleApi(req, res, url, user) {
     if (url.searchParams.get('purge') === '1') {
       if (!PERMS.can(user, 'file.purge')) return sendJson(res, 403, { error: '只有管理员能彻底删除' });
       const r = FILES.purge(db, id, user);
+      cleanupCardsForFile(db, FILES, id, user);
       DB.writeAudit(db, { user, action: 'file.purge', projectId: f.project, after: { path: f.path } });
       try { gitSnapshot(f.project, '彻底删除 ' + f.path, user); } catch (e) {}
       return sendJson(res, 200, r);
@@ -2594,6 +2609,7 @@ async function handleApi(req, res, url, user) {
     if (!(isAdminUser || PERMS.can(user, 'file.delete.own'))) return sendJson(res, 403, { error: '只读账号不能删文件' });
     const r = FILES.softDelete(db, id, user, clientIp);
     if (r.error) return sendJson(res, 400, r);
+    cleanupCardsForFile(db, FILES, id, user);
     DB.writeAudit(db, { user, action: 'file.delete', projectId: f.project, after: { path: f.path } });
     try { gitSnapshot(f.project, '删除 ' + f.path, user); } catch (e) {}
     return sendJson(res, 200, r);
@@ -3547,6 +3563,36 @@ function skillStreamFile(res, file, db) {
   fs.createReadStream(blob, { start, end }).pipe(res);
 }
 
+/* 同一批上传的文件共用一张卡（不互相连成上下级） */
+function ensureBatchCard(db, projectId, batchId, user, titleHint) {
+  if (!batchId) return null;
+  const hit = db.prepare("SELECT id, json FROM nodes WHERE project_id = ? AND json LIKE ? LIMIT 1").get(projectId, '%"batchId":"' + String(batchId).replace(/["\\]/g, '') + '"%');
+  if (hit) { return { id: hit.id, node: (function () { try { return JSON.parse(hit.json); } catch (e) { return null; } })() }; }
+  const title = String(titleHint || ('上传 ' + new Date().toISOString().slice(0, 10)));
+  const r = AI.createCard({ DB, db, FILES }, {
+    project: projectId, type: 'output', title: title.slice(0, 100),
+    summary: '同一批上传的文件（' + String(batchId).slice(0, 20) + '）',
+    extra: { batchId: String(batchId), files: 0 }, user, autoParent: false,
+  });
+  if (r.error) return null;
+  return { id: r.node.id, node: r.node };
+}
+function cleanupCardsForFile(db, FILES, fileId, user) {
+  try {
+    const nodeIds = db.prepare('SELECT DISTINCT r.node_id AS id FROM refs r JOIN resources s ON s.id = r.resource_id WHERE s.file_id = ? AND r.node_id IS NOT NULL').all(fileId).map((x) => x.id);
+    nodeIds.forEach((nid) => {
+      const node = DB.getNode(db, nid);
+      if (!node || !node.auto) return;
+      const alive = db.prepare(`SELECT COUNT(*) c FROM refs r JOIN resources s ON s.id = r.resource_id
+        JOIN files f ON f.id = s.file_id WHERE r.node_id = ? AND f.deleted_at IS NULL`).get(nid).c;
+      const kids = db.prepare('SELECT COUNT(*) c FROM nodes WHERE project_id = ? AND json LIKE ?').get(node.project, '%"parent":"' + nid + '"%').c;
+      if (alive === 0 && kids === 0) {
+        DB.deleteNode(db, nid);
+        DB.writeAudit(db, { user, action: 'node.auto_remove', projectId: node.project, nodeId: nid, before: { title: node.title } });
+      }
+    });
+  } catch (e) {}
+}
 function gitSnapshot(projectId, message, user) {
   try {
     if (!projectId) return null;
