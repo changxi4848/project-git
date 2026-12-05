@@ -117,7 +117,7 @@ function setProject(id) {
   try { if (restoreCam()) draw(); } catch (e) {}
   try { if (String((document.getElementById('p-title') || {}).textContent || '') === '最近改动') renderRecent(!!window.__PG_RECENT_ALL__); } catch (e) {}
   try { onProjectSwitched(); } catch (e) {}
-  if (activeTab === 'structure') { try { renderStructure(); } catch (e) {} }
+  if (activeTab === 'structure') { try { renderFolderTree(); } catch (e) {} }
 }
 
 /* ================= 布局（固定、确定性） ================= */
@@ -1959,7 +1959,8 @@ function activateTab(key) {
     if (cv) cv.style.visibility = 'hidden';
     if (pv) pv.classList.add('hidden');
     try { if (window.__PG_STRUCT_PICKED__ && window.__PG_STRUCT_PICKED__.length) { window.__PG_STRUCT_PICKED__ = []; if (typeof updateAskMentions === 'function') updateAskMentions(); } } catch (e) {}
-    try { renderStructure(); } catch (e) {}
+    try { renderFolderTree(); } catch (e) {}
+    try { const rb=document.getElementById('btn-reset-view'); if (rb) rb.style.display='none'; } catch (e) {}
     return;
   }
   if (t.kind === 'graph') {
@@ -8958,4 +8959,83 @@ function showStructSectionDetail(nd) {
 /* 结构选中 → 聊天框 @ 标签 */
 function updateStructMentions() {
   try { updateAskMentions(); } catch (e) {}
+}
+
+
+/* ================= 严格文件夹树（思维导图） ================= */
+let __ftData = null, __ftProject = null, __ftExpanded = {}, __ftPicked = [];
+window.__PG_STRUCT_PICKED__ = __ftPicked;
+
+function ftEsc(s) { return String(s == null ? '' : s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+
+async function renderFolderTree(force) {
+  const host = document.getElementById('struct-view');
+  if (!host) return;
+  if (!curProject) { host.innerHTML = '<div class="sv-empty">先在左侧选择一个项目</div>'; return; }
+  host.innerHTML = '<div class="sv-empty">正在读取文件夹结构…</div>';
+  let data = null;
+  if (!force && __ftData && __ftProject === curProject) data = __ftData;
+  if (!data) {
+    try { data = await fetch('/api/projects/' + encodeURIComponent(curProject) + '/structure' + (force ? '?force=1' : ''), { credentials: 'same-origin' }).then((r) => r.json()); }
+    catch (e) { data = { error: String(e.message || e) }; }
+    if (data && !data.error) { __ftData = data; __ftProject = curProject; }
+  }
+  if (!data || data.error) { host.innerHTML = '<div class="sv-empty">读取失败：' + ftEsc(data && data.error || '未知错误') + '</div>'; return; }
+  __ftExpanded = {};
+  __ftPicked.length = 0;
+  try { updateAskMentions(); } catch (e) {}
+  host.innerHTML = '<div class="ft-scroll"><div class="ft-wrap">' + ftRootHtml(data.tree) + '</div></div>';
+  ftBind(host);
+}
+
+function ftFolderHtml(node) {
+  const isRoot = node.kind === 'root';
+  const subCount = (node.children || []).length + (node.files || []).length;
+  const exp = isRoot ? true : !!__ftExpanded[node.id];
+  const sel = __ftPicked.some((x) => x.id === node.id);
+  let kids = '';
+  if (exp) {
+    let inner = '';
+    (node.children || []).forEach((c) => { inner += ftFolderHtml(c); });
+    if ((node.files || []).length) {
+      inner += '<div class="ft-files' + (node.files.length > 10 ? ' scroll' : '') + '">' + node.files.map((f) =>
+        '<span class="ft-file" data-file="' + ftEsc(f.id) + '" title="' + ftEsc(f.path) + '">' + ftEsc(f.name) + '</span>').join('') + '</div>';
+    }
+    if (!inner) inner = '<div class="ft-empty">空文件夹</div>';
+    kids = '<div class="ft-kids">' + inner + '</div>';
+  }
+  const count = node.counts ? node.counts.total : subCount;
+  return '<div class="ft-node"><div class="ft-card' + (isRoot ? ' root' : '') + (sel ? ' on' : '') + '" data-id="' + ftEsc(node.id) + '">'
+    + '<span class="ft-name">' + ftEsc(node.title) + '</span>'
+    + (isRoot ? '' : '<span class="ft-cnt">' + count + '</span>')
+    + '<span class="ft-arrow">' + (isRoot ? '' : (exp ? '▾' : '▸')) + '</span></div>' + kids + '</div>';
+}
+function ftRootHtml(root) {
+  return ftFolderHtml(Object.assign({}, root, { kind: 'root' }));
+}
+function ftBind(host) {
+  host.querySelectorAll('.ft-card').forEach((el) => {
+    el.onclick = (ev) => {
+      ev.stopPropagation();
+      const id = el.getAttribute('data-id');
+      if (id === 'root') return;
+      const node = ftFind(__ftData.tree, id);
+      if (!node) return;
+      __ftExpanded[id] = !__ftExpanded[id];
+      const i = __ftPicked.findIndex((x) => x.id === id);
+      __ftPicked.length = 0;
+      if (i < 0 && __ftExpanded[id] !== false) __ftPicked.push({ id, title: node.title });
+      try { updateAskMentions(); } catch (e) {}
+      host.innerHTML = '<div class="ft-scroll"><div class="ft-wrap">' + ftRootHtml(__ftData.tree) + '</div></div>';
+      ftBind(host);
+    };
+  });
+  host.querySelectorAll('.ft-file').forEach((el) => {
+    el.onclick = (ev) => { ev.stopPropagation(); try { openFileById(el.getAttribute('data-file')); } catch (e) {} };
+  });
+}
+function ftFind(n, id) {
+  if (n.id === id) return n;
+  for (const c of n.children || []) { const r = ftFind(c, id); if (r) return r; }
+  return null;
 }

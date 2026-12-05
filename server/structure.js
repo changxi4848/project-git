@@ -22,7 +22,7 @@ const FOLDER_LABEL = {
 };
 const INFO_FILE = /(README|章程|需求|计划|验收|报告|决策|复盘|总结|说明|方案|立项|里程碑|风险|规范|配置|策略|定位|渠道|预算|排期|清单|合同|报价|脚本|文案|物料|洞察|纪要|brief)/i;
 /* 顶层分类合并规则：把相近的小目录合并成 6~8 个大类，避免一屏十几块 */
-const CACHE_VER = 'v8';
+const CACHE_VER = 'v9';
 const MERGE_RULES = [
   { title: '研发与质量', re: /(研发|开发|work|质量|quality|测试|qa)/i },
   { title: '需求与验收', re: /(需求|require|验收|acceptance|prd)/i },
@@ -143,125 +143,42 @@ function build(db, projectId) {
   const rows = db.prepare('SELECT * FROM files WHERE project_id = ? AND deleted_at IS NULL ORDER BY path').all(projectId);
   const blobDir = path.join(DATA_DIR, 'blobs');
   const files = rows.map((r) => fileRowToInfo(r, blobDir));
-  const byTop = new Map();
+
+  const root = { id: 'root', title: proj.name, folder: '', kind: 'root', children: [], files: [] };
+  const folderMap = new Map();
   files.forEach((f) => {
     const segs = f.path.split('/');
-    const top = segs.length > 1 ? segs[0] : '（根目录文件）';
-    if (!byTop.has(top)) byTop.set(top, []);
-    byTop.get(top).push(f);
-  });
-  const root = { id: 'root', title: proj.name, folder: '', kind: 'root', children: [], files: [], summary: proj.description || '', keyPoints: [] };
-  let nid = 0;
-  for (const [top, list] of byTop.entries()) {
-    const node = {
-      id: 'sec_' + String(++nid).padStart(2, '0'),
-      title: top === '（根目录文件）' ? '根目录文件' : (FOLDER_LABEL[top] || top.replace(/^\d+[-_]/, '')),
-      folder: top, kind: 'module', children: [],
-    };
-    if (top !== '（根目录文件）') {
-      const subs = new Map();
-      list.forEach((f) => {
-        const segs = f.path.split('/');
-        const sub = segs.length > 2 ? segs[1] : '';
-        if (!sub) return;
-        if (!subs.has(sub)) subs.set(sub, []);
-        subs.get(sub).push(f);
-      });
-      const subKeys = Array.from(subs.keys());
-      const maxChildren = 12;
-      if (subs.size >= 1 && subKeys.length <= maxChildren * 4) {
-        subKeys.forEach((sub) => {
-          const sl = subs.get(sub);
-          const directSub = sl.filter((f) => f.path.slice((top + '/' + sub).length + 1).indexOf('/') < 0);
-          node.children.push({
-            id: 'sec_' + String(++nid).padStart(2, '0'),
-            title: sub, folder: top + '/' + sub, kind: 'sub',
-            summary: summaryOf(sl), keyPoints: pointsOf(sl, 2),
-            counts: countsOf(sl), files: sl.map(publicFile), directFiles: directSub.map(publicFile), children: [],
-          });
-        });
+    const fileName = segs.pop();
+    let parent = root;
+    let acc = '';
+    segs.forEach((seg) => {
+      acc = acc ? acc + '/' + seg : seg;
+      let nd = folderMap.get(acc);
+      if (!nd) {
+        nd = { id: 'd:' + acc, title: seg, folder: acc, kind: 'folder', children: [], files: [] };
+        folderMap.set(acc, nd);
+        parent.children.push(nd);
       }
-    }
-    node.summary = summaryOf(list);
-    node.keyPoints = pointsOf(list, 4);
-    node.counts = countsOf(list);
-    node.files = list.map(publicFile);
-    node.directFiles = list.filter((f) => f.path.slice(top.length + 1).indexOf('/') < 0).map(publicFile);
-    if (node.children.length >= 2) {
-      node.summary = '含 ' + node.children.length + ' 个子部分，共 ' + list.length + ' 个文件';
-    }
-    root.children.push(node);
-  }
-  // 合并相近的顶层模块（最多保留约 7 类）
-  try {
-    const groups = new Map();
-    const matchedIdx = new Set();
-    root.children.forEach((m, idx) => {
-      let gi = -1;
-      for (let i = 0; i < MERGE_RULES.length; i++) {
-        if (MERGE_RULES[i].re.test(m.folder + ' ' + m.title)) { gi = i; break; }
-      }
-      if (gi < 0) { gi = 1000 + idx; }
-      matchedIdx.add(gi);
-      if (!groups.has(gi)) groups.set(gi, []);
-      groups.get(gi).push(m);
+      parent = nd;
     });
-    if (groups.size > 1 && groups.size < root.children.length) {
-      const merged = [];
-      groups.forEach((list, gi) => {
-        if (list.length === 1) { merged.push(list[0]); return; }
-        const rule = gi < 1000 ? MERGE_RULES[gi] : null;
-        const allFiles = [];
-        const directFiles = [];
-        const children = [];
-        list.forEach((m) => {
-          m.files.forEach((f) => allFiles.push(f));
-          (m.directFiles || []).forEach((f) => directFiles.push(f));
-          (m.children || []).forEach((c) => children.push(c));
-        });
-        merged.push({
-          id: 'tmp', title: rule ? rule.title : '其他资料',
-          folder: list.map((m) => m.folder).join('、'), kind: 'module',
-          summary: (rule ? rule.title + '：' : '') + '共 ' + allFiles.length + ' 个文件' + (children.length ? '、' + children.length + ' 个子项' : ''),
-          keyPoints: pointsOf(allFiles, 4), counts: countsOf(allFiles), files: allFiles, directFiles, children,
-        });
-      });
-      root.children = merged;
-    }
-  } catch (e) { console.error('[structure] merge', e); }
-  // 重新编号，保证 id 稳定且不重复
-  root.children.forEach((m, i) => {
-    m.id = 'sec_' + String(i + 1).padStart(2, '0');
-    (m.children || []).forEach((c, j) => { c.id = m.id + '_c' + String(j + 1).padStart(2, '0'); });
+    parent.files.push({ id: f.id, name: fileName, path: f.path, ext: f.ext, parseable: f.parseable, excerpt: f.excerpt ? f.excerpt.slice(0, 120) : '' });
   });
-  root.counts = countsOf(files);
-  root.files = files.map(publicFile);
-  root.keyPoints = pointsOf(files, 3);
-  root.summary = summaryOf(files);
 
-  const modOf = new Map();
-  (function walk(n) { n.files.forEach((f) => modOf.set(f.path, n)); n.children.forEach(walk); })(root);
-  const relations = [];
-  files.forEach((f) => {
-    if (!f.parseable || !f.text) return;
-    const from = modOf.get(f.path);
-    files.forEach((g) => {
-      if (g.path === f.path || !g.name || g.name.length < 6) return;
-      if (f.text.indexOf(g.name) < 0) return;
-      const to = modOf.get(g.path);
-      if (!from || !to || to.id === from.id) return;
-      if (relations.some((r) => r.from === from.id && r.to === to.id && r.evidence === f.path)) return;
-      relations.push({ from: from.id, to: to.id, evidence: f.path + ' → ' + g.name });
-    });
-  });
+  function finalize(n) {
+    n.children.sort((a, b) => a.title.localeCompare(b.title, 'zh'));
+    n.files.sort((a, b) => a.name.localeCompare(b.name, 'zh'));
+    let total = n.files.length, parsed = n.files.filter((f) => f.parseable).length;
+    n.children.forEach((c) => { finalize(c); total += c.counts.total; parsed += c.counts.parseable; });
+    n.counts = { total, parseable: parsed, binary: total - parsed };
+  }
+  finalize(root);
 
   const stats = {
-    files: files.length, parseable: files.filter((f) => f.parseable).length, binary: files.filter((f) => !f.parseable).length,
-    modules: root.children.length,
-    maxModuleFiles: root.children.reduce((a, m) => Math.max(a, m.counts.total), 0),
-    extensions: (function () { const e = {}; files.forEach((f) => { const k = f.ext || '(无)'; e[k] = (e[k] || 0) + 1; }); return e; })(),
+    files: files.length, folders: folderMap.size,
+    parseable: files.filter((f) => f.parseable).length,
+    binary: files.filter((f) => !f.parseable).length,
   };
-  return { project: proj, stats, tree: root, relations: relations.slice(0, 50), generatedAt: new Date().toISOString() };
+  return { project: proj, stats, tree: root };
 }
 
 function signature(db, projectId) {

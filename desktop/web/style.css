@@ -2819,3 +2819,34 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .ask-bar{left:8px !important;right:8px !important}
 #ask .floating-composer{display:flex;flex-wrap:wrap;gap:4px;max-width:100%;overflow:hidden}
 #ask .floating-composer select{max-width:46%;min-width:80px}
+
+
+/* 严格文件夹树 v52 */
+.ft-scroll{position:absolute;inset:0;overflow:auto;padding:16px 18px}
+.ft-wrap{display:flex;align-items:flex-start;min-height:100%;min-width:max-content}
+.ft-node{display:flex;align-items:flex-start}
+.ft-card{flex:0 0 auto;display:flex;align-items:center;gap:6px;min-width:150px;max-width:230px;
+  background:#fff;border:1px solid var(--v5-line);border-radius:9px;padding:7px 10px;cursor:pointer;
+  box-shadow:0 1px 2px rgba(20,40,70,.04);transition:.12s}
+.ft-card:hover{border-color:#A9C4E4;box-shadow:0 4px 14px rgba(20,40,70,.08)}
+.ft-card.on{border-color:#1A6BD1;box-shadow:0 0 0 2px rgba(26,107,209,.15)}
+.ft-card.root{background:#16283F;border-color:#16283F;color:#fff;min-width:190px}
+.ft-card .ft-name{font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ft-card.root .ft-name{font-size:14px}
+.ft-cnt{font-size:10px;color:#98A5B1;flex:0 0 auto}
+.ft-card.root .ft-cnt{color:#9FB4CC}
+.ft-arrow{font-size:9px;color:#98A5B1;flex:0 0 auto}
+.ft-kids{display:flex;flex-direction:column;gap:6px;margin-left:26px;padding-left:16px;position:relative;min-width:0}
+.ft-kids::before{content:"";position:absolute;left:5px;top:6px;bottom:6px;border-left:1px solid #D6DFEA}
+.ft-kids>.ft-node::before,.ft-kids>.ft-files::before,.ft-kids>.ft-empty::before{content:"";position:absolute;left:-11px;top:16px;width:11px;border-top:1px solid #D6DFEA}
+.ft-kids>.ft-node,.ft-kids>.ft-files,.ft-kids>.ft-empty{position:relative}
+.ft-kids.scroll{max-height:300px;overflow:auto;border:1px dashed #DCE4EE;border-radius:9px;background:#FBFDFF;padding:8px 12px 8px 20px}
+.ft-files{display:flex;flex-wrap:wrap;gap:5px;padding:2px 0 2px 4px;align-self:flex-start;max-width:520px}
+.ft-file{display:inline-block;font-size:10px;padding:2px 7px;border-radius:5px;background:#EEF4FB;color:#2C5C8F;cursor:pointer;
+  max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ft-file:hover{background:#DDEBFA}
+.ft-empty{font-size:10px;color:#B3BECB;padding:2px 0}
+
+
+/* 文件过多才滚动 v53 */
+.ft-files.scroll{max-height:240px;overflow:auto;border:1px dashed #DCE4EE;border-radius:9px;background:#FBFDFF;padding:8px 10px;max-width:460px}
