@@ -8425,7 +8425,13 @@ async function refreshCanvasState(force) {
     S = s;
     try { renderTabs(); } catch (e) {}
     try { draw(); } catch (e) {}
-    try { if (typeof selected === 'string' && selected) { const n = (S.nodes || []).find((x) => x.id === selected); if (n && typeof renderDetailV2 === 'function') renderDetailV2(n); } } catch (e) {}
+    // 只有右栏正在看“节点详情”时才刷新详情，避免打字/看文件时被弹到详情页
+    try {
+      if (typeof selected === 'string' && selected && typeof rightTab === 'function' && rightTab() === 'detail') {
+        const n = (S.nodes || []).find((x) => x.id === selected);
+        if (n && typeof renderDetailV2 === 'function') renderDetailV2(n);
+      }
+    } catch (e) {}
   } catch (e) {}
 }
 window.__PG_REFRESH_CANVAS__ = refreshCanvasState;

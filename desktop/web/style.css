@@ -2697,3 +2697,36 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .recent-row .recent-node{flex:1 1 auto; min-width:90px}
 .recent-row .recent-who{flex:0 0 auto; white-space:nowrap}
 .recent-row .recent-undo,.recent-row button{flex:0 0 auto; margin-left:0}
+
+
+/* 最近改动：固定网格列，彻底避免文字重叠 v42 */
+#panel .recent-row, .recent-row{display:grid !important; grid-template-columns:72px 94px minmax(0,1fr) 74px 48px;
+  gap:6px; align-items:baseline; flex-wrap:initial}
+#panel .recent-row > *, .recent-row > *{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#panel .recent-row > button, .recent-row > button{overflow:visible; justify-self:end}
+
+
+/* 最近改动网格最终修正 v43 */
+#panel .recent-row, .recent-row{display:grid !important; width:100% !important;
+  grid-template-columns:76px 96px minmax(0,1fr) 78px 46px !important;
+  column-gap:6px !important; align-items:center !important}
+#panel .recent-row > *, .recent-row > *{width:auto !important; flex:none !important; min-width:0 !important;
+  overflow:hidden !important; text-overflow:ellipsis !important; white-space:nowrap !important}
+#panel .recent-row .recent-time, .recent-row .recent-time{width:auto !important}
+#panel .recent-row .recent-act, .recent-row .recent-act{width:auto !important}
+#panel .recent-row .recent-node, .recent-row .recent-node{width:auto !important; display:block !important}
+#panel .recent-row > button, .recent-row > button{overflow:visible !important; justify-self:end}
+
+
+/* 最近改动网格列宽（适配 ~330px 右栏）v44 */
+#panel .recent-row, .recent-row{display:grid !important; width:100% !important;
+  grid-template-columns:62px 84px minmax(0,1fr) 64px 40px !important;
+  column-gap:4px !important; align-items:center !important}
+#panel .recent-row > *, .recent-row > *{width:auto !important; flex:none !important; min-width:0 !important;
+  overflow:hidden !important; text-overflow:ellipsis !important; white-space:nowrap !important}
+#panel .recent-row > button, .recent-row > button{overflow:visible !important; justify-self:end; font-size:10px; padding:0 4px}
+
+
+/* 最近改动列宽最终 v45 */
+#panel .recent-row, .recent-row{grid-template-columns:56px 80px minmax(0,1fr) 50px 32px !important}
+#panel .recent-row > button, .recent-row > button{font-size:10px !important; padding:0 2px !important}
