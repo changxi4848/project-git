@@ -9105,8 +9105,11 @@ function ftPaint3() {
       + '<span class="ft3-at" data-at="1">@</span></div>';
   }
   function fileHtml(r, boxTop) {
+    const ext = (r.file.name.split('.').pop() || '').toLowerCase();
+    const cls = /^(md|markdown)$/.test(ext) ? 'md' : /^(csv|xlsx|xls)$/.test(ext) ? 'csv' : /^(json|xml|yml|yaml)$/.test(ext) ? 'json'
+      : /^(png|jpg|jpeg|gif|webp|svg)$/.test(ext) ? 'img' : /^(pdf)$/.test(ext) ? 'pdf' : /^(doc|docx)$/.test(ext) ? 'doc' : /^(js|ts|py|go|java|sh|ps1|sql)$/.test(ext) ? 'code' : 'txt';
     return '<div class="ft3-row ft3-filerow" data-file="' + ftEsc(r.file.id) + '" title="' + ftEsc(r.file.path) + '" style="left:0;top:' + (r.y - boxTop) + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
-      + '<span class="ft3-chev empty"></span><span class="ft3-doc"></span><span class="ft3-name">' + ftEsc(r.file.name) + '</span><span class="ft3-dot' + (r.file.parseable ? ' ok' : '') + '"></span></div>';
+      + '<span class="ft3-chev empty"></span><span class="ft3-ficon ' + cls + '">' + ftEsc(ext.slice(0, 4)) + '</span><span class="ft3-name">' + ftEsc(r.file.name) + '</span><span class="ft3-dot' + (r.file.parseable ? ' ok' : '') + '"></span></div>';
   }
   let boxesHtml = boxes.map((b) => {
     const inRows = rows.filter((r) => r.box === b.id).sort((x, y) => x.y - y.y);
@@ -9125,27 +9128,24 @@ function ftPaint3() {
   });
   // 子盒与连线按父行"当前可见位置"重新对齐（滚动后也准确）
   stage.querySelectorAll('.ft3-edges3 path').forEach(() => {});
+  edges.forEach((e) => {
+    if (!e.from) return;
+    const box = stage.querySelector('.ft3-box[data-boxid="' + e.toBox + '"]');
+    const row = stage.querySelector('.ft3-row[data-id="' + CSS.escape(e.from) + '"]');
+    if (!box || !row) return;
+    const pb = row.closest('.ft3-box');
+    if (!pb) return;
+    const center = pb.offsetTop + row.offsetTop + row.offsetHeight / 2 - pb.scrollTop;
+    box.style.top = Math.max(8, Math.round(center - box.offsetHeight / 2)) + 'px';
+  });
   edges.forEach((e, idx) => {
     const box = stage.querySelector('.ft3-box[data-boxid="' + e.toBox + '"]');
     if (!box) return;
     let ax = e.x1, ay = e.y1;
     if (e.from) {
       const row = stage.querySelector('.ft3-row[data-id="' + CSS.escape(e.from) + '"]');
-      if (row) {
-        const pb = row.closest('.ft3-box');
-        if (pb) {
-          ay = pb.offsetTop + row.offsetTop + row.offsetHeight / 2 - pb.scrollTop;
-          ax = pb.offsetLeft + pb.offsetWidth;
-        }
-      }
-    }
-    if (e.from) {
-      const row2 = stage.querySelector('.ft3-row[data-id="' + CSS.escape(e.from) + '"]');
-      const pb2 = row2 && row2.closest('.ft3-box');
-      if (pb2) {
-        const center = pb2.offsetTop + row2.offsetTop + row2.offsetHeight / 2 - pb2.scrollTop;
-        box.style.top = Math.max(8, Math.round(center - box.offsetHeight / 2)) + 'px';
-      }
+      const pb = row && row.closest('.ft3-box');
+      if (pb) { ay = pb.offsetTop + row.offsetTop + row.offsetHeight / 2 - pb.scrollTop; ax = pb.offsetLeft + pb.offsetWidth; }
     }
     const bx = box.offsetLeft, by = box.offsetTop + box.offsetHeight / 2;
     const path = stage.querySelectorAll('.ft3-edges3 path')[idx];

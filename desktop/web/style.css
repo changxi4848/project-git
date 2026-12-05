@@ -3123,3 +3123,14 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .ft3-box.scroll{overflow-x:hidden !important;overflow-y:auto !important}
 .ft3-row{max-width:100%}
 .ft3-name,.ft3-fname{min-width:0}
+
+
+/* 文件行与文件夹同字体，按类型图标区分 v76 */
+.ft3-filerow .ft3-name{font-weight:600 !important;font-size:13.5px !important;color:#172033 !important}
+.ft3-ficon{flex:0 0 22px;width:22px;height:16px;display:flex;align-items:center;justify-content:center;
+  font-size:8px;font-weight:700;color:#fff;border-radius:3px;letter-spacing:0;text-transform:uppercase}
+.ft3-ficon.md{background:#3B82F6}.ft3-ficon.csv{background:#22A06B}
+.ft3-ficon.json{background:#D97706}.ft3-ficon.img{background:#8B5CF6}
+.ft3-ficon.pdf{background:#DC2626}.ft3-ficon.doc{background:#2563EB}
+.ft3-ficon.code{background:#475569}.ft3-ficon.txt{background:#94A3B8}
+.ft3-filerow .ft3-doc{display:none}
