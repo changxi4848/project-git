@@ -2636,7 +2636,7 @@ function initComposer() {
     + '<span class="lab">思考</span>'
     + '<select id="composer-effort"><option value="low">低</option><option value="medium" selected>中</option><option value="high">高</option></select>'
     + '<span class="lab">范围</span>'
-    + '<select id="composer-perm"><option value="workspace">本项目</option><option value="global">全项目</option></select>';
+    + '<select id="composer-perm" title="回答范围"><option value="workspace">项目</option><option value="global">全部</option></select>';
   bar.parentNode.insertBefore(wrap, bar.nextSibling);
 
   const modelSel = document.getElementById('composer-model');
@@ -2647,10 +2647,13 @@ function initComposer() {
   if (saved.effort) effSel.value = saved.effort;
   if (saved.perm === 'global' || saved.perm === 'workspace') permSel.value = saved.perm;
 
-  const shortModel = (id) => String(id || '').replace(/^opencode-go\//, '').replace(/^opencode\//, '');
+  const shortModel = (id) => {
+    let x = String(id || '').replace(/^opencode-go\//, '').replace(/^opencode\//, '');
+    return x.length > 16 ? x.slice(0, 16) + '…' : x;
+  };
 
   const fill = (models, current, defaultModel) => {
-    const defLabel = defaultModel ? ('默认（' + shortModel(defaultModel) + '）') : '默认';
+    const defLabel = '默认';
     modelSel.innerHTML = '<option value="">' + defLabel + '</option>';
     (models || []).forEach((id) => {
       const o = document.createElement('option'); o.value = id; o.textContent = shortModel(id); o.title = id;
@@ -8973,7 +8976,7 @@ let __ftScale = 1;
 
 const FT = {
   NODE_W: 224, HEAD_H: 44, FILE_H: 28, COL_GAP: 64, SIB_GAP: 24, PAD: 24,
-  FILE_MAX_H: 280, FILE_LIMIT: 10,
+  FILE_MAX_H: 168, FILE_LIMIT: 6,
 };
 
 function ftEsc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
@@ -9024,7 +9027,7 @@ function ftNodeH(node) {
 function ftIsExpanded(node, depth) {
   if (__ftCollapsed[node.id] === true) return false;
   if (__ftCollapsed[node.id] === false) return true;
-  return depth < 2; // 默认展开根和第一层，更深的点开
+  return depth < 1; // 默认只展开根（可见第一层文件夹）
 }
 let __ftOpenFiles = {};
 function ftKids(node) { return (node.children || []); }
@@ -9041,6 +9044,7 @@ function ftMeasure(node, depth, store) {
   let childrenH = 0;
   kids.forEach((c, i) => { childrenH += ftMeasure(c, depth + 1, store); if (i < kids.length - 1) childrenH += FT.SIB_GAP; });
   node.__kids = kids;
+  kids.forEach((c) => { c.__parent = node; });
   node.__childrenH = childrenH;
   node.__subtreeH = Math.max(node.__nodeH, childrenH);
   store.push(node);
@@ -9132,7 +9136,12 @@ function ftBindNode(el, n) {
     head.onclick = (ev) => {
       if (ev.target.closest('[data-nav]')) {
         if (!(n.children || []).length && !(n.files || []).length) return;
-        __ftCollapsed[n.id] = n.__expanded ? true : false;
+        const opening = !n.__expanded;
+        if (opening) {
+          const sibs = (n.__parent && n.__parent.children) ? n.__parent.children : [];
+          sibs.forEach((s) => { if (s.id !== n.id) __ftCollapsed[s.id] = true; });
+        }
+        __ftCollapsed[n.id] = opening ? false : true;
         ftPaint();
         return;
       }

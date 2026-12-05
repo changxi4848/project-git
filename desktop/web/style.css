@@ -2931,3 +2931,30 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .ft-zoom button{width:30px;height:26px;border:0;background:transparent;color:#334155;font-size:16px;cursor:pointer;border-radius:5px}
 .ft-zoom button:hover{background:#EEF4FB;color:#1D4ED8}
 .ft-zoom span{font-size:11px;color:#526175;min-width:42px;text-align:center}
+
+
+/* 结构图文件滚动阈值 6 v58 */
+.ft-filelist.scroll{height:168px !important;overflow-y:auto !important}
+
+/* 右下角 AI 设置三项缩短 v59 */
+#ask .floating-composer{display:flex;align-items:center;gap:3px;flex-wrap:nowrap;overflow:hidden}
+#ask .floating-composer .lab{font-size:10px;color:#98A5B1;white-space:nowrap;margin:0}
+#ask .floating-composer select{font-size:11px;height:24px;padding:0 14px 0 6px;border:1px solid #D8E1EB;border-radius:6px;
+  background:#fff;color:#334155;max-width:104px;min-width:0;text-overflow:ellipsis}
+#composer-model{max-width:124px}
+#composer-effort{max-width:58px}
+#composer-perm{max-width:78px}
+
+
+/* AI 三项再缩短 v60 */
+#ask .floating-composer select{max-width:96px !important;width:auto !important;font-size:11px !important;padding:0 12px 0 5px !important}
+#composer-model{max-width:112px !important}
+#composer-effort{max-width:50px !important}
+#composer-perm{max-width:62px !important}
+#ask .floating-composer .lab{font-size:9.5px !important}
+
+
+/* 强制三项固定窄宽 v61 */
+#composer-model{width:104px !important;max-width:104px !important}
+#composer-effort{width:50px !important;max-width:50px !important}
+#composer-perm{width:60px !important;max-width:60px !important}
