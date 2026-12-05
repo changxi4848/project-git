@@ -7,6 +7,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const os = require('os');
 const { URL } = require('url');
 
 const DB = require('./db');
@@ -116,7 +117,10 @@ if (restoreInfo && restoreInfo.ok) {
   try { DB.writeAudit(db, { user: null, action: 'admin.restore', after: restoreInfo }); } catch (e) {}
 }
 const backupInfo = (function () {
-  try { return BACKUP.dailyBackup(db, DB.DATA_DIR, 7); } catch (e) { return { error: String(e.message || e) }; }
+  try {
+    if (String(FILES.getSetting(db, 'auto_backup') || '1') === '0') return { skipped: true };
+    return BACKUP.dailyBackup(db, DB.DATA_DIR, 7);
+  } catch (e) { return { error: String(e.message || e) }; }
 })();
 
 /* ---------- qa 适配 ---------- */
@@ -2659,6 +2663,24 @@ async function handleApi(req, res, url, user) {
     });
   }
 
+  if (p === '/api/config/access') {
+    const port = Number(process.env.PG_WEB_PORT || 8787);
+    const nets = os.networkInterfaces();
+    const lan = [];
+    Object.keys(nets).forEach((name) => {
+      (nets[name] || []).forEach((ni) => {
+        if (ni.family === 'IPv4' && !ni.internal) {
+          lan.push({ name, address: ni.address, url: 'http://' + ni.address + ':' + port });
+        }
+      });
+    });
+    return sendJson(res, 200, {
+      port, lan,
+      local: 'http://127.0.0.1:' + port,
+      hostHeader: req.headers.host || '',
+      publicHint: '公网访问：在服务器上运行「项目Git-控制台.bat → W) 公网访问」开启 Cloudflare Tunnel，会得到一个公网网址',
+    });
+  }
   if (p === '/api/config/public') {
     if (req.method === 'PATCH') {
       if (!need(AUTH.can.admin(user), '只有管理员能修改注册开关')) return;
@@ -2680,11 +2702,16 @@ async function handleApi(req, res, url, user) {
         FILES.putSetting(db, 'trash_retention_days', String(n));
         DB.writeAudit(db, { user, action: 'config.retention', after: { retentionDays: n } });
       }
+      if (b.autoBackup != null) {
+        FILES.putSetting(db, 'auto_backup', b.autoBackup ? '1' : '0');
+        DB.writeAudit(db, { user, action: 'config.auto_backup', after: { autoBackup: !!b.autoBackup } });
+      }
     }
     return sendJson(res, 200, {
       retentionDays: Number(FILES.getSetting(db, 'trash_retention_days') || 30),
       diskFree: FILES.diskFreeBytes(),
       blobs: db.prepare('SELECT COUNT(*) AS c, COALESCE(SUM(size),0) AS bytes FROM blobs').get(),
+      autoBackup: String(FILES.getSetting(db, 'auto_backup') || '1') !== '0',
     });
   }
 

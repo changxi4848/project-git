@@ -6328,14 +6328,27 @@ function renderSettingsPage(box) {
   st.innerHTML += '<div class="pg-page-row pg-row-tight"><label>回收站保留</label><input id="pgcfg-retention" class="pg-in-short" type="number" min="0" max="3650">'
     + '<span class="pg-tip">天（0 = 永久）</span>'
     + '<button class="btn ghost small" id="pgcfg-retention-save">保存</button></div>'
-    + '<div class="pg-tip" id="pgcfg-storage">读取中…</div>';
+    + '<div class="pg-tip" id="pgcfg-storage">读取中…</div>'
+    + '<div class="pg-page-row"><label>自动备份</label><select id="pgcfg-autobk" class="pg-mini"><option value="1">每次启动时自动备份（保留最近 7 份）</option><option value="0">关闭自动备份</option></select></div>'
+    + '<div class="pg-tip">备份逻辑：自动备份在每次服务启动时做一份；「立即备份」会生成数据库快照并把文件内容打包；恢复时用快照覆盖数据库（可同时恢复文件），旧库会自动另存一份。</div>';
   fetch('/api/config/files', { credentials: 'same-origin' }).then((r) => r.json()).then((d) => {
     const inp = box.querySelector('#pgcfg-retention');
     if (inp) inp.value = d.retentionDays;
+    const abkEl = box.querySelector('#pgcfg-autobk');
+    if (abkEl && d.autoBackup != null) abkEl.value = d.autoBackup ? '1' : '0';
     const el = box.querySelector('#pgcfg-storage');
     if (el) el.textContent = '磁盘剩余 ' + (d.diskFree ? (d.diskFree / 1073741824).toFixed(1) + ' GB' : '未知')
       + '　·　blob ' + (d.blobs ? d.blobs.c : 0) + ' 个（' + Math.round(((d.blobs && d.blobs.bytes) || 0) / 1024) + ' KB）';
   }).catch(() => {});
+  const abk = box.querySelector('#pgcfg-autobk');
+  if (abk) abk.onchange = async () => {
+    const r = await fetch('/api/config/files', {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin', body: JSON.stringify({ autoBackup: abk.value === '1' }),
+    }).then((x) => x.json());
+    if (r.error) return toast(r.error);
+    toast(abk.value === '1' ? '已开启自动备份' : '已关闭自动备份');
+  };
   const rs = box.querySelector('#pgcfg-retention-save');
   if (rs) rs.onclick = async () => {
     const days = Number(box.querySelector('#pgcfg-retention').value || 0);
@@ -6495,6 +6508,29 @@ function renderSettingsPage(box) {
   };
   paintTrash();
 
+  // 访问地址
+  const acc = pageSection(box, '访问地址', '别人用浏览器打开这个地址就能访问（需要在同一局域网，或已开启公网访问）');
+  acc.innerHTML += '<div id="pgcfg-access" class="pg-tip">读取中…</div>';
+  fetch('/api/config/access', { credentials: 'same-origin' }).then((r) => r.json()).then((d) => {
+    const host = box.querySelector('#pgcfg-access');
+    if (!host) return;
+    const rows = [];
+    if (d.lan && d.lan.length) {
+      d.lan.forEach((x) => rows.push({ label: '局域网（' + x.name + '）', url: x.url }));
+    }
+    rows.push({ label: '本机', url: d.local });
+    host.innerHTML = rows.map((r) => '<div class="acc-row"><span class="acc-lab">' + esc2(r.label) + '</span>'
+      + '<code class="acc-url">' + esc2(r.url) + '</code>'
+      + '<button class="btn ghost small" data-copy="' + esc2(r.url) + '">复制</button></div>').join('')
+      + '<div class="pg-tip">' + esc2(d.publicHint || '') + '</div>';
+    host.querySelectorAll('[data-copy]').forEach((b) => {
+      b.onclick = () => {
+        if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy).then(() => toast('已复制'));
+        else toast(b.dataset.copy);
+      };
+    });
+  }).catch(() => { const h = box.querySelector('#pgcfg-access'); if (h) h.textContent = '读取失败'; });
+
   // 公开访问：注册开关
   const pub = pageSection(box, '公开访问', '公网/外网访问时建议关闭注册，改由管理员建号');
   pub.innerHTML += '<div class="pg-page-row"><label>开放注册</label><select id="pgcfg-reg" class="pg-mini">'
@@ -6529,11 +6565,9 @@ function renderSettingsPage(box) {
   }
 
   const ab = pageSection(box, '关于');
-  ab.innerHTML += '<div class="pg-page-row"><label>项目</label><span>项目Git 团队版 · 服务端 ' + esc2(location.host) + '</span></div>'
+  ab.innerHTML += '<div class="pg-page-row"><label>项目</label><span>项目Git 团队版</span></div>'
     + '<div class="pg-page-row"><label>作者</label><span>changxi4848</span></div>'
-    + '<div class="pg-page-row"><label>GitHub</label><span><a href="https://github.com/changxi4848" target="_blank" rel="noopener">github.com/changxi4848</a></span></div>'
-    + '<div class="pg-page-row"><label>Skill</label><span><a href="https://github.com/changxi4848/project-git-skill" target="_blank" rel="noopener">github.com/changxi4848/project-git-skill</a></span></div>'
-    + '<div class="pg-tip">本机数据位置：' + esc2(location.origin) + '　·　备份/回收站都在「设置」里</div>';
+    + '<div class="pg-page-row"><label>GitHub</label><span><a href="https://github.com/changxi4848" target="_blank" rel="noopener">github.com/changxi4848</a></span></div>';
 }
 
 function renderProfilePage(box) {
