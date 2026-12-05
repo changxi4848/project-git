@@ -9038,7 +9038,7 @@ function ftCardHtml(node, depth) {
     + '<span class="ft2-at" data-at="1" title="引用到聊天框">@</span>'
     + '</div>';
   if (files.length && filesOpen) {
-    h += '<div class="ft2-files"><div class="ft2-filelist' + (files.length > FT.MAX_VISIBLE ? ' scroll' : '') + '" style="' + (files.length > FT.MAX_VISIBLE ? 'height:' + FT.FILE_SCROLL + 'px' : '') + '">';
+    h += '<div class="ft2-files"><div class="ft2-filelist' + (files.length > FT.MAX_VISIBLE ? ' scroll' : '') + '" data-key="files:' + ftEsc(node.id) + '" style="' + (files.length > FT.MAX_VISIBLE ? 'height:' + FT.FILE_SCROLL + 'px' : '') + '">';
     files.forEach((f) => {
       h += '<div class="ft2-file' + (f.__sel ? ' on' : '') + '" data-file="' + ftEsc(f.id) + '" title="' + ftEsc(f.path) + '">'
         + '<span class="ft2-doc"></span><span class="ft2-fname">' + ftEsc(f.name) + '</span>'
@@ -9051,12 +9051,13 @@ function ftCardHtml(node, depth) {
 
 function ftRenderNode(node, depth, isRoot) {
   const exp = node.kind === 'root' ? true : ftExpanded(node, depth);
+  node.__renderExpanded = exp;
   const kids = exp ? (node.children || []) : [];
   let h = '<div class="ft2-node">' + ftCardHtml(node, depth);
   if (kids.length) {
     const scroll = kids.length > FT.MAX_VISIBLE ? ' scroll' : '';
     const maxH = FT.MAX_VISIBLE * (FT.ROW_H + 8) + 8;
-    h += '<div class="ft2-col' + scroll + '" style="' + (scroll ? 'max-height:' + maxH + 'px' : '') + '">';
+    h += '<div class="ft2-col' + scroll + '" data-key="col:' + ftEsc(node.id) + '" style="' + (scroll ? 'max-height:' + maxH + 'px' : '') + '">';
     kids.forEach((c) => { h += ftRenderNode(c, depth + 1, false); });
     h += '</div>';
   }
@@ -9074,7 +9075,7 @@ function ftBindStage() {
       if (!node) return;
       if (ev.target.closest('[data-nav]')) {
         if (!(node.children || []).length) return;
-        const opening = !ftExpanded(node, 0);
+        const opening = !node.__renderExpanded;
         if (opening) {
           const sibs = node.__parent && node.__parent.children ? node.__parent.children : [];
           sibs.forEach((s) => { if (s.id !== node.id) __ftCollapsed[s.id] = true; });
@@ -9121,9 +9122,11 @@ function ftFind(n, id) {
 function ftRerender() {
   const stage = document.getElementById('ft-tree-stage');
   if (!stage) return;
+  const scrolls = ftCaptureScrolls();
   stage.innerHTML = ftRenderNode(__ftData.tree, 0, true);
   ftBindStage();
-  ftApplyScale();
+  ftRestoreScrolls(scrolls);
+  ftApplyTransform();
 }
 function ftPick(node) {
   __ftSelected = node.id;
@@ -9140,22 +9143,30 @@ function ftPick(node) {
   ftRerender();
 }
 
-function ftApplyScale() {
+let __ftPanX = 0, __ftPanY = 20;
+function ftApplyTransform() {
   const stage = document.getElementById('ft-tree-stage');
-  const sizer = document.getElementById('ft-sizer2');
-  if (!stage || !sizer) return;
+  if (!stage) return;
   stage.style.transformOrigin = '0 0';
-  stage.style.transform = 'scale(' + __ftScale + ')';
-  const w = stage.scrollWidth || stage.offsetWidth || 600;
-  const h = stage.scrollHeight || stage.offsetHeight || 600;
-  sizer.style.width = Math.round(w * __ftScale) + 'px';
-  sizer.style.height = Math.round(h * __ftScale) + 'px';
+  stage.style.transform = 'translate(' + __ftPanX + 'px,' + __ftPanY + 'px) scale(' + __ftScale + ')';
 }
+function ftApplyScale() { ftApplyTransform(); }
 function ftSetScale(s) {
   __ftScale = Math.max(0.3, Math.min(2.5, s));
   const pct = document.getElementById('ft-pct');
   if (pct) pct.textContent = Math.round(__ftScale * 100) + '%';
-  ftApplyScale();
+  ftApplyTransform();
+}
+function ftCaptureScrolls() {
+  const map = {};
+  document.querySelectorAll('.ft2-col.scroll, .ft2-filelist.scroll').forEach((el) => { map[el.getAttribute('data-key')] = el.scrollTop; });
+  return map;
+}
+function ftRestoreScrolls(map) {
+  document.querySelectorAll('.ft2-col.scroll, .ft2-filelist.scroll').forEach((el) => {
+    const k = el.getAttribute('data-key');
+    if (map && map[k] != null) el.scrollTop = map[k];
+  });
 }
 function ftBindPanZoom() {
   const vp = document.getElementById('ft-viewport');
@@ -9164,27 +9175,30 @@ function ftBindPanZoom() {
   let drag = null;
   vp.addEventListener('mousedown', (ev) => {
     if (ev.target.closest('.ft2-card') || ev.target.closest('.ft-zoom')) return;
-    drag = { x: ev.clientX, y: ev.clientY, sl: vp.scrollLeft, st: vp.scrollTop };
+    if (ev.target.closest('.ft2-col.scroll') || ev.target.closest('.ft2-filelist.scroll')) return;
+    drag = { x: ev.clientX, y: ev.clientY, px: __ftPanX, py: __ftPanY };
     vp.style.cursor = 'grabbing';
+    ev.preventDefault();
   });
   window.addEventListener('mousemove', (ev) => {
     if (!drag) return;
-    vp.scrollLeft = drag.sl - (ev.clientX - drag.x);
-    vp.scrollTop = drag.st - (ev.clientY - drag.y);
+    __ftPanX = drag.px + (ev.clientX - drag.x);
+    __ftPanY = drag.py + (ev.clientY - drag.y);
+    ftApplyTransform();
   });
-  window.addEventListener('mouseup', () => { drag = null; vp.style.cursor = ''; });
+  window.addEventListener('mouseup', () => { if (drag) { drag = null; vp.style.cursor = ''; } });
   vp.addEventListener('wheel', (ev) => {
+    if (ev.target.closest('.ft2-col.scroll') || ev.target.closest('.ft2-filelist.scroll')) return; // 滚动框内正常滚动
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     ev.preventDefault();
     const rect = vp.getBoundingClientRect();
-    const mx = ev.clientX - rect.left + vp.scrollLeft;
-    const my = ev.clientY - rect.top + vp.scrollTop;
+    const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
     const old = __ftScale;
     const next = Math.max(0.3, Math.min(2.5, old * Math.exp(-ev.deltaY * 0.0012)));
+    __ftPanX = mx - (mx - __ftPanX) * (next / old);
+    __ftPanY = my - (my - __ftPanY) * (next / old);
     __ftScale = next;
-    ftApplyScale();
-    vp.scrollLeft = mx * (next / old) - (ev.clientX - rect.left);
-    vp.scrollTop = my * (next / old) - (ev.clientY - rect.top);
+    ftApplyTransform();
     const pct = document.getElementById('ft-pct');
     if (pct) pct.textContent = Math.round(next * 100) + '%';
   }, { passive: false });
