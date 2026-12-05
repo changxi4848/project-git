@@ -556,6 +556,19 @@ async function askWithModel(cfg, question, onEvent) {
       }
     }
   } catch (e) {}
+  // 流程图里选中的卡片：作为优先上下文
+  try {
+    const picks = (opts && Array.isArray(opts.cards)) ? opts.cards.slice(0, 20) : [];
+    const lines = [];
+    picks.forEach((id) => {
+      const nd = store.nodeById(id);
+      if (!nd) return;
+      lines.push('- 《' + nd.title + '》（' + (nd.type || '') + '，' + (nd.content_at || '') + '）：' + String(nd.summary || '').slice(0, 80));
+    });
+    if (lines.length) {
+      messages.push({ role: 'system', content: '用户在流程图里选中了这些卡片，回答时优先结合它们：\n' + lines.join('\n') });
+    }
+  } catch (e) {}
   messages.push({ role: 'user', content: question });
   const used = [];
   const citations = [];

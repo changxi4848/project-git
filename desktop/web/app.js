@@ -23,6 +23,7 @@ let model = { items: [], links: [], byId: new Map(), bounds: null };
 let canvas, ctx, W = 0, H = 0, dpr = 1;
 const cam = { x: 0, y: 0, k: 1 };
 let curProject = null, selected = null, hovered = null, pvNode = null;
+let selectedSet = new Set();
 let panning = null, lastPointer = { x: 0, y: 0 };
 let userMovedCam = false;
 let LOCKED = true;   // 固定布局：不可拖动节点
@@ -109,7 +110,7 @@ function setProject(id) {
     clearTimeout(window.__PG_CAM_T__);
     if (curProject === id) { /* 同一项目不用存 */ } else if (curProject) { saveCam(curProject); }
   } catch (e) {}
-  curProject = id; selected = null; hovered = null;
+  curProject = id; selected = null; selectedSet.clear(); hovered = null;
   $('#panel').classList.add('hidden');
   renderTabs(); rebuild();
   try { if (restoreCam()) draw(); } catch (e) {}
@@ -847,8 +848,9 @@ function drawBody() {
     const box = { x: it.x - it.w / 2, y: it.y - it.h / 2, w: it.w, h: it.h };
     if (window.PGLayout && PGLayout.visible && !PGLayout.visible(box, viewWorld, 24)) return;
     drawnCards++;
-    if (it.kind === 'material') drawMaterial(it, hovered === it.id || selected === it.id);
-    else drawCard(it, hovered === it.id || selected === it.id);
+    const isSel = hovered === it.id || selected === it.id || selectedSet.has(it.id);
+    if (it.kind === 'material') drawMaterial(it, isSel);
+    else drawCard(it, isSel);
   });
   window.__DRAWN_CARDS__ = drawnCards;
   window.__DRAW_INFO__ = { items: model.items.length, drawn: drawnCards, cam: { x: Math.round(cam.x), y: Math.round(cam.y), k: +cam.k.toFixed(3) }, view: { x: Math.round(viewWorld.x), y: Math.round(viewWorld.y), w: Math.round(viewWorld.w), h: Math.round(viewWorld.h) }, first: model.items[0] ? { x: Math.round(model.items[0].x), y: Math.round(model.items[0].y), w: model.items[0].w } : null };
@@ -877,6 +879,37 @@ function pick(sx, sy) {
   return null;
 }
 
+/* 把流程图里选中的卡片同步成 AI 输入框上方的 @ 标签 */
+function updateAskMentions() {
+  let box = document.getElementById('ask-mentions');
+  if (!box) {
+    const ask = document.getElementById('ask');
+    if (!ask) return;
+    box = document.createElement('div');
+    box.id = 'ask-mentions';
+    box.className = 'ask-mentions';
+    const anchor = ask.querySelector('.floating-composer') || ask.querySelector('.ask-bar');
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(box, anchor);
+    else ask.appendChild(box);
+  }
+  const ids = Array.from(selectedSet);
+  const nodes = ids.map((id) => (S.nodes || []).find((x) => x.id === id)).filter(Boolean);
+  const key = nodes.map((x) => x.id).join(',');
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.innerHTML = nodes.map((x) => '<span class="ask-mention" data-id="' + esc2(x.id) + '" title="点击取消选中">@' + esc2(x.title || '卡片') + ' ×</span>').join('');
+  box.querySelectorAll('[data-id]').forEach((el) => {
+    el.onclick = () => { selectedSet.delete(el.dataset.id); if (selected === el.dataset.id) selected = null; draw(); updateAskMentions(); updateSelStatus(); };
+  });
+  box.style.display = nodes.length ? 'flex' : 'none';
+}
+function updateSelStatus() {
+  const selEl = document.getElementById('st-sel');
+  if (!selEl) return;
+  const nodes = Array.from(selectedSet).map((id) => (S.nodes || []).find((x) => x.id === id)).filter(Boolean);
+  selEl.textContent = nodes.length ? ('已选 ' + nodes.length + ' 张：' + nodes.slice(0, 3).map((x) => x.title).join('、') + (nodes.length > 3 ? '…' : '')) : '';
+}
+
 function bindUI() {
   canvas.addEventListener('wheel', (e) => {
     clearTimeout(window.__PG_CAM_T__);
@@ -893,8 +926,8 @@ function bindUI() {
   canvas.addEventListener('mousedown', (e) => {
     lastPointer = { x: e.offsetX, y: e.offsetY };
     const it = pick(e.offsetX, e.offsetY);
-    if (it) { onCardClick(it.id); return; }
-    if (selected) { selected = null; draw(); const sEl = document.getElementById('st-sel'); if (sEl) sEl.textContent = ''; }
+    if (it) { onCardClick(it.id, e); return; }
+    if (selected || selectedSet.size) { selected = null; selectedSet.clear(); updateAskMentions(); draw(); const sEl = document.getElementById('st-sel'); if (sEl) sEl.textContent = ''; }
     const pnEl = document.getElementById('panel'), pvEl = document.getElementById('preview');
     if (pnEl) pnEl.classList.add('hidden');
     if (pvEl) pvEl.classList.add('hidden');
@@ -1088,7 +1121,7 @@ function select(id) {
   if (window.PGDebug && window.PGDebug.setSel) window.PGDebug.setSel(id);
   const n = S.nodes.find((x) => x.id === id);
   if (!n) return;
-  selected = id; draw();
+  selected = id; selectedSet = new Set([id]); updateAskMentions(); updateSelStatus(); draw();
   if (window.__PG_WEB__ && typeof renderDetailV2 === 'function' && n) { renderDetailV2(n); return; }
 
   $('#p-title').textContent = n.title;
@@ -1325,6 +1358,7 @@ function openAsk(preset) {
   const inp = $('#ask-input');
   if (preset) inp.value = preset;
   inp.focus();
+  try { if (typeof updateAskMentions === 'function') updateAskMentions(); } catch (e) {}
   window.api.qaInfo().then((info) => {
     $('#ask-hintline').textContent =
       info.mode === 'model'
@@ -4232,7 +4266,7 @@ async function askStream(q, onEvent) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'same-origin',
-    body: JSON.stringify({ q: q, model: ((document.getElementById('composer-model') || {}).value || '') }),
+    body: JSON.stringify({ q: q, model: ((document.getElementById('composer-model') || {}).value || ''), cards: Array.from(selectedSet) }),
   });
   if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
   const reader = r.body.getReader();
@@ -5914,13 +5948,24 @@ function openFileById(f) {
 }
 
 /* 单击卡片：只做选中 +（按当前标签页）联动，不强行切到详情 */
-async function onCardClick(id) {
+async function onCardClick(id, ev) {
   lastSearchTerm = '';
   const node = S.nodes.find((x) => x.id === id);
   if (!node) return;
 
-  // 选中态 + 未读消除（复用 detail 的副作用，但不渲染面板）
-  selected = id;
+  // 选中态：普通点击=单选；Ctrl/Cmd/Shift+点击=多选切换
+  const multiKey = !!(ev && (ev.ctrlKey || ev.metaKey || ev.shiftKey));
+  if (multiKey) {
+    if (selectedSet.has(id)) selectedSet.delete(id);
+    else selectedSet.add(id);
+    if (!selectedSet.size) selected = null;
+    else if (!selectedSet.has(selected)) selected = id;
+  } else {
+    selectedSet = new Set([id]);
+    selected = id;
+  }
+  updateAskMentions();
+  updateSelStatus();
   linkedHighlight = new Set();
   try {
     if (node._unread) {
@@ -5930,8 +5975,7 @@ async function onCardClick(id) {
       if (window.api && window.api.read) window.api.read({ nodeId: id });
     }
   } catch (e) {}
-  const selEl = document.getElementById('st-sel');
-  if (selEl) selEl.textContent = '已选中：' + node.title;
+  updateSelStatus();
   draw();
 
   const tab = rightTab();

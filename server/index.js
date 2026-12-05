@@ -2903,7 +2903,7 @@ async function handleApi(req, res, url, user) {
     const send = (obj) => { try { res.write('data: ' + JSON.stringify(obj) + '\n\n'); } catch (e) {} };
     send({ type: 'start' });
     try {
-      const r = await qa.ask(q, (ev) => send(ev), { model: b.model ? String(b.model) : '' });
+      const r = await qa.ask(q, (ev) => send(ev), { model: b.model ? String(b.model) : '', cards: Array.isArray(b.cards) ? b.cards.slice(0, 30) : [] });
       send({ type: 'done', result: r });
     } catch (e) {
       send({ type: 'error', error: String(e.message || e) });
@@ -2915,7 +2915,7 @@ async function handleApi(req, res, url, user) {
     const b = await readJson(req);
     const q = String(b.q || '').trim();
     if (!q) return sendJson(res, 400, { error: '缺少问题' });
-    try { return sendJson(res, 200, await qa.ask(q, null, { model: b.model ? String(b.model) : '' })); }
+    try { return sendJson(res, 200, await qa.ask(q, null, { model: b.model ? String(b.model) : '', cards: Array.isArray(b.cards) ? b.cards.slice(0, 30) : [] })); }
     catch (e) { return sendJson(res, 500, { error: String(e.message || e) }); }
   }
   if (p === '/api/search') {
