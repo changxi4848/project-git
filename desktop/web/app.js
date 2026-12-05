@@ -8988,7 +8988,7 @@ async function renderFolderTree(force) {
     if (data && !data.error) { __ftData = data; __ftProject = curProject; }
   }
   if (!data || data.error) { host.innerHTML = '<div class="sv-empty">读取失败：' + ftEsc(data && data.error || '未知错误') + '</div>'; return; }
-  __ftCollapsed = {}; __ftSelected = ''; __ftPicked.length = 0; __ftOpenFiles = {}; __ftScale = 1; __ftPanX = 0; __ftPanY = 0;
+  __ftCollapsed = {}; __ftSelected = ''; __ftPicked.length = 0; __ftOpenFiles = {}; __ftScale = 1; __ftPanX = 0; __ftPanY = 0; __ftFitOnce = true;
   (function mark(n) { (n.children || []).forEach((c) => { c.__parent = n; mark(c); }); })(data.tree);
   try { updateAskMentions(); } catch (e) {}
   host.innerHTML = '<div class="ft-viewport" id="ft-viewport"><div class="ft-stage3" id="ft-stage3"></div>'
@@ -9006,9 +9006,13 @@ function ftExpanded(node, depth) {
   return depth < 1;
 }
 
+let __ftFitOnce = false;
 function ftPaint3() {
   const stage = document.getElementById('ft-stage3');
   if (!stage) return;
+  // 记录每个盒子当前滚动位置，重绘后还原，避免展开时跳回顶部
+  const oldScroll = {};
+  stage.querySelectorAll('.ft3-box.scroll').forEach((b) => { oldScroll[b.getAttribute('data-key')] = b.scrollTop; });
   (function markOpen(n) { n.__openFiles = !!__ftOpenFiles[n.id]; (n.children || []).forEach(markOpen); })(__ftData.tree);
   const boxes = [], rows = [], edges = [], frows = [];
   let maxRight = 0, maxBottom = 0;
@@ -9115,14 +9119,21 @@ function ftPaint3() {
   stage.innerHTML = svg + '<div class="ft3-boxes">' + boxesHtml + '</div><div class="ft3-rows">' + rootHtml + '</div>';
   stage.style.width = W + 'px'; stage.style.height = H + 'px';
   ftBindRows();
-  try {
-    const vp = document.getElementById('ft-viewport');
-    if (vp && vp.clientWidth && W > vp.clientWidth) {
-      __ftScale = Math.max(0.3, (vp.clientWidth - 24) / W);
-      __ftPanX = 0; __ftPanY = 16;
-      const pct = document.getElementById('ft-pct'); if (pct) pct.textContent = Math.round(__ftScale * 100) + '%';
-    }
-  } catch (e) {}
+  stage.querySelectorAll('.ft3-box.scroll').forEach((b) => {
+    const k = b.getAttribute('data-key');
+    if (oldScroll[k] != null) b.scrollTop = oldScroll[k];
+  });
+  if (__ftFitOnce) {
+    __ftFitOnce = false;
+    try {
+      const vp = document.getElementById('ft-viewport');
+      if (vp && vp.clientWidth && W > vp.clientWidth) {
+        __ftScale = Math.max(0.3, (vp.clientWidth - 24) / W);
+        __ftPanX = 0; __ftPanY = 16;
+        const pct = document.getElementById('ft-pct'); if (pct) pct.textContent = Math.round(__ftScale * 100) + '%';
+      }
+    } catch (e) {}
+  }
   ftApply3();
 }
 
