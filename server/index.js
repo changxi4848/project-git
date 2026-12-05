@@ -1617,44 +1617,63 @@ async function handleApi(req, res, url, user) {
       const missing = (mf.files || []).filter((f) => !uploaded[skillSafeRel(f.path)]);
       if (missing.length) return sendJson(res, 400, { error: '还有 ' + missing.length + ' 个文件没上传', missing: missing.map((f) => skillSafeRel(f.path)) });
 
-      /* 项目匹配：先按 hint 找；找不到就按内容自动新建项目（不是按上传批次） */
-      const hint = String(mf.projectHint || '').trim();
-      let proj = null;
-      if (hint) {
-        proj = db.prepare('SELECT id, name FROM projects WHERE id = ? OR lower(name) = lower(?)').get(hint, hint);
-        if (!proj) proj = db.prepare("SELECT id, name FROM projects WHERE name LIKE ? ORDER BY length(name) LIMIT 1").get('%' + hint + '%');
-      }
-      // 从文件路径推断内容主题：payload/<顶层目录>/... 只有一个顶层目录时用它当项目名
-      const tops = Array.from(new Set((mf.files || []).map((f) => {
-        const rel = String(f.path || '').replace(/^payload\//, '');
-        const segs = rel.split('/');
-        return segs.length > 1 ? segs[0] : '';
-      }).filter(Boolean)));
-      const contentName = (tops.length === 1 ? tops[0] : (String(mf.taskTitle || '').replace(/^.*?[-–—]\s*/, '').trim() || mf.taskTitle || 'agent 上传'));
-      if (!proj) {
-        const pname = String(contentName || 'agent 上传').slice(0, 40);
+      const agentName = (mf.agent && mf.agent.name) || 'agent';
+      const mode = String(mf.mode || 'upload');
+      const batchTitle = (mode === 'history' ? '历史导入：' : (mode === 'sync' ? '同步：' : '')) + (mf.taskTitle || ('上传 ' + task.id));
+
+      function findOrCreateProject(name, desc) {
+        const pname = String(name || 'agent 上传').slice(0, 40);
         let hit = db.prepare('SELECT id, name FROM projects WHERE lower(name) = lower(?)').get(pname);
         if (!hit) {
           const pid = 'p_' + crypto.randomBytes(8).toString('hex');
           db.prepare('INSERT INTO projects (id, name, description, created_at, updated_at) VALUES (?,?,?,?,?)')
-            .run(pid, pname, 'agent 上传自动创建：' + (mf.summary || mf.taskTitle || ''), new Date().toISOString(), new Date().toISOString());
+            .run(pid, pname, desc || ('agent 上传自动创建'), new Date().toISOString(), new Date().toISOString());
           hit = { id: pid, name: pname };
           DB.writeAudit(db, { user: su, action: 'project.create', projectId: pid, after: { name: pname, by: 'agent-upload' } });
         }
-        proj = hit;
+        return hit;
       }
-      const agentName = (mf.agent && mf.agent.name) || 'agent';
-      const mode = String(mf.mode || 'upload');
-      const batchTitle = (mode === 'history' ? '历史导入：' : (mode === 'sync' ? '同步：' : '')) + (mf.taskTitle || ('上传 ' + task.id));
-      // 先把文件落成文件条目（同步模式复用原文件），再交给树逻辑做分组/拆分/建卡
-      const entries = [];
+
+      /* 解析文件：payload/<顶层目录>/... 有多个顶层目录时，每个目录就是一个项目 */
+      const parsed = [];
       for (const f of mf.files || []) {
         const rel = skillSafeRel(f.path);
-        const name = rel.split('/').pop();
-        const target = '00_收件箱/' + task.id + '/' + rel;
+        if (!rel) continue;
+        const segs = rel.split('/');
+        parsed.push({ f, rel, segs, top: segs.length > 1 ? segs[0] : '', name: segs[segs.length - 1] });
+      }
+      const tops = Array.from(new Set(parsed.map((x) => x.top).filter(Boolean)));
+      const multi = tops.length > 1;
+      const buckets = new Map(); // key → { project, entries }
+      if (multi) {
+        for (const top of tops) {
+          buckets.set(top, { project: findOrCreateProject(top, 'agent 上传按目录自动拆分：' + (mf.summary || mf.taskTitle || '')), entries: [] });
+        }
+      } else {
+        let proj = null;
+        const hint = String(mf.projectHint || '').trim();
+        if (hint) {
+          proj = db.prepare('SELECT id, name FROM projects WHERE id = ? OR lower(name) = lower(?)').get(hint, hint);
+          if (!proj) proj = db.prepare('SELECT id, name FROM projects WHERE name LIKE ? ORDER BY length(name) LIMIT 1').get('%' + hint + '%');
+        }
+        if (!proj) {
+          const contentName = tops.length === 1 ? tops[0] : (String(mf.taskTitle || '').replace(/^.*?[-–—]\s*/, '').trim() || mf.taskTitle || 'agent 上传');
+          proj = findOrCreateProject(contentName, (mf.summary || mf.taskTitle || '') + '（agent 上传自动创建）');
+        }
+        buckets.set('', { project: proj, entries: [] });
+      }
+
+      for (const item of parsed) {
+        const { f, rel, segs, top, name } = item;
+        const bucket = buckets.get(multi ? top : '');
+        if (!bucket) continue;
+        const proj = bucket.project;
+        const subRel = multi ? segs.slice(1).join('/') : rel;
+        const uploadedInfo = uploaded[rel] || {};
+        const target = '00_收件箱/' + task.id + '/' + subRel;
         const r = FILES.upsertFile(db, {
-          projectId: proj.id, path: target, sha256: f.sha256, size: uploaded[rel].size,
-          mime: uploaded[rel].mime || FILES.mimeOf(name), user: su, origin: 'skill',
+          projectId: proj.id, path: target, sha256: f.sha256, size: uploadedInfo.size || f.size || 0,
+          mime: uploadedInfo.mime || FILES.mimeOf(name), user: su, origin: 'skill',
           ip: (req.socket && req.socket.remoteAddress) || null,
         });
         if (!r || !r.file) { if (r && r.error) console.error('[skill.commit] upsert failed', rel, r.error); continue; }
@@ -1663,37 +1682,53 @@ async function handleApi(req, res, url, user) {
           const existing = db.prepare("SELECT * FROM files WHERE project_id = ? AND deleted_at IS NULL AND name = ? AND path NOT LIKE '00_收件箱/%' ORDER BY rowid LIMIT 1").get(proj.id, r.file.name);
           if (existing && existing.id !== r.file.id) {
             const upd = FILES.upsertFile(db, {
-              projectId: proj.id, path: existing.path, sha256: f.sha256, size: uploaded[rel].size,
-              mime: uploaded[rel].mime || FILES.mimeOf(existing.name), user: su, origin: 'skill',
+              projectId: proj.id, path: existing.path, sha256: f.sha256, size: uploadedInfo.size || f.size || 0,
+              mime: uploadedInfo.mime || FILES.mimeOf(existing.name), user: su, origin: 'skill',
             });
             if (upd && upd.file) { targetFile = upd.file; FILES.softDelete(db, r.file.id, su); }
           }
         }
-        entries.push({ fileId: targetFile.id, role: f.role, mtime: f.mtime || 0 });
+        bucket.entries.push({ fileId: targetFile.id, role: f.role, mtime: f.mtime || 0 });
       }
-      let treeResult = { cards: [], placements: [] };
-      try {
-        treeResult = TREE.createCardsForFiles({ DB, db, FILES, AI }, {
-          projectId: proj.id, batchId: task.id, files: entries, user: su, threshold: 0.32,
-        });
-      } catch (e) { console.error('[skill.commit] tree', e); }
-      const placements = treeResult.placements || [];
-      const cards = treeResult.cards || [];
-      const batchId = cards.length === 1 ? cards[0].id : null;
-      const message = '已归入「' + proj.name + '」：' + cards.length + ' 张卡片、' + placements.length + ' 个文件'
-        + (mode === 'sync' ? '（同步更新）' : (mode === 'history' ? '（历史导入）' : ''));
+
+      const cards = [];
+      const placements = [];
+      const projectResults = [];
+      for (const bucket of buckets.values()) {
+        let treeResult = { cards: [], placements: [] };
+        try {
+          treeResult = TREE.createCardsForFiles({ DB, db, FILES, AI }, {
+            projectId: bucket.project.id, batchId: task.id, files: bucket.entries, user: su, threshold: 0.32,
+            rootTitle: '项目总览：' + bucket.project.name,
+          });
+        } catch (e) { console.error('[skill.commit] tree', e); }
+        (treeResult.cards || []).forEach((c) => cards.push(Object.assign({ projectId: bucket.project.id }, c)));
+        (treeResult.placements || []).forEach((p) => placements.push(Object.assign({ projectId: bucket.project.id }, p)));
+        projectResults.push({ project: bucket.project, cards: (treeResult.cards || []).length, files: (treeResult.placements || []).length });
+        DB.writeAudit(db, { user: su, action: 'skill.upload', projectId: bucket.project.id, after: { taskId: task.id, agent: task.agent, files: (treeResult.placements || []).length } });
+        try { PROJECTGIT.snapshot(db, FILES, bucket.project.id, 'agent 上传：' + (mf.taskTitle || task.id), su); } catch (e) {}
+      }
+      const firstProject = projectResults.length ? projectResults[0].project : null;
+      const message = multi
+        ? ('已按内容拆成 ' + projectResults.length + ' 个项目：' + projectResults.map((x) => '「' + x.project.name + '」' + x.files + ' 文件/' + x.cards + ' 卡').join('、'))
+        : ('已归入「' + (firstProject ? firstProject.name : '') + '」：' + cards.length + ' 张卡片、' + placements.length + ' 个文件'
+          + (mode === 'sync' ? '（同步更新）' : (mode === 'history' ? '（历史导入）' : '')));
       db.prepare('UPDATE skill_tasks SET status = ?, message = ?, project_id = ?, plan_json = ?, updated_at = ? WHERE id = ?')
-        .run('done', message, proj.id, JSON.stringify({ project: proj, cards, placements }), new Date().toISOString(), task.id);
-      DB.writeAudit(db, { user: su, action: 'skill.upload', projectId: proj.id, after: { taskId: task.id, agent: task.agent, files: placements.length } });
+        .run('done', message, firstProject ? firstProject.id : null, JSON.stringify({ projects: projectResults, cards, placements }), new Date().toISOString(), task.id);
       try {
-        const notice = '🤖 本地 agent「' + agentName + '」上传了 ' + placements.length + ' 个文件，已归入项目「' + proj.name + '」，生成 ' + cards.length + ' 张卡片（任务号 ' + task.id + '）。可在「文件」和「最近改动」里查看。';
+        const notice = '🤖 本地 agent「' + agentName + '」上传了 ' + placements.length + ' 个文件，' + (multi ? ('已按内容拆成 ' + projectResults.length + ' 个项目') : ('已归入项目「' + (firstProject ? firstProject.name : '') + '」'))
+          + '，生成 ' + cards.length + ' 张卡片（任务号 ' + task.id + '）。可在「文件」和「最近改动」里查看。';
         const admins = db.prepare("SELECT id FROM users WHERE is_root = 1 OR role = 'admin'").all();
         const targets = admins.map((x) => x.id).filter((id) => id !== su.id);
-        if (!targets.length && admins.length) targets.push(su.id); // 只有自己一个管理员时，也留一条记录
+        if (!targets.length && admins.length) targets.push(su.id);
         targets.forEach((toId) => { try { AUTH.sendMessage(db, su, toId, notice, []); } catch (e) {} });
       } catch (e) {}
-      try { PROJECTGIT.snapshot(db, FILES, proj.id, 'agent 上传：' + (mf.taskTitle || task.id), su); } catch (e) {}
-      return sendJson(res, 200, { ok: true, status: 'done', taskId: task.id, message, project: proj, files: placements });
+      return sendJson(res, 200, {
+        ok: true, status: 'done', taskId: task.id, message,
+        project: firstProject,
+        projects: projectResults.map((x) => ({ project: x.project, cards: x.cards, files: x.files })),
+        files: placements,
+      });
     }
 
     /* 任务状态 */

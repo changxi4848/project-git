@@ -182,6 +182,27 @@ function createCardsForFiles(ctx, opts) {
     });
     cards.push({ id: node.id, title: node.title, type: node.type, files: group.length, parent: parent || null });
   });
+  // 卡片较多且都没有父子关系时，建一张“项目总览”根卡，避免流程图铺成一坨
+  const withParent = cards.some((c) => c.parent);
+  if (opts.rootTitle && cards.length >= (opts.rootMin || 4) && !withParent) {
+    const root = AI.createCard(ctx, {
+      project: opts.projectId, type: 'plan', title: String(opts.rootTitle).slice(0, 100),
+      summary: '项目总览：' + cards.length + ' 个部分（按导入内容整理）',
+      autoParent: false, extra: { root: true }, user: opts.user,
+    });
+    if (root && root.node) {
+      cards.forEach((c) => {
+        try {
+          const nd = DB.getNode(db, c.id);
+          if (nd && !nd.parent) {
+            DB.upsertNode(db, Object.assign({}, nd, { parent: root.node.id, parents: [root.node.id] }), opts.user || null);
+            c.parent = root.node.id;
+          }
+        } catch (e) {}
+      });
+      cards.unshift({ id: root.node.id, title: root.node.title, type: root.node.type, files: 0, parent: null, root: true });
+    }
+  }
   return { cards, placements, groups: groups.length };
 }
 
