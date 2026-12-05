@@ -67,15 +67,56 @@ Get-ChildItem $stage -Recurse -Filter *.ps1 -File -ErrorAction SilentlyContinue 
   [IO.File]::WriteAllText($_.FullName, $txt, (New-Object Text.UTF8Encoding($true)))
 }
 
-# ---------- 5) 压缩 ----------
+# ---------- 5) 压缩：内网版（Windows） ----------
 $zip = Join-Path $outRoot ('项目Git-团队版-' + $stamp + '.zip')
 if (Test-Path $zip) { Remove-Item $zip -Force -ErrorAction SilentlyContinue }
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
 $mb = [math]::Round((Get-Item $zip).Length / 1MB, 2)
+
+# ---------- 6) 公网版（Linux，不含 Windows 脚本） ----------
+$stagePub = Join-Path $buildRoot ('stage-public-' + $stamp)
+New-Item -ItemType Directory -Path $stagePub -Force | Out-Null
+robocopy (Join-Path $root 'server') (Join-Path $stagePub 'server') /E /XD (Join-Path $root 'server\data') (Join-Path $root 'server\test') /NFL /NDL /NJH /NJS /NP | Out-Null
+$desktopPub = Join-Path $stagePub 'desktop'
+New-Item -ItemType Directory -Path $desktopPub -Force | Out-Null
+foreach ($f in @('qa.js', 'engine.js', 'export-template.js')) {
+  $src = Join-Path $root ('desktop\' + $f)
+  if (Test-Path $src) { Copy-Item $src -Destination $desktopPub -Force }
+}
+foreach ($d in @('web', 'assets', 'seed')) {
+  $src = Join-Path $root ('desktop\' + $d)
+  if (Test-Path $src) { Copy-Item $src -Destination (Join-Path $desktopPub $d) -Recurse -Force }
+}
+foreach ($item in @('skill', 'deploy')) {
+  $src = Join-Path $root $item
+  if (Test-Path $src) { Copy-Item $src -Destination $stagePub -Recurse -Force }
+}
+foreach ($doc in @('部署说明.md', '部署说明-公网版.md')) {
+  $src = Join-Path $root $doc
+  if (Test-Path $src) { Copy-Item $src -Destination $stagePub -Force }
+}
+$toolsPub = Join-Path $stagePub 'tools'
+New-Item -ItemType Directory -Path $toolsPub -Force | Out-Null
+foreach ($t in @('reset-root.js', 'set-public-defaults.js')) {
+  $src = Join-Path $root ('tools\' + $t)
+  if (Test-Path $src) { Copy-Item $src -Destination $toolsPub -Force }
+}
+# Linux 脚本必须是 LF 换行，不能被 Windows 的 CRLF 破坏
+Get-ChildItem $stagePub -Recurse -Filter *.sh -File -ErrorAction SilentlyContinue | ForEach-Object {
+  $txt = [IO.File]::ReadAllText($_.FullName, [Text.Encoding]::UTF8) -replace "`r`n", "`n"
+  [IO.File]::WriteAllText($_.FullName, $txt, (New-Object Text.UTF8Encoding($false)))
+}
+$zipPub = Join-Path $outRoot ('项目Git-公网版-Linux-' + $stamp + '.zip')
+if (Test-Path $zipPub) { Remove-Item $zipPub -Force -ErrorAction SilentlyContinue }
+Compress-Archive -Path (Join-Path $stagePub '*') -DestinationPath $zipPub -CompressionLevel Optimal
+$mbPub = [math]::Round((Get-Item $zipPub).Length / 1MB, 2)
+
 Remove-Item $buildRoot -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host ''
-Write-Host ("✔ 打包完成：{0}  ({1} MB)" -f $zip, $mb) -ForegroundColor Green
-Write-Host '  对方解压后双击「项目Git-控制台.bat」→ N 新建仓库。' -ForegroundColor Gray
+Write-Host ("✔ 内网版（Windows）：{0}  ({1} MB)" -f $zip, $mb) -ForegroundColor Green
+Write-Host ("✔ 公网版（Linux）：  {0}  ({1} MB)" -f $zipPub, $mbPub) -ForegroundColor Green
+Write-Host '  内网版：对方解压后双击「项目Git-控制台.bat」→ N 新建仓库。' -ForegroundColor Gray
+Write-Host '  公网版：上传到 Linux 服务器，sudo bash deploy/linux/install.sh（详见 部署说明-公网版.md）。' -ForegroundColor Gray
 Start-Process explorer.exe $outRoot
 Read-Host '按回车退出'
