@@ -199,6 +199,26 @@ const TOOLS = [
       required: [],
     },
     run(args) {
+      // 读当前文件表（已删除的文件不会出现），而不是旧的资源表
+      if (aiTools) {
+        const pid = args && args.project ? resolveProject(args.project) : null;
+        const t = aiTools.FILES.tree(aiTools.db, pid);
+        const out = [];
+        const rec = (node) => {
+          (node.children || []).forEach((c) => {
+            if (c.type === 'file') {
+              let refs = 0;
+              try {
+                refs = aiTools.FILES.refCount(aiTools.db, c.id);
+              } catch (e) {}
+              if ((args && args.onlyOrphan) && refs > 0) return;
+              out.push({ name: c.name, path: c.path, kind: c.kind || 'file', sizeKb: Math.max(1, Math.round((c.size || 0) / 1024)), refs });
+            } else rec(c);
+          });
+        };
+        rec(t);
+        return { total: out.length, items: out.slice(0, 100) };
+      }
       const repo = module.exports._repo && module.exports._repo();
       if (!repo) return { error: '资源层未初始化' };
       const pid = (args && args.projectId) || null;

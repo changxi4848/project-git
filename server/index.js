@@ -91,6 +91,12 @@ const seeded = AUTH.seedAdmin(db);
 FILES.init(process.env.PG_DATA_DIR ? path.resolve(process.env.PG_DATA_DIR) : path.join(__dirname, 'data'));
 FILES.ensure(db);
 try { PROJECTGIT.ensure(db); } catch (e) {}
+// 清理历史脏数据：已删除文件残留的资源与引用
+try {
+  db.prepare('DELETE FROM refs WHERE resource_id IN (SELECT r.id FROM resources r JOIN files f ON f.id = r.file_id WHERE f.deleted_at IS NOT NULL)').run();
+  db.prepare('DELETE FROM resources WHERE file_id IN (SELECT id FROM files WHERE deleted_at IS NOT NULL)').run();
+  db.prepare("DELETE FROM resources WHERE file_id IS NULL AND json LIKE '%absPath%' AND id NOT IN (SELECT resource_id FROM refs)").run();
+} catch (e) {}
 db.exec(`CREATE TABLE IF NOT EXISTS pending_files (
   id TEXT PRIMARY KEY, at TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0,
   mime TEXT, sha256 TEXT, status TEXT NOT NULL DEFAULT 'new', error TEXT,
@@ -2618,7 +2624,12 @@ async function handleApi(req, res, url, user) {
     if (!(isAdminUser || PERMS.can(user, 'file.delete.own'))) return sendJson(res, 403, { error: '只读账号不能删文件' });
     const r = FILES.softDelete(db, id, user, clientIp);
     if (r.error) return sendJson(res, 400, r);
+    // 先按“文件已删除”清掉只关联它的自动卡片，再移除资源与引用（列表/AI 都不能再看到）
     cleanupCardsForFile(db, FILES, id, user);
+    try {
+      db.prepare('DELETE FROM refs WHERE resource_id IN (SELECT id FROM resources WHERE file_id = ?)').run(id);
+      db.prepare('DELETE FROM resources WHERE file_id = ?').run(id);
+    } catch (e) {}
     DB.writeAudit(db, { user, action: 'file.delete', projectId: f.project, after: { path: f.path } });
     try { gitSnapshot(f.project, '删除 ' + f.path, user); } catch (e) {}
     return sendJson(res, 200, r);
