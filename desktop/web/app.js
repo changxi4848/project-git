@@ -5760,6 +5760,7 @@ function fileUploadHere() {
     const batchId = 'b_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const batchTitle = '上传：' + (files.length > 1 ? files.length + ' 个文件' : files[0].name);
     let ok = 0, fail = 0, i = 0;
+    const entries = [];
     for (const f of files) {
       i++;
       toast('上传中 ' + i + '/' + files.length + '：' + f.name);
@@ -5770,8 +5771,16 @@ function fileUploadHere() {
             'X-Batch-Id': batchId, 'X-Batch-Title': encodeURIComponent(batchTitle) },
           credentials: 'same-origin', body: f,
         }).then((x) => x.json());
-        if (r.error) fail++; else ok++;
+        if (r.error) fail++;
+        else { ok++; if (r.file && r.file.id) entries.push({ fileId: r.file.id, mtime: f.lastModified || Date.now(), name: f.name }); }
       } catch (e) { fail++; }
+    }
+    if (entries.length) {
+      const fin = await fetch('/api/files/finalize-batch', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ project: curProject, batchId, files: entries }),
+      }).then((x) => x.json()).catch(() => ({}));
+      if (fin.cards && fin.cards.length) toast('已整理成 ' + fin.cards.length + ' 张卡片');
     }
     toast('上传完成：成功 ' + ok + (fail ? '，失败 ' + fail : ''));
     renderFiles();
@@ -8104,14 +8113,22 @@ function initDragMatrix() {
           const batchId = 'b_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
           const batchTitle = '上传：' + (localFiles.length > 1 ? localFiles.length + ' 个文件' : localFiles[0].name);
           let ok = 0;
+          const entries = [];
           for (const f of localFiles) {
             const r = await fetch('/api/files/upload?project=' + encodeURIComponent(curProject) + '&path=' + encodeURIComponent(fjoin(filesState.dir, f.name)), {
               method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(f.name), 'X-Batch-Id': batchId, 'X-Batch-Title': encodeURIComponent(batchTitle) },
               credentials: 'same-origin', body: f,
             }).then((x) => x.json());
-            if (!r.error) ok++;
+            if (!r.error) { ok++; if (r.file) entries.push({ fileId: r.file.id, mtime: f.lastModified || Date.now(), name: f.name }); }
           }
-          toast('已放入当前文件夹：' + ok + ' 个文件（同一张卡片）');
+          if (entries.length) {
+            const fin = await fetch('/api/files/finalize-batch', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+              body: JSON.stringify({ project: curProject, batchId, files: entries }),
+            }).then((x) => x.json()).catch(() => ({}));
+            if (fin.cards && fin.cards.length) toast('已按内容整理成 ' + fin.cards.length + ' 张卡片');
+          }
+          toast('已放入当前文件夹：' + ok + ' 个文件');
           renderFiles();
         } else if (graphZone) {
           let ok = 0;

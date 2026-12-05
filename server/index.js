@@ -17,6 +17,7 @@ const BACKUP = require('./backup');
 const ZIP = require('./zip');
 const AI = require('./ai-tools');
 const PROJECTGIT = require('./project-git');
+const TREE = require('./tree-logic');
 const qa = require('../desktop/qa');
 const engine = require('../desktop/engine');
 const TPL = require('../desktop/export-template');
@@ -1618,17 +1619,11 @@ async function handleApi(req, res, url, user) {
           .run('needs_review', '没找到匹配的仓库（projectHint：' + (hint || '空') + '），文件已收下，等待确认归入哪个项目', new Date().toISOString(), task.id);
         return sendJson(res, 200, { ok: true, status: 'needs_review', taskId: task.id, message: '没找到匹配的仓库，已转人工确认' });
       }
-      const placements = [];
       const agentName = (mf.agent && mf.agent.name) || 'agent';
       const mode = String(mf.mode || 'upload');
       const batchTitle = (mode === 'history' ? '历史导入：' : (mode === 'sync' ? '同步：' : '')) + (mf.taskTitle || ('上传 ' + task.id));
-      const batch = AI.createCard({ DB, db, FILES }, {
-        project: proj.id, type: 'output', title: batchTitle,
-        summary: mf.summary || '',
-        extra: { 来源: agentName, 任务号: task.id, 说明: mf.instruction || '' },
-        user: su,
-      });
-      const batchId = batch && batch.node ? batch.node.id : null;
+      // 先把文件落成文件条目（同步模式复用原文件），再交给树逻辑做分组/拆分/建卡
+      const entries = [];
       for (const f of mf.files || []) {
         const rel = skillSafeRel(f.path);
         const name = rel.split('/').pop();
@@ -1640,7 +1635,6 @@ async function handleApi(req, res, url, user) {
         });
         if (!r || !r.file) { if (r && r.error) console.error('[skill.commit] upsert failed', rel, r.error); continue; }
         let targetFile = r.file;
-        // 同步模式：如果仓库里已有同名文件（更新日常内容），更新原文件而不是新建 _v2
         if (mode === 'sync') {
           const existing = db.prepare("SELECT * FROM files WHERE project_id = ? AND deleted_at IS NULL AND name = ? AND path NOT LIKE '00_收件箱/%' ORDER BY rowid LIMIT 1").get(proj.id, r.file.name);
           if (existing && existing.id !== r.file.id) {
@@ -1648,34 +1642,24 @@ async function handleApi(req, res, url, user) {
               projectId: proj.id, path: existing.path, sha256: f.sha256, size: uploaded[rel].size,
               mime: uploaded[rel].mime || FILES.mimeOf(existing.name), user: su, origin: 'skill',
             });
-            if (upd && upd.file) {
-              targetFile = upd.file;
-              // 收件箱里的临时条目删掉（内容已并在原文件版本里）
-              FILES.softDelete(db, r.file.id, su);
-            }
+            if (upd && upd.file) { targetFile = upd.file; FILES.softDelete(db, r.file.id, su); }
           }
         }
-        const mtimeDate = f.mtime ? new Date(Number(f.mtime)).toISOString().slice(0, 10) : null;
-        // 同一批文件挂在同一张批次卡上（不互相连成上下级）
-        const placed = AI.placeFile({ DB, db, FILES }, { fileId: targetFile.id, role: f.role, user: su });
-        const finalPath = (placed && placed.path) || targetFile.path;
-        let existingCardId = null;
-        try {
-          const linked = db.prepare('SELECT r.node_id AS id FROM refs r JOIN resources s ON s.id = r.resource_id WHERE s.file_id = ? AND r.node_id IS NOT NULL LIMIT 1').get(targetFile.id);
-          existingCardId = linked ? linked.id : null;
-        } catch (e) {}
-        if (batchId) AI.attachFileToCard({ DB, db, FILES }, { nodeId: batchId, fileId: targetFile.id, user: su });
-        else if (!existingCardId) {
-          const ensured = AI.ensureCardForFile({ DB, db, FILES }, { fileId: targetFile.id, place: false, user: su, date: mtimeDate || undefined });
-          if (ensured && ensured.card) AI.attachFileToCard({ DB, db, FILES }, { nodeId: ensured.card.id, fileId: targetFile.id, user: su });
-        }
-        placements.push({ path: finalPath, fileId: targetFile.id, cardId: batchId || existingCardId || null, existing: !!existingCardId, type: f.role || 'file', size: uploaded[rel].size });
+        entries.push({ fileId: targetFile.id, role: f.role, mtime: f.mtime || 0 });
       }
-      const newCards = placements.filter((x) => x.cardId && !x.existing).length;
-      const message = '已归入「' + proj.name + '」：' + (newCards ? ('新增 ' + newCards + ' 张卡片、') : '')
-        + placements.length + ' 个文件' + (mode === 'sync' ? '（同步更新）' : (mode === 'history' ? '（历史导入）' : ''));
+      let treeResult = { cards: [], placements: [] };
+      try {
+        treeResult = TREE.createCardsForFiles({ DB, db, FILES, AI }, {
+          projectId: proj.id, batchId: task.id, files: entries, user: su, threshold: 0.32,
+        });
+      } catch (e) { console.error('[skill.commit] tree', e); }
+      const placements = treeResult.placements || [];
+      const cards = treeResult.cards || [];
+      const batchId = cards.length === 1 ? cards[0].id : null;
+      const message = '已归入「' + proj.name + '」：' + cards.length + ' 张卡片、' + placements.length + ' 个文件'
+        + (mode === 'sync' ? '（同步更新）' : (mode === 'history' ? '（历史导入）' : ''));
       db.prepare('UPDATE skill_tasks SET status = ?, message = ?, project_id = ?, plan_json = ?, updated_at = ? WHERE id = ?')
-        .run('done', message, proj.id, JSON.stringify({ project: proj, batchCardId: batchId, placements }), new Date().toISOString(), task.id);
+        .run('done', message, proj.id, JSON.stringify({ project: proj, cards, placements }), new Date().toISOString(), task.id);
       DB.writeAudit(db, { user: su, action: 'skill.upload', projectId: proj.id, after: { taskId: task.id, agent: task.agent, files: placements.length } });
       try { PROJECTGIT.snapshot(db, FILES, proj.id, 'agent 上传：' + (mf.taskTitle || task.id), su); } catch (e) {}
       return sendJson(res, 200, { ok: true, status: 'done', taskId: task.id, message, project: proj, files: placements });
@@ -2395,14 +2379,9 @@ async function handleApi(req, res, url, user) {
     let cardId = null;
     try {
       const batchId = String(req.headers['x-batch-id'] || '').trim();
+      // 带批次的上传先只落文件，等客户端 finalize-batch 统一做逻辑分组后建卡
       if (batchId) {
-        let bt = String(req.headers['x-batch-title'] || '');
-        try { bt = decodeURIComponent(bt); } catch (e) {}
-        const bc = ensureBatchCard(db, pid, batchId, user, bt || undefined);
-        if (bc) {
-          AI.attachFileToCard({ DB, db, FILES }, { nodeId: bc.id, fileId: r.file.id, user });
-          cardId = bc.id;
-        }
+        return sendJson(res, 200, { ok: true, file: r.file, dedup: existed, version: r.version, unchanged: !!r.unchanged, pendingBatch: batchId, cardId: null });
       }
       if (!cardId) {
         const linked = db.prepare('SELECT 1 FROM resources WHERE file_id = ? LIMIT 1').get(r.file.id);
@@ -2418,6 +2397,32 @@ async function handleApi(req, res, url, user) {
     return sendJson(res, 200, { ok: true, file: r.file, dedup: existed, version: r.version, unchanged: !!r.unchanged, cardId });
   }
 
+  if (p === '/api/files/finalize-batch' && req.method === 'POST') {
+    if (!need(AUTH.can.write(user), '只读账号不能整理文件')) return;
+    const b = await readJson(req);
+    const pid = String(b.project || '');
+    if (!pid) return sendJson(res, 400, { error: '缺少 project' });
+    const entries = Array.isArray(b.files) ? b.files.slice(0, 200) : [];
+    if (!entries.length) return sendJson(res, 400, { error: '没有文件' });
+    let r = { cards: [], placements: [] };
+    try {
+      r = TREE.createCardsForFiles({ DB, db, FILES, AI }, {
+        projectId: pid, batchId: String(b.batchId || ''), files: entries, user,
+      });
+    } catch (e) { console.error('[finalize-batch]', e); }
+    if (!r.cards || !r.cards.length) {
+      // 兜底：至少保证每个文件有卡（同批一张）
+      const bc = ensureBatchCard(db, pid, String(b.batchId || ('auto_' + Date.now())), user, String(b.title || ''));
+      (entries || []).forEach((e) => {
+        const f = FILES.getFile(db, e.fileId);
+        if (bc && f) AI.attachFileToCard({ DB, db, FILES }, { nodeId: bc.id, fileId: f.id, user });
+      });
+      r = { cards: bc ? [{ id: bc.id, title: (bc.node && bc.node.title) || '上传', files: entries.length }] : [], placements: [] };
+    }
+    DB.writeAudit(db, { user, action: 'files.finalize_batch', projectId: pid, after: { cards: r.cards.length, files: entries.length } });
+    try { gitSnapshot(pid, '整理上传文件：' + r.cards.length + ' 张卡', user); } catch (e) {}
+    return sendJson(res, 200, { ok: true, cards: r.cards, placements: r.placements, groups: r.groups });
+  }
   if (p === '/api/files/batch-card' && req.method === 'POST') {
     if (!need(AUTH.can.write(user), '只读账号不能建卡')) return;
     const b = await readJson(req);
@@ -2444,7 +2449,11 @@ async function handleApi(req, res, url, user) {
     FILES.storeBlob(db, up.tmp, up.sha256, up.size, FILES.mimeOf(name));
     const r = FILES.upsertFile(db, { projectId: pid, path: '00_收件箱/' + name, sha256: up.sha256, size: up.size, mime: FILES.mimeOf(name), user, ip: clientIp, origin: 'drop' });
     if (r.error) return sendJson(res, 400, r);
-    const ensured = AI.ensureCardForFile({ DB, db, FILES }, { fileId: r.file.id, user });
+    const batchId = String(req.headers['x-batch-id'] || '').trim();
+    let ensured = null;
+    if (batchId) ensured = AI.placeFile({ DB, db, FILES }, { fileId: r.file.id, user });
+    else ensured = AI.ensureCardForFile({ DB, db, FILES }, { fileId: r.file.id, user });
+    if (batchId) return sendJson(res, 200, { ok: true, file: r.file.id, path: (ensured && ensured.path) || r.file.path, cardId: null, pendingBatch: batchId });
     DB.writeAudit(db, { user, action: 'file.drop_ai', projectId: pid, after: { path: (ensured && ensured.path) || r.file.path } });
     try { gitSnapshot(pid, '拖入文件 ' + name, user); } catch (e) {}
     return sendJson(res, 200, { ok: true, file: (ensured && ensured.fileId) ? ensured.fileId : r.file.id, path: (ensured && ensured.path) || r.file.path, cardId: (ensured && ensured.card && ensured.card.id) || null });
