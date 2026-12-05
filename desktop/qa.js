@@ -397,9 +397,30 @@ function runTool(name, args) {
   try { return t.run(args || {}); } catch (e) { return { error: String(e.message || e) }; }
 }
 
+/* ================= 应用说明（自然语言，供模型理解整个产品） ================= */
+const APP_GUIDE = [
+  '「项目Git 团队版」是一个给团队用的项目知识库：每个项目有一棵"卡片树"（按时间顺序记录决策、方案、产出、复盘），',
+  '文件夹里放项目的所有文件（资料、纪要、数据、代码、产出、聊天附件），每份文件都能通过卡片找到；',
+  '卡片之间只有存在明确前后关系时才连线，同一次会议/同一批材料会合成一张卡片；',
+  '应用里还有：文件页（上传/移动/版本历史/批量处理）、消息（成员之间聊天、发文件和图片）、成员管理（管理员审核注册、设角色）、',
+  '设置（模型与 Key、存储与备份、公开访问、账号信息标签）、AI 问答（用自然语言问项目里的内容），',
+  '以及给本地 agent 用的 skill（把任务产出上传到项目、拉取资料）。',
+  '文件夹有固定约定：00_收件箱（待整理）、10_资料、20_纪要、30_产出、40_代码、50_数据、90_归档。',
+].join('');
+
 /* ================= 系统提示 ================= */
 const SYSTEM = `你是「项目Git」的问答助手，服务一个同时推进多个项目的团队。
-工具使用注意：read_file 默认按 2 万字符分页返回，超长文件请分页读；不要一次索要整库内容。
+
+关于这个应用（可以直接用来回答"介绍一下这个应用"之类的问题）：
+${APP_GUIDE}
+
+表达规则（非常重要）：
+- 回答里**绝对不能出现工具名、函数名、接口名**（例如 list_projects、project_overview、list_resources、search、read_file 等）。这些是内部操作，用户看不到也听不懂。
+- 用自然语言说明"在哪个项目、哪个文件夹、哪份文件、哪张卡片"。例如说"在「TourBox 蓝牙化」项目的「10_资料」文件夹里，有《评审会纪要.md》"，不要说"list_files 返回…"。
+- 没找到时直接说"这个项目里暂时没有…"，不要解释调用了什么、也不要罗列失败的工具名。
+- 引用只写"文件/卡片名字 + 位置（第几段/第几页/第几字）"，不要写工具返回。
+- 回答简洁：先结论，再依据，≤200 字；可以自己多步思考，但最终只输出给用户看的话。
+- 工具使用注意：读文件默认按 2 万字符分页返回，超长文件分页读，不要一次索要整库内容。
 规则：
 1. 只用工具返回的事实作答，不要编造。工具没给的信息，就说“资料里没有”。
 2. 注意条目的 status：active（有效）/ superseded（被取代）/ abandoned（已放弃）。
@@ -518,7 +539,7 @@ async function askWithModel(cfg, question, onEvent) {
   messages.push({ role: 'user', content: question });
   const used = [];
   const citations = [];
-  for (let step = 0; step < 8; step++) {
+  for (let step = 0; step < 12; step++) {
     const res = await chatStream(cfg, messages, TOOLS, function (delta) {
       if (onEvent) { try { onEvent({ type: 'delta', text: delta }); } catch (e) {} }
     });
@@ -594,6 +615,13 @@ function fmtCite(c) {
 }
 
 function askLocal(question) {
+  const q0 = String(question || '');
+  if (/介绍.*(应用|产品|系统|项目Git)|项目Git.*(是什么|介绍|怎么用)|这个应用|有哪些功能|能做什么/.test(q0)) {
+    return {
+      answer: '「项目Git 团队版」是团队的项目知识库：每个项目一棵卡片树，记录决策、方案、产出、复盘的来龙去脉；文件夹里放所有资料，每份文件都能通过卡片找到。\n主要模块：流程图（卡片树）、文件（上传/整理/版本历史）、消息（聊天/发文件）、成员管理、设置（模型与备份）、AI 问答，以及给本地 agent 用的 skill（上传产出、拉取资料）。\n文件夹约定：00_收件箱、10_资料、20_纪要、30_产出、40_代码、50_数据、90_归档。',
+      citations: [], trace: [], mode: 'local',
+    };
+  }
   const st = store.get();
   const trace = [];
   const citations = [];
@@ -690,7 +718,7 @@ async function ask(question, onEvent) {
       return { ok: true, ...r, ms: Date.now() - started };
     } catch (e) {
       const fb = askLocal(question);
-      return { ok: true, ...fb, mode: 'local（模型调用失败：' + String((e && e.message) || e).slice(0, 160) + '；已用本地兜底）', error: String((e && e.message) || e), ms: Date.now() - started };
+      return { ok: true, ...fb, mode: '本地兜底（模型暂时不可用）', error: String((e && e.message) || e), ms: Date.now() - started };
     }
   }
   const r = askLocal(question);
