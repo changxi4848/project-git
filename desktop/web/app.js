@@ -8642,14 +8642,29 @@ window.__PG_STRUCT_PICKED__ = __structPicked;
 
 function structEsc(s) { return String(s == null ? '' : s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
 
+function structDisplayChildren(m) {
+  const kids = m.children || [];
+  const CHUNK = 8;
+  const out = [];
+  if (kids.length <= CHUNK) { kids.forEach((c) => out.push({ n: c, cls: 'child' })); return out; }
+  for (let i = 0; i < kids.length; i += CHUNK) {
+    const chunk = kids.slice(i, i + CHUNK);
+    const key = m.id + '|g' + i;
+    if (__structChunk[key]) chunk.forEach((c) => out.push({ n: c, cls: 'child' }));
+    else out.push({ n: { id: key, title: chunk[0].title + ' – ' + chunk[chunk.length - 1].title, counts: { total: chunk.reduce((s, x) => s + ((x.counts && x.counts.total) || 0), 0) }, _group: true }, cls: 'group', key });
+  }
+  return out;
+}
+let __structChunk = {};
 function structLayout(data) {
   const modules = data.tree.children || [];
   const NODE_W = 210, NODE_H = 54, CH_W = 176, CH_H = 42, ROOT_W = 220, ROOT_H = 68, GAP = 16, CH_GAP = 8, X1 = 150, X2 = 150;
   function sideH(arr) {
     let h = 0;
     arr.forEach((m) => {
+      const nk = (__structExpanded[m.id] && (m.children || []).length) ? structDisplayChildren(m).length : 0;
       h += NODE_H + GAP;
-      if (__structExpanded[m.id] && (m.children || []).length) h += m.children.length * (CH_H + CH_GAP) + 6;
+      if (nk) h += nk * (CH_H + CH_GAP) + 6;
     });
     return h;
   }
@@ -8665,14 +8680,14 @@ function structLayout(data) {
     lines.push({ x1: rootX + ROOT_W, y1: rootY + ROOT_H / 2, x2: modX, y2: y + NODE_H / 2 });
     if (__structExpanded[m.id] && (m.children || []).length) {
       let cy = y + NODE_H + 6;
-      m.children.forEach((c) => {
+      structDisplayChildren(m).forEach((it) => {
         const cx = modX + NODE_W + X2;
-        nodes.push({ n: c, x: cx, y: cy, w: CH_W, h: CH_H, cls: 'child' });
+        nodes.push({ n: it.n, x: cx, y: cy, w: CH_W, h: CH_H, cls: it.cls });
         lines.push({ x1: modX + NODE_W, y1: y + NODE_H / 2, x2: cx, y2: cy + CH_H / 2 });
         cy += CH_H + CH_GAP;
       });
     }
-    y += NODE_H + GAP + (__structExpanded[m.id] && (m.children || []).length ? m.children.length * (CH_H + CH_GAP) + 6 : 0);
+    y += NODE_H + GAP + (__structExpanded[m.id] && (m.children || []).length ? structDisplayChildren(m).length * (CH_H + CH_GAP) + 6 : 0);
   });
   let maxX = 0, maxY = 0;
   nodes.forEach((o) => { maxX = Math.max(maxX, o.x + o.w); maxY = Math.max(maxY, o.y + o.h); });
@@ -8710,17 +8725,12 @@ async function renderStructure(force) {
     + '<span class="sv-stat">模块 <b>' + (st.modules || 0) + '</b></span>'
     + '<span class="sv-stat">单模块最多 <b>' + (st.maxModuleFiles || 0) + '</b> 文件</span>'
     + '<span class="grow"></span>'
-    + '<span class="sv-zoom"><button id="sv-zo" title="缩小">−</button><button id="sv-zi" title="放大">＋</button></span>'
     + '<button class="btn ghost small" id="sv-refresh">重新分析</button>'
     + '<span class="sv-tip">点模块看摘要/文件；Ctrl 多选后可向 AI 提问</span>'
-    + '</div><div class="sv-body"><div class="sv-canvas" id="sv-canvas"><div id="sv-world"></div><button id="sv-reset" class="sv-reset" title="复位视图（F）">复位</button></div></div>'
+    + '</div><div class="sv-body"><div class="sv-canvas" id="sv-canvas"><div id="sv-world"></div></div></div>'
     + '</div>';
   host.querySelector('#sv-refresh').onclick = () => { __structData = null; renderStructure(true); };
-  const zoomIn = host.querySelector('#sv-zi'), zoomOut = host.querySelector('#sv-zo');
-  if (zoomIn) zoomIn.onclick = () => { __structScale = Math.min(2.2, __structScale * 1.15); applyStructView(); };
-  if (zoomOut) zoomOut.onclick = () => { __structScale = Math.max(0.35, __structScale / 1.15); applyStructView(); };
-  const resetBtn = host.querySelector('#sv-reset');
-  if (resetBtn) resetBtn.onclick = () => fitStructView();
+
   paintStructureMap(data);
 }
 
@@ -8741,6 +8751,16 @@ function fitStructView() {
   __structPanX = Math.max(10, (box.clientWidth - L.w * __structScale) / 2);
   __structPanY = Math.max(10, (box.clientHeight - L.h * __structScale) / 2);
   applyStructView();
+}
+/* 原有“复位”按钮在结构图模式下 = 适配 */
+if (!window.__PG_RESET_BIND__) {
+  window.__PG_RESET_BIND__ = 1;
+  const resetViewBtn = document.getElementById('btn-reset-view');
+  if (resetViewBtn) {
+    resetViewBtn.addEventListener('click', function (e) {
+      if (activeTab === 'structure') { e.stopImmediatePropagation(); try { fitStructView(); } catch (err) {} }
+    }, true);
+  }
 }
 /* F 键：复位视图 */
 if (!window.__PG_STRUCT_KEY__) {
@@ -8798,7 +8818,7 @@ function structNodeHtml(o) {
   const kids = (nd.children || []).length;
   const picked = __structPicked.some((x) => x.id === nd.id);
   const sel = __structSelected === nd.id || picked;
-  const cls = 'sv-node ' + (o.cls === 'root' ? 'root' : (o.cls === 'child' ? 'child' : 'mod')) + (sel ? ' on' : '');
+  const cls = 'sv-node ' + (o.cls === 'root' ? 'root' : (o.cls === 'child' ? 'child' : (o.cls === 'group' ? 'group' : 'mod'))) + (sel ? ' on' : '');
   const toggle = kids ? '<span class="sv-toggle">' + (__structExpanded[nd.id] ? '▾' : '▸') + kids + '</span>' : '';
   return '<div class="' + cls + '" data-id="' + structEsc(nd.id) + '" title="' + structEsc(nd.summary || '') + '" style="left:0;top:0;width:' + o.w + 'px;height:' + o.h + 'px">'
     + '<span class="sv-bar"></span><div class="sv-bd"><div class="sv-t">' + structEsc(nd.title) + '</div>'
@@ -8831,6 +8851,11 @@ function paintStructureMap(data) {
     el.onclick = (ev) => {
       ev.stopPropagation();
       const nd = o.n;
+      if (o.cls === 'group') {
+        __structChunk[nd.id] = !__structChunk[nd.id];
+        paintStructureMap(__structData);
+        return;
+      }
       if (o.cls === 'mod' && (nd.children || []).length) {
         __structExpanded[nd.id] = !__structExpanded[nd.id];
       }
@@ -8853,11 +8878,12 @@ function selectStructNode(nd, multi) {
     else { __structPicked.push({ id: nd.id, title: nd.title }); __structSelected = nd.id; }
   } else {
     __structPicked.length = 0;
-    __structSelected = nd.id;
+    if (nd.id !== 'root') { __structPicked.push({ id: nd.id, title: nd.title }); __structSelected = nd.id; }
+    else __structSelected = 'root';
   }
   try { updateAskMentions(); } catch (e) {}
+  try { if (activeTab === 'structure') switchRight('chat'); } catch (e) {}
   paintStructureMap(__structData);
-  try { showStructSectionDetail(findStructNode(__structData.tree, nd.id)); } catch (e) {}
 }
 
 function paintStructDrawer(data, nd) {

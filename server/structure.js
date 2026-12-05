@@ -22,16 +22,20 @@ const FOLDER_LABEL = {
 };
 const INFO_FILE = /(README|章程|需求|计划|验收|报告|决策|复盘|总结|说明|方案|立项|里程碑|风险|规范|配置|策略|定位|渠道|预算|排期|清单|合同|报价|脚本|文案|物料|洞察|纪要|brief)/i;
 /* 顶层分类合并规则：把相近的小目录合并成 6~8 个大类，避免一屏十几块 */
+const CACHE_VER = 'v5';
 const MERGE_RULES = [
-  { title: '简报与策略', re: /(brief|简报|背景|策略|strategy|定位|立项|启动|inception)/i },
+  { title: '研发与质量', re: /(研发|开发|work|质量|quality|测试|qa)/i },
   { title: '需求与验收', re: /(需求|require|验收|acceptance|prd)/i },
-  { title: '创意与内容', re: /(创意|creative|内容|文案|kv|tvc|设计|设计稿)/i },
+  { title: '简报与策略', re: /(brief|简报|背景|策略|strategy|定位|立项|启动|inception)/i },
+  { title: '创意与内容', re: /(创意|creative|内容|文案|kv|tvc|设计)/i },
   { title: '媒介与投放', re: /(媒介|media|投放|kol|渠道|传播|social)/i },
   { title: '执行与制作', re: /(执行|制作|生产|production|上线|审批|checklist)/i },
-  { title: '数据与报告', re: /(数据|data|报表|周报|分析|报告|report|监测)/i },
-  { title: '交付与合同', re: /(交付|deliverable|合同|财务|预算|报价|invoice|payment)/i },
-  { title: '迭代与发布', re: /(迭代|iteration|sprint|发布|release)/i },
-  { title: '会议与资料', re: /(会议|meeting|纪要|治理|governance|规范|归档|archive|附件|attachment|expected|views|根目录|资料|misc)/i },
+  { title: '数据与报告', re: /(数据|data|报表|周报|分析|监测)/i },
+  { title: '会议与报告', re: /(会议|meeting|纪要|报告|report)/i },
+  { title: '迭代交付', re: /(迭代|iteration|sprint)/i },
+  { title: '交付物与合同', re: /(交付|deliverable|合同|财务|预算|报价|invoice|payment)/i },
+  { title: '发布与上线', re: /(发布|release)/i },
+  { title: '治理与资料', re: /(治理|governance|规范|归档|archive|附件|attachment|expected|views|根目录|资料|misc)/i },
 ];
 const extOf = (n) => { const m = /\.([A-Za-z0-9]{1,8})$/.exec(n); return m ? m[1].toLowerCase() : ''; };
 
@@ -267,11 +271,11 @@ function get(db, projectId, opts) {
     if (!force && fs.existsSync(file)) {
       try {
         const cached = JSON.parse(fs.readFileSync(file, 'utf8'));
-        if (cached && cached.sig === sig && cached.data) return cached.data;
+        if (cached && cached.ver === CACHE_VER && cached.sig === sig && cached.data) return cached.data;
       } catch (e) {}
     }
     const data = build(db, projectId);
-    if (data && !data.error) fs.writeFileSync(file, JSON.stringify({ sig, data }), 'utf8');
+    if (data && !data.error) fs.writeFileSync(file, JSON.stringify({ ver: CACHE_VER, sig, data }), 'utf8');
     return data;
   } catch (e) {
     return { error: String(e.message || e) };
