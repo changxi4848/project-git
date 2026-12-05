@@ -3090,3 +3090,20 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
   color:#3B82F6;background:rgba(59,130,246,.10);border-radius:5px;cursor:pointer;opacity:0}
 .ft3-row:hover .ft3-at,.ft3-row.on .ft3-at{opacity:1}
 .ft3-row.hidden{display:none}
+
+
+/* 根节点恢复品牌蓝，不再是示意图红色 v68 */
+.ft3-root{background:#173B63 !important;border-color:#173B63 !important;color:#fff !important;box-shadow:0 2px 6px rgba(15,23,42,.18)}
+.ft3-rootico,.ft3-rootico::before{background:#BFDBFE !important}
+.ft3-rootcnt{color:#DCE8F7 !important}
+
+
+/* 文件盒子行 v68 */
+.ft3-file{position:absolute;display:flex;align-items:center;gap:7px;padding:0 6px;cursor:pointer;border-radius:6px;background:#fff}
+.ft3-file:hover{background:#EEF4FB}
+.ft3-doc{flex:0 0 12px;width:11px;height:14px;position:relative;border:1.5px solid #94A3B8;border-radius:2px;box-sizing:border-box}
+.ft3-doc::after{content:"";position:absolute;right:-1px;top:-1px;width:5px;height:5px;background:#fff;border-left:1.5px solid #94A3B8;border-bottom:1.5px solid #94A3B8}
+.ft3-fname{flex:1 1 auto;min-width:0;font-size:12px;color:#4E5D70;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ft3-dot{flex:0 0 6px;width:6px;height:6px;border-radius:50%;background:#AEB9C6}
+.ft3-dot.ok{background:#22C55E}
+.ft3-file.hidden{display:none}

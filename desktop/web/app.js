@@ -9009,7 +9009,8 @@ function ftExpanded(node, depth) {
 function ftPaint3() {
   const stage = document.getElementById('ft-stage3');
   if (!stage) return;
-  const boxes = [], rows = [], edges = [];
+  (function markOpen(n) { n.__openFiles = !!__ftOpenFiles[n.id]; (n.children || []).forEach(markOpen); })(__ftData.tree);
+  const boxes = [], rows = [], edges = [], frows = [];
   let maxRight = 0, maxBottom = 0;
   const root = __ftData.tree;
   const rootX = 24;
@@ -9053,12 +9054,28 @@ function ftPaint3() {
     const rowY = firstBoxY + BOX.PAD + i * BOX.ROW;
     rows.push({ node: c, x: boxX, y: rowY, w: BOX.W, h: BOX.ROW, depth: 1, visible: i < visible });
     c.__renderExpanded = ftExpanded(c, 1);
+    if (c.__openFiles) addFileBox(c, boxX, rowY);
     if (c.__renderExpanded) {
       c.__boxX = boxX;
       placeBoxFrom(c, boxX + BOX.W, rowY + BOX.ROW / 2, 2);
     }
   });
   maxRight = Math.max(maxRight, boxX + BOX.W); maxBottom = Math.max(maxBottom, firstBoxY + boxH);
+  function addFileBox(node, rowX, rowY) {
+    const fsx = (node.files || []);
+    if (!fsx.length) return;
+    const vis = Math.min(fsx.length, BOX.MAXROWS);
+    const h = vis * 40 + BOX.PAD * 2;
+    const bx = rowX + BOX.W + BOX.GAPX;
+    const by = Math.max(8, rowY + BOX.ROW / 2 - h / 2);
+    boxes.push({ id: 'files:' + node.id, x: bx, y: by, w: BOX.W, h, scroll: fsx.length > BOX.MAXROWS, key: 'files:' + node.id, files: true });
+    edges.push({ x1: rowX + BOX.W, y1: rowY + BOX.ROW / 2, x2: bx, y2: by + h / 2 });
+    maxRight = Math.max(maxRight, bx + BOX.W); maxBottom = Math.max(maxBottom, by + h);
+    fsx.forEach((f, i) => {
+      const ry = by + BOX.PAD + i * 40;
+      frows.push({ file: f, x: bx, y: ry, w: BOX.W - 16, h: 36, visible: i < vis });
+    });
+  }
   function placeBoxFrom(parent, anchorX, anchorY, depth) {
     const ks = parent.children || [];
     if (!ks.length) return;
@@ -9073,6 +9090,7 @@ function ftPaint3() {
       const ry = by + BOX.PAD + i * BOX.ROW;
       rows.push({ node: c, x: bx, y: ry, w: BOX.W, h: BOX.ROW, depth: depth, visible: i < vis });
       c.__renderExpanded = ftExpanded(c, depth);
+      if (c.__openFiles) addFileBox(c, bx, ry);
       if (c.__renderExpanded) placeBoxFrom(c, bx + BOX.W, ry + BOX.ROW / 2, depth + 1);
     });
   }
@@ -9098,7 +9116,10 @@ function ftPaint3() {
       + '<span class="ft3-cnt">' + (n.counts ? n.counts.total : '') + '</span>'
       + '<span class="ft3-at" data-at="1">@</span></div>';
   }).join('');
-  stage.innerHTML = svg + '<div class="ft3-boxes">' + boxesHtml + '</div><div class="ft3-rows">' + rootHtml + rowsHtml + '</div>';
+  stage.innerHTML = svg + '<div class="ft3-boxes">' + boxesHtml + '</div><div class="ft3-rows">' + rootHtml + rowsHtml
+    + frows.map((r) => '<div class="ft3-file' + (r.visible ? '' : ' hidden') + '" data-file="' + ftEsc(r.file.id) + '" title="' + ftEsc(r.file.path) + '" style="left:' + (r.x + 8) + 'px;top:' + r.y + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
+      + '<span class="ft3-doc"></span><span class="ft3-fname">' + ftEsc(r.file.name) + '</span><span class="ft3-dot' + (r.file.parseable ? ' ok' : '') + '"></span></div>').join('')
+    + '</div>';
   stage.style.width = W + 'px'; stage.style.height = H + 'px';
   ftBindRows();
   ftApply3();
@@ -9111,19 +9132,28 @@ function ftBindRows() {
     const id = row.getAttribute('data-id');
     const n = ftFind(__ftData.tree, id);
     if (!n) return;
-    row.onclick = (ev) => {
-      if (ev.target.closest('[data-nav]')) {
-        if (!(n.children || []).length) return;
-        const opening = !n.__renderExpanded;
-        if (opening) {
-          const sibs = n.__parent && n.__parent.children ? n.__parent.children : [];
-          sibs.forEach((s) => { if (s.id !== n.id) __ftCollapsed[s.id] = true; });
-        }
-        __ftCollapsed[n.id] = opening ? false : true;
-        __ftOpenFiles = {};
-        ftPaint3();
-        return;
+    function toggleExpand(openFilesToo) {
+      if (!(n.children || []).length) return false;
+      const opening = !n.__renderExpanded;
+      if (opening) {
+        const sibs = n.__parent && n.__parent.children ? n.__parent.children : [];
+        sibs.forEach((s) => { if (s.id !== n.id) __ftCollapsed[s.id] = true; });
       }
+      __ftCollapsed[n.id] = opening ? false : true;
+      __ftOpenFiles = {};
+      if (openFilesToo && opening && (n.files || []).length) __ftOpenFiles[n.id] = true;
+      __ftSelected = n.id;
+      __ftPicked.length = 0;
+      if (n.kind !== 'root') __ftPicked.push({ id: n.id, title: n.title });
+      try { updateAskMentions(); } catch (e) {}
+      ftPaint3();
+      return true;
+    }
+    row.onclick = (ev) => {
+      if (ev.target.closest('[data-at]')) { toggleExpand(false); return; }
+      if (ev.target.closest('[data-nav]')) { toggleExpand(false); return; }
+      // 文件夹单击默认展开（含文件列表）；没有子项则只开文件
+      if ((n.children || []).length) { toggleExpand(true); return; }
       if (ev.target.closest('[data-at]')) {
         __ftPicked.length = 0;
         if (n.kind !== 'root') __ftPicked.push({ id: n.id, title: n.title });
@@ -9132,12 +9162,12 @@ function ftBindRows() {
         if (inp) { const t = '@' + n.title; if (inp.value.indexOf(t) < 0) inp.value = (inp.value ? inp.value.replace(/\s+$/, '') + ' ' : '') + t + ' '; inp.focus(); }
         __ftSelected = n.id; ftPaint3(); return;
       }
-      __ftSelected = n.id;
-      __ftPicked.length = 0;
-      if (n.kind !== 'root') __ftPicked.push({ id: n.id, title: n.title });
       const was = !!__ftOpenFiles[n.id];
       __ftOpenFiles = {};
       if (!was && (n.files || []).length) __ftOpenFiles[n.id] = true;
+      __ftSelected = n.id;
+      __ftPicked.length = 0;
+      if (n.kind !== 'root') __ftPicked.push({ id: n.id, title: n.title });
       try { updateAskMentions(); } catch (e) {}
       ftPaint3();
     };
