@@ -21,6 +21,18 @@ const FOLDER_LABEL = {
   '04-执行': '执行', '05-数据': '数据', '06-会议': '会议', '07-财务与合同': '财务与合同', '08-交付物': '交付物', '09-归档': '归档',
 };
 const INFO_FILE = /(README|章程|需求|计划|验收|报告|决策|复盘|总结|说明|方案|立项|里程碑|风险|规范|配置|策略|定位|渠道|预算|排期|清单|合同|报价|脚本|文案|物料|洞察|纪要|brief)/i;
+/* 顶层分类合并规则：把相近的小目录合并成 6~8 个大类，避免一屏十几块 */
+const MERGE_RULES = [
+  { title: '简报与策略', re: /(brief|简报|背景|策略|strategy|定位|立项|启动|inception)/i },
+  { title: '需求与验收', re: /(需求|require|验收|acceptance|prd)/i },
+  { title: '创意与内容', re: /(创意|creative|内容|文案|kv|tvc|设计|设计稿)/i },
+  { title: '媒介与投放', re: /(媒介|media|投放|kol|渠道|传播|social)/i },
+  { title: '执行与制作', re: /(执行|制作|生产|production|上线|审批|checklist)/i },
+  { title: '数据与报告', re: /(数据|data|报表|周报|分析|报告|report|监测)/i },
+  { title: '交付与合同', re: /(交付|deliverable|合同|财务|预算|报价|invoice|payment)/i },
+  { title: '迭代与发布', re: /(迭代|iteration|sprint|发布|release)/i },
+  { title: '会议与资料', re: /(会议|meeting|纪要|治理|governance|规范|归档|archive|附件|attachment|expected|views|根目录|资料|misc)/i },
+];
 const extOf = (n) => { const m = /\.([A-Za-z0-9]{1,8})$/.exec(n); return m ? m[1].toLowerCase() : ''; };
 
 function cleanText(text) {
@@ -174,6 +186,43 @@ function build(db, projectId) {
     }
     root.children.push(node);
   }
+  // 合并相近的顶层模块（最多保留约 7 类）
+  try {
+    const groups = new Map();
+    const matchedIdx = new Set();
+    root.children.forEach((m, idx) => {
+      let gi = -1;
+      for (let i = 0; i < MERGE_RULES.length; i++) {
+        if (MERGE_RULES[i].re.test(m.folder + ' ' + m.title)) { gi = i; break; }
+      }
+      if (gi < 0) { gi = 1000 + idx; }
+      matchedIdx.add(gi);
+      if (!groups.has(gi)) groups.set(gi, []);
+      groups.get(gi).push(m);
+    });
+    if (groups.size > 1 && groups.size < root.children.length) {
+      const merged = [];
+      groups.forEach((list, gi) => {
+        if (list.length === 1) { merged.push(list[0]); return; }
+        const rule = gi < 1000 ? MERGE_RULES[gi] : null;
+        const allFiles = [];
+        const children = [];
+        list.forEach((m) => { m.files.forEach((f) => allFiles.push(f)); (m.children || []).forEach((c) => children.push(c)); });
+        merged.push({
+          id: 'tmp', title: rule ? rule.title : '其他资料',
+          folder: list.map((m) => m.folder).join('、'), kind: 'module',
+          summary: (rule ? rule.title + '：' : '') + '共 ' + allFiles.length + ' 个文件' + (children.length ? '、' + children.length + ' 个子项' : ''),
+          keyPoints: pointsOf(allFiles, 4), counts: countsOf(allFiles), files: allFiles, children,
+        });
+      });
+      root.children = merged;
+    }
+  } catch (e) { console.error('[structure] merge', e); }
+  // 重新编号，保证 id 稳定且不重复
+  root.children.forEach((m, i) => {
+    m.id = 'sec_' + String(i + 1).padStart(2, '0');
+    (m.children || []).forEach((c, j) => { c.id = m.id + '_c' + String(j + 1).padStart(2, '0'); });
+  });
   root.counts = countsOf(files);
   root.files = files.map(publicFile);
   root.keyPoints = pointsOf(files, 3);
@@ -285,6 +334,19 @@ function syncCards(db, projectId, user) {
   };
   let cards = 0, links = 0;
   const sections = data.tree.children || [];
+  const keepIds = [];
+  sections.forEach((sec) => {
+    keepIds.push('n_struct_' + require('crypto').createHash('sha1').update(projectId + '|' + sec.id).digest('hex').slice(0, 10));
+    (sec.children || []).forEach((ch) => keepIds.push('n_struct_' + require('crypto').createHash('sha1').update(projectId + '|' + ch.id).digest('hex').slice(0, 10)));
+  });
+  try {
+    const olds = db.prepare("SELECT id FROM nodes WHERE project_id = ? AND id LIKE 'n_struct_%'").all(projectId);
+    olds.forEach((o) => {
+      if (keepIds.indexOf(o.id) >= 0) return;
+      db.prepare('DELETE FROM refs WHERE node_id = ?').run(o.id);
+      db.prepare('DELETE FROM nodes WHERE id = ?').run(o.id);
+    });
+  } catch (e) {}
   sections.forEach((sec) => {
     const nodeId = 'n_struct_' + crypto.createHash('sha1').update(projectId + '|' + sec.id).digest('hex').slice(0, 10);
     const exist = DB.getNode(db, nodeId);

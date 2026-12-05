@@ -1925,10 +1925,7 @@ function openFileTab(f) {
 }
 
 /* ================= 标签页 ================= */
-let tabList = [
-  { kind: 'structure', key: 'structure', title: '结构图', closable: false },
-  { kind: 'graph', key: 'graph', title: '流程图', closable: false },
-];
+let tabList = [{ kind: 'structure', key: 'structure', title: '结构图', closable: false }];
 let activeTab = 'structure';
 
 function renderTabbar() {
@@ -2000,7 +1997,7 @@ function closeTab(key) {
   const i = tabList.findIndex((t) => t.key === key);
   if (i < 0 || !tabList[i].closable) return;
   tabList.splice(i, 1);
-  if (activeTab === key) activateTab('graph');
+  if (activeTab === key) activateTab('structure');
   else renderTabbar();
 }
 
@@ -8647,9 +8644,7 @@ function structEsc(s) { return String(s == null ? '' : s).replace(/[&<>]/g, (c) 
 
 function structLayout(data) {
   const modules = data.tree.children || [];
-  const left = [], right = [];
-  modules.forEach((m, i) => ((i % 2) ? left : right).push(m));
-  const NODE_W = 190, NODE_H = 54, CH_W = 156, CH_H = 42, ROOT_W = 220, ROOT_H = 68, SIDE = 120, GAP = 18, CH_GAP = 8;
+  const NODE_W = 210, NODE_H = 54, CH_W = 176, CH_H = 42, ROOT_W = 220, ROOT_H = 68, GAP = 16, CH_GAP = 8, X1 = 150, X2 = 150;
   function sideH(arr) {
     let h = 0;
     arr.forEach((m) => {
@@ -8658,42 +8653,30 @@ function structLayout(data) {
     });
     return h;
   }
-  const hL = sideH(left), hR = sideH(right);
-  const totalH = Math.max(hL, hR, ROOT_H) + 60;
+  const total = sideH(modules);
+  const totalH = Math.max(total, ROOT_H) + 60;
   const rootX = 30, rootY = Math.round(totalH / 2 - ROOT_H / 2);
-  const rightX = rootX + ROOT_W + SIDE;
-  const leftX = rootX - SIDE - NODE_W;
-  const nodes = [], lines = [];
-  nodes.push({ n: data.tree, x: rootX, y: rootY, w: ROOT_W, h: ROOT_H, cls: 'root' });
-  function place(arr, isLeft) {
-    if (!arr.length) return;
-    const heights = arr.map((m) => NODE_H + (__structExpanded[m.id] && (m.children || []).length ? m.children.length * (CH_H + CH_GAP) + 6 : 0));
-    const total = heights.reduce((a, b) => a + b, 0) + (arr.length - 1) * GAP;
-    let y = Math.round(totalH / 2 - total / 2);
-    arr.forEach((m) => {
-      const x = isLeft ? leftX : rightX;
-      nodes.push({ n: m, x, y, w: NODE_W, h: NODE_H, cls: 'mod' });
-      lines.push({ x1: isLeft ? rootX : rootX + ROOT_W, y1: rootY + ROOT_H / 2, x2: isLeft ? x + NODE_W : x, y2: y + NODE_H / 2 });
-      if (__structExpanded[m.id] && (m.children || []).length) {
-        let cy = y + NODE_H + 6;
-        m.children.forEach((c) => {
-          const cw = CH_W;
-          const cx = isLeft ? x - SIDE + (NODE_W - CH_W) : x + NODE_W + SIDE - (NODE_W - CH_W);
-          nodes.push({ n: c, x: cx, y: cy, w: cw, h: CH_H, cls: 'child' });
-          lines.push({ x1: isLeft ? x : x + NODE_W, y1: y + NODE_H / 2, x2: isLeft ? cx + cw : cx, y2: cy + CH_H / 2 });
-          cy += CH_H + CH_GAP;
-        });
-      }
-      y += NODE_H + GAP + (__structExpanded[m.id] && (m.children || []).length ? m.children.length * (CH_H + CH_GAP) + 6 : 0);
-    });
-  }
-  place(right, false); place(left, true);
-  let minX = 1e9, minY = 1e9, maxX = 0, maxY = 0;
-  nodes.forEach((o) => { minX = Math.min(minX, o.x); minY = Math.min(minY, o.y); maxX = Math.max(maxX, o.x + o.w); maxY = Math.max(maxY, o.y + o.h); });
-  const dx = minX < 0 ? -minX + 24 : 24, dy = minY < 0 ? -minY + 24 : 24;
-  nodes.forEach((o) => { o.x += dx; o.y += dy; });
-  lines.forEach((l) => { l.x1 += dx; l.x2 += dx; l.y1 += dy; l.y2 += dy; });
-  return { nodes, lines, w: maxX - minX + 48, h: maxY - minY + 48 };
+  const modX = rootX + ROOT_W + X1;
+  const nodes = [{ n: data.tree, x: rootX, y: rootY, w: ROOT_W, h: ROOT_H, cls: 'root' }];
+  const lines = [];
+  let y = Math.round(totalH / 2 - total / 2);
+  modules.forEach((m) => {
+    nodes.push({ n: m, x: modX, y, w: NODE_W, h: NODE_H, cls: 'mod' });
+    lines.push({ x1: rootX + ROOT_W, y1: rootY + ROOT_H / 2, x2: modX, y2: y + NODE_H / 2 });
+    if (__structExpanded[m.id] && (m.children || []).length) {
+      let cy = y + NODE_H + 6;
+      m.children.forEach((c) => {
+        const cx = modX + NODE_W + X2;
+        nodes.push({ n: c, x: cx, y: cy, w: CH_W, h: CH_H, cls: 'child' });
+        lines.push({ x1: modX + NODE_W, y1: y + NODE_H / 2, x2: cx, y2: cy + CH_H / 2 });
+        cy += CH_H + CH_GAP;
+      });
+    }
+    y += NODE_H + GAP + (__structExpanded[m.id] && (m.children || []).length ? m.children.length * (CH_H + CH_GAP) + 6 : 0);
+  });
+  let maxX = 0, maxY = 0;
+  nodes.forEach((o) => { maxX = Math.max(maxX, o.x + o.w); maxY = Math.max(maxY, o.y + o.h); });
+  return { nodes, lines, w: maxX + 40, h: maxY + 40 };
 }
 
 async function renderStructure(force) {
@@ -8727,16 +8710,17 @@ async function renderStructure(force) {
     + '<span class="sv-stat">模块 <b>' + (st.modules || 0) + '</b></span>'
     + '<span class="sv-stat">单模块最多 <b>' + (st.maxModuleFiles || 0) + '</b> 文件</span>'
     + '<span class="grow"></span>'
-    + '<span class="sv-zoom"><button id="sv-zo" title="缩小">−</button><button id="sv-fit" title="适应窗口">适应</button><button id="sv-zi" title="放大">＋</button></span>'
+    + '<span class="sv-zoom"><button id="sv-zo" title="缩小">−</button><button id="sv-zi" title="放大">＋</button></span>'
     + '<button class="btn ghost small" id="sv-refresh">重新分析</button>'
     + '<span class="sv-tip">点模块看摘要/文件；Ctrl 多选后可向 AI 提问</span>'
-    + '</div><div class="sv-body"><div class="sv-canvas" id="sv-canvas"><div id="sv-world"></div></div>'
+    + '</div><div class="sv-body"><div class="sv-canvas" id="sv-canvas"><div id="sv-world"></div><button id="sv-reset" class="sv-reset" title="复位视图（F）">复位</button></div></div>'
     + '</div>';
   host.querySelector('#sv-refresh').onclick = () => { __structData = null; renderStructure(true); };
-  const zoomIn = host.querySelector('#sv-zi'), zoomOut = host.querySelector('#sv-zo'), fitBtn = host.querySelector('#sv-fit');
+  const zoomIn = host.querySelector('#sv-zi'), zoomOut = host.querySelector('#sv-zo');
   if (zoomIn) zoomIn.onclick = () => { __structScale = Math.min(2.2, __structScale * 1.15); applyStructView(); };
   if (zoomOut) zoomOut.onclick = () => { __structScale = Math.max(0.35, __structScale / 1.15); applyStructView(); };
-  if (fitBtn) fitBtn.onclick = () => fitStructView();
+  const resetBtn = host.querySelector('#sv-reset');
+  if (resetBtn) resetBtn.onclick = () => fitStructView();
   paintStructureMap(data);
 }
 
@@ -8758,6 +8742,20 @@ function fitStructView() {
   __structPanY = Math.max(10, (box.clientHeight - L.h * __structScale) / 2);
   applyStructView();
 }
+/* F 键：复位视图 */
+if (!window.__PG_STRUCT_KEY__) {
+  window.__PG_STRUCT_KEY__ = 1;
+  document.addEventListener('keydown', function (e) {
+    if ((e.key === 'f' || e.key === 'F') && activeTab === 'structure') {
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !(e.target && e.target.isContentEditable)) {
+        e.preventDefault();
+        try { fitStructView(); } catch (err) {}
+      }
+    }
+  });
+}
+
 function bindStructPanZoom(canvas) {
   if (canvas.dataset.pz === '1') return;
   canvas.dataset.pz = '1';
