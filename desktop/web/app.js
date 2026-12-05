@@ -4495,6 +4495,7 @@ function showDraftDiff(rows) {
 
 /* ================= 最近改动（活动流） ================= */
 const ACT_CN = {
+  'skill.repair': '恢复 agent 上传',
   'node.auto_remove': '自动清理卡片',
   'admin.restore': '恢复备份',
   'user.fields': '账号标签',
@@ -6692,11 +6693,12 @@ function renderProfilePage(box) {
   const loadTokens = () => fetch('/api/tokens', { credentials: 'same-origin' }).then((r) => r.json()).then(paintTokens).catch(() => {});
   loadTokens();
   const skillCopy = ag.querySelector('#pg-skill-copy');
-  if (skillCopy) skillCopy.onclick = () => {
+  if (skillCopy) skillCopy.onclick = async () => {
     const txt = '帮我把这个 skill 安装到全局：https://github.com/changxi4848/project-git-skill\n'
       + '装好后告诉我，我会再给你项目Git 的服务器地址和令牌。';
-    if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => { const tp = ag.querySelector('#pg-skill-copytip'); if (tp) tp.textContent = '已复制'; }).catch(() => {});
-    else { const tp = ag.querySelector('#pg-skill-copytip'); if (tp) tp.textContent = '复制失败，请手动选中地址'; }
+    const ok = await pgCopyText(txt);
+    const tp = ag.querySelector('#pg-skill-copytip');
+    if (tp) tp.textContent = ok ? '已复制' : '复制失败，请手动选中地址';
   };
   const addTk = ag.querySelector('#pg-token-add');
   if (addTk) addTk.onclick = async () => {
@@ -6724,9 +6726,10 @@ function renderProfilePage(box) {
     mask.appendChild(bx);
     document.body.appendChild(mask);
     bx.querySelector('[data-a="close"]').onclick = () => mask.remove();
-    bx.querySelector('[data-a="copy"]').onclick = () => {
+    bx.querySelector('[data-a="copy"]').onclick = async () => {
       const t = bx.querySelector('#pg-token-cmd').textContent;
-      navigator.clipboard ? navigator.clipboard.writeText(t).then(() => toast('已复制')) : toast('复制失败，请手动选中');
+      const ok = await pgCopyText(t);
+      toast(ok ? '已复制' : '复制失败，请手动选中文字');
     };
     mask.onclick = (e) => { if (e.target === mask) mask.remove(); };
   };
@@ -8467,9 +8470,9 @@ function renderAccessSection(box) {
       + (r.url ? '<button class="btn ghost small" data-copy="' + esc2(r.url) + '">复制</button>' : '') + '</div>').join('')
       + '<div class="pg-tip">' + esc2(d.publicHint || '') + '</div>';
     host.querySelectorAll('[data-copy]').forEach((b) => {
-      b.onclick = () => {
-        if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy).then(() => toast('已复制'));
-        else toast(b.dataset.copy);
+      b.onclick = async () => {
+        const ok = await pgCopyText(b.dataset.copy);
+        toast(ok ? '已复制' : '复制失败，请手动选中地址');
       };
     });
   }).catch(() => { const h = box.querySelector('#pgcfg-access'); if (h) h.textContent = '读取失败'; });
@@ -8483,4 +8486,31 @@ function renderAboutSection(box) {
     + '<div class="pg-page-row"><label>GitHub</label><span><a href="https://github.com/changxi4848" target="_blank" rel="noopener">github.com/changxi4848</a></span></div>'
     + '<div class="pg-tip" style="margin-top:6px">项目Git 是给团队用的项目知识库：每个项目一棵卡片树，记录决策、方案、产出、复盘的来龙去脉；文件夹里放全部资料，每份文件都能通过卡片找到。'
     + '内置 AI 问答、站内消息、成员与权限管理、文件版本历史与整库备份，也支持本地 agent 通过 skill 上传产出、拉取资料。</div>';
+}
+
+
+/* 复制：优先 Clipboard API，http（非安全上下文）回退到 execCommand */
+function pgCopyText(text) {
+  return new Promise((resolve) => {
+    const fallback = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = String(text == null ? '' : text);
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        ta.style.top = '0';
+        document.body.appendChild(ta);
+        ta.focus(); ta.select();
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        ta.remove();
+        resolve(ok);
+      } catch (e) { resolve(false); }
+    };
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(String(text == null ? '' : text)).then(() => resolve(true)).catch(fallback);
+      } else fallback();
+    } catch (e) { fallback(); }
+  });
 }

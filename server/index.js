@@ -1617,17 +1617,31 @@ async function handleApi(req, res, url, user) {
       const missing = (mf.files || []).filter((f) => !uploaded[skillSafeRel(f.path)]);
       if (missing.length) return sendJson(res, 400, { error: '还有 ' + missing.length + ' 个文件没上传', missing: missing.map((f) => skillSafeRel(f.path)) });
 
-      /* 项目匹配：hint 精确名/id → 包含匹配 */
+      /* 项目匹配：先按 hint 找；找不到就按内容自动新建项目（不是按上传批次） */
       const hint = String(mf.projectHint || '').trim();
       let proj = null;
       if (hint) {
         proj = db.prepare('SELECT id, name FROM projects WHERE id = ? OR lower(name) = lower(?)').get(hint, hint);
         if (!proj) proj = db.prepare("SELECT id, name FROM projects WHERE name LIKE ? ORDER BY length(name) LIMIT 1").get('%' + hint + '%');
       }
+      // 从文件路径推断内容主题：payload/<顶层目录>/... 只有一个顶层目录时用它当项目名
+      const tops = Array.from(new Set((mf.files || []).map((f) => {
+        const rel = String(f.path || '').replace(/^payload\//, '');
+        const segs = rel.split('/');
+        return segs.length > 1 ? segs[0] : '';
+      }).filter(Boolean)));
+      const contentName = (tops.length === 1 ? tops[0] : (String(mf.taskTitle || '').replace(/^.*?[-–—]\s*/, '').trim() || mf.taskTitle || 'agent 上传'));
       if (!proj) {
-        db.prepare('UPDATE skill_tasks SET status = ?, message = ?, updated_at = ? WHERE id = ?')
-          .run('needs_review', '没找到匹配的仓库（projectHint：' + (hint || '空') + '），文件已收下，等待确认归入哪个项目', new Date().toISOString(), task.id);
-        return sendJson(res, 200, { ok: true, status: 'needs_review', taskId: task.id, message: '没找到匹配的仓库，已转人工确认' });
+        const pname = String(contentName || 'agent 上传').slice(0, 40);
+        let hit = db.prepare('SELECT id, name FROM projects WHERE lower(name) = lower(?)').get(pname);
+        if (!hit) {
+          const pid = 'p_' + crypto.randomBytes(8).toString('hex');
+          db.prepare('INSERT INTO projects (id, name, description, created_at, updated_at) VALUES (?,?,?,?,?)')
+            .run(pid, pname, 'agent 上传自动创建：' + (mf.summary || mf.taskTitle || ''), new Date().toISOString(), new Date().toISOString());
+          hit = { id: pid, name: pname };
+          DB.writeAudit(db, { user: su, action: 'project.create', projectId: pid, after: { name: pname, by: 'agent-upload' } });
+        }
+        proj = hit;
       }
       const agentName = (mf.agent && mf.agent.name) || 'agent';
       const mode = String(mf.mode || 'upload');
@@ -1671,6 +1685,13 @@ async function handleApi(req, res, url, user) {
       db.prepare('UPDATE skill_tasks SET status = ?, message = ?, project_id = ?, plan_json = ?, updated_at = ? WHERE id = ?')
         .run('done', message, proj.id, JSON.stringify({ project: proj, cards, placements }), new Date().toISOString(), task.id);
       DB.writeAudit(db, { user: su, action: 'skill.upload', projectId: proj.id, after: { taskId: task.id, agent: task.agent, files: placements.length } });
+      try {
+        const notice = '🤖 本地 agent「' + agentName + '」上传了 ' + placements.length + ' 个文件，已归入项目「' + proj.name + '」，生成 ' + cards.length + ' 张卡片（任务号 ' + task.id + '）。可在「文件」和「最近改动」里查看。';
+        const admins = db.prepare("SELECT id FROM users WHERE is_root = 1 OR role = 'admin'").all();
+        const targets = admins.map((x) => x.id).filter((id) => id !== su.id);
+        if (!targets.length && admins.length) targets.push(su.id); // 只有自己一个管理员时，也留一条记录
+        targets.forEach((toId) => { try { AUTH.sendMessage(db, su, toId, notice, []); } catch (e) {} });
+      } catch (e) {}
       try { PROJECTGIT.snapshot(db, FILES, proj.id, 'agent 上传：' + (mf.taskTitle || task.id), su); } catch (e) {}
       return sendJson(res, 200, { ok: true, status: 'done', taskId: task.id, message, project: proj, files: placements });
     }
