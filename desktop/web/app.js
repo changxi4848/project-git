@@ -9105,11 +9105,12 @@ function ftPaint3() {
       + '<span class="ft3-at" data-at="1">@</span></div>';
   }
   function fileHtml(r, boxTop) {
+    const isLink = r.file.kind === 'link' || !!r.file.url;
     const ext = (r.file.name.split('.').pop() || '').toLowerCase();
     const cls = /^(md|markdown)$/.test(ext) ? 'md' : /^(csv|xlsx|xls)$/.test(ext) ? 'csv' : /^(json|xml|yml|yaml)$/.test(ext) ? 'json'
       : /^(png|jpg|jpeg|gif|webp|svg)$/.test(ext) ? 'img' : /^(pdf)$/.test(ext) ? 'pdf' : /^(doc|docx)$/.test(ext) ? 'doc' : /^(js|ts|py|go|java|sh|ps1|sql)$/.test(ext) ? 'code' : 'txt';
     return '<div class="ft3-row ft3-filerow" data-file="' + ftEsc(r.file.id) + '" title="' + ftEsc(r.file.path) + '" style="left:0;top:' + (r.y - boxTop) + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
-      + '<span class="ft3-chev empty"></span><span class="ft3-ficon ' + cls + '">' + ftEsc(ext.slice(0, 4)) + '</span><span class="ft3-name">' + ftEsc(r.file.name) + '</span><span class="ft3-dot' + (r.file.parseable ? ' ok' : '') + '"></span></div>';
+      + '<span class="ft3-chev empty"></span><span class="ft3-ficon ' + (isLink ? 'link' : cls) + '">' + (isLink ? '🔗' : ftEsc(ext.slice(0, 4))) + '</span><span class="ft3-name">' + ftEsc(r.file.name) + '</span><span class="ft3-dot' + (r.file.parseable ? ' ok' : '') + '"></span></div>';
   }
   let boxesHtml = boxes.map((b) => {
     const inRows = rows.filter((r) => r.box === b.id).sort((x, y) => x.y - y.y);
@@ -9127,7 +9128,8 @@ function ftPaint3() {
     if (oldScroll[k] != null) b.scrollTop = oldScroll[k];
   });
   // 子盒与连线按父行"当前可见位置"重新对齐（滚动后也准确）
-  stage.querySelectorAll('.ft3-edges3 path').forEach(() => {});
+  stage.querySelectorAll('.ft-edges3 path').forEach(() => {});
+  // 第一遍：把子盒摆到父行中心
   edges.forEach((e) => {
     if (!e.from) return;
     const box = stage.querySelector('.ft3-box[data-boxid="' + e.toBox + '"]');
@@ -9138,22 +9140,38 @@ function ftPaint3() {
     const center = pb.offsetTop + row.offsetTop + row.offsetHeight / 2 - pb.scrollTop;
     box.style.top = Math.max(8, Math.round(center - box.offsetHeight / 2)) + 'px';
   });
-  edges.forEach((e, idx) => {
+  // 有下一级展开时锁定父盒滚动，避免对不上
+  stage.querySelectorAll('.ft3-box').forEach((b) => {
+    const hasOpen = b.querySelector('.ft3-row [data-nav]');
+    let openInside = false;
+    b.querySelectorAll('.ft3-row').forEach((r) => { if (r.querySelector('.ft3-chev') && r.querySelector('.ft3-chev').textContent === '▾') openInside = true; });
+    if (openInside) { b.classList.add('locked'); b.scrollTop = 0; b.style.overflowY = 'hidden'; }
+    else b.style.overflowY = '';
+  });
+  // 第二遍：用真实屏幕坐标重建 SVG 连线
+  const srect = stage.getBoundingClientRect();
+  const sc = __ftScale || 1;
+  const ds = [];
+  edges.forEach((e) => {
     const box = stage.querySelector('.ft3-box[data-boxid="' + e.toBox + '"]');
     if (!box) return;
-    let ax = e.x1, ay = e.y1;
+    let ax = null, ay = null;
     if (e.from) {
       const row = stage.querySelector('.ft3-row[data-id="' + CSS.escape(e.from) + '"]');
-      const pb = row && row.closest('.ft3-box');
-      if (pb) { ay = pb.offsetTop + row.offsetTop + row.offsetHeight / 2 - pb.scrollTop; ax = pb.offsetLeft + pb.offsetWidth; }
+      if (row) { const rr = row.getBoundingClientRect(); ay = (rr.top - srect.top) / sc + rr.height / (2 * sc); ax = (rr.right - srect.left) / sc; }
+    } else {
+      const rr = document.querySelector('.ft3-root').getBoundingClientRect();
+      ay = (rr.top - srect.top) / sc + rr.height / (2 * sc); ax = (rr.right - srect.left) / sc;
     }
-    const bx = box.offsetLeft, by = box.offsetTop + box.offsetHeight / 2;
-    const path = stage.querySelectorAll('.ft3-edges3 path')[idx];
-    if (path) {
-      const midX = (ax + bx) / 2;
-      path.setAttribute('d', 'M ' + ax + ' ' + ay + ' C ' + midX + ' ' + ay + ', ' + midX + ' ' + by + ', ' + bx + ' ' + by);
-    }
+    if (ax == null) return;
+    const br = box.getBoundingClientRect();
+    const bx = (br.left - srect.left) / sc;
+    const by = (br.top - srect.top) / sc + br.height / (2 * sc);
+    const midX = (ax + bx) / 2;
+    ds.push('M ' + ax + ' ' + ay + ' C ' + midX + ' ' + ay + ', ' + midX + ' ' + by + ', ' + bx + ' ' + by);
   });
+  const svgEl = stage.querySelector('.ft-edges3');
+  if (svgEl) svgEl.innerHTML = ds.map((d) => '<path d="' + d + '"/>').join('');
   if (__ftFitOnce) {
     __ftFitOnce = false;
     try {
@@ -9204,7 +9222,12 @@ function ftBindRows() {
     };
   });
   stage.querySelectorAll('.ft3-filerow').forEach((el) => {
-    el.onclick = (ev) => { ev.stopPropagation(); try { openFileById(el.getAttribute('data-file')); } catch (e) {} };
+    el.onclick = (ev) => {
+      ev.stopPropagation();
+      const fid = el.getAttribute('data-file');
+      const hit = (function find(n){ if((n.files||[]).some(f=>f.id===fid)) return (n.files||[]).find(f=>f.id===fid); for(const c of n.children||[]){const r=find(c); if(r) return r;} return null; })(__ftData.tree);
+      try { if (hit && (hit.kind === 'link' || hit.url) && hit.url) { window.open(hit.url, '_blank'); return; } openFileById(fid); } catch (e) {}
+    };
   });
 }
 function ftFind(n, id) { if (n.id === id) return n; for (const c of n.children || []) { const r = ftFind(c, id); if (r) return r; } return null; }

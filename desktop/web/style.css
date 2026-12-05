@@ -3134,3 +3134,11 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .ft3-ficon.pdf{background:#DC2626}.ft3-ficon.doc{background:#2563EB}
 .ft3-ficon.code{background:#475569}.ft3-ficon.txt{background:#94A3B8}
 .ft3-filerow .ft3-doc{display:none}
+
+
+/* 链接类型图标 v77 */
+.ft3-ficon.link{background:#0EA5E9;font-size:10px;line-height:1}
+
+
+/* 有下一级展开时锁定滚动 v78 */
+.ft3-box.locked{overflow-y:hidden !important}

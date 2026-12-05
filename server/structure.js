@@ -22,7 +22,7 @@ const FOLDER_LABEL = {
 };
 const INFO_FILE = /(README|章程|需求|计划|验收|报告|决策|复盘|总结|说明|方案|立项|里程碑|风险|规范|配置|策略|定位|渠道|预算|排期|清单|合同|报价|脚本|文案|物料|洞察|纪要|brief)/i;
 /* 顶层分类合并规则：把相近的小目录合并成 6~8 个大类，避免一屏十几块 */
-const CACHE_VER = 'v9';
+const CACHE_VER = 'v10';
 const MERGE_RULES = [
   { title: '研发与质量', re: /(研发|开发|work|质量|quality|测试|qa)/i },
   { title: '需求与验收', re: /(需求|require|验收|acceptance|prd)/i },
@@ -103,7 +103,7 @@ function fileRowToInfo(row, blobDir) {
   const ct = text != null ? cleanText(text) : { title: '', body: '' };
   return {
     id: row.id, path: row.path, name, ext, size: row.size,
-    parseable: text != null, text,
+    parseable: text != null, text, kind: row.kind || 'file', url: row.url || '',
     heading: ct.title, excerpt: ct.body,
     info: INFO_FILE.test(name),
   };
@@ -134,7 +134,7 @@ function countsOf(list) {
   return { total: list.length, parseable: list.filter((f) => f.parseable).length, binary: list.filter((f) => !f.parseable).length };
 }
 function publicFile(f) {
-  return { id: f.id, path: f.path, name: f.name, ext: f.ext, size: f.size, parseable: f.parseable, heading: f.heading, excerpt: f.excerpt ? f.excerpt.slice(0, 160) : '' };
+  return { id: f.id, path: f.path, name: f.name, ext: f.ext, size: f.size, parseable: f.parseable, kind: f.kind || 'file', url: f.url || '', heading: f.heading, excerpt: f.excerpt ? f.excerpt.slice(0, 160) : '' };
 }
 
 function build(db, projectId) {
@@ -161,7 +161,7 @@ function build(db, projectId) {
       }
       parent = nd;
     });
-    parent.files.push({ id: f.id, name: fileName, path: f.path, ext: f.ext, parseable: f.parseable, excerpt: f.excerpt ? f.excerpt.slice(0, 120) : '' });
+    parent.files.push({ id: f.id, name: fileName, path: f.path, ext: f.ext, parseable: f.parseable, kind: f.kind || 'file', url: f.url || '', excerpt: f.excerpt ? f.excerpt.slice(0, 120) : '' });
   });
 
   function finalize(n) {
