@@ -9053,14 +9053,14 @@ function ftPaint3() {
   root.__renderExpanded = true;
   const boxX = rootX + rootW + BOX.GAPX;
   boxes.push({ id: 'box:root', x: boxX, y: firstBoxY, w: BOX.W, h: boxH, scroll: firstTotal > BOX.MAXROWS, key: 'col:root' });
-  edges.push({ x1: rootX + rootW, y1: rootY + 22, x2: boxX, y2: firstBoxY + boxH / 2 });
+  edges.push({ x1: rootX + rootW, y1: rootY + 22, x2: boxX, y2: firstBoxY + boxH / 2, from: null, toBox: 'box:root' });
   let cur = firstBoxY + BOX.PAD;
   kids.forEach((c) => {
     const rowY = cur;
     rows.push({ node: c, x: boxX, y: rowY, w: BOX.W, h: BOX.ROW, depth: 1, visible: true, box: 'box:root' });
     cur += BOX.ROW;
     c.__renderExpanded = ftExpanded(c, 1);
-    if (c.__renderExpanded) placeBoxFrom(c, boxX + BOX.W, rowY + BOX.ROW / 2, 2);
+    if (c.__renderExpanded) placeBoxFrom(c, boxX + BOX.W, rowY - (oldScroll['box:root'] || 0) + BOX.ROW / 2, 2);
   });
   rootFiles.forEach((f) => { frows.push({ file: f, x: boxX, y: cur, w: BOX.W, h: BOX.ROW, visible: true, box: 'box:root' }); cur += BOX.ROW; });
   maxRight = Math.max(maxRight, boxX + BOX.W); maxBottom = Math.max(maxBottom, firstBoxY + boxH);
@@ -9075,7 +9075,7 @@ function ftPaint3() {
     const by = Math.max(8, anchorY - h / 2);
     const bid = 'box:' + parent.id;
     boxes.push({ id: bid, x: bx, y: by, w: BOX.W, h, scroll: total > BOX.MAXROWS, key: 'col:' + parent.id });
-    edges.push({ x1: anchorX, y1: anchorY, x2: bx, y2: by + h / 2 });
+    edges.push({ x1: anchorX, y1: anchorY, x2: bx, y2: by + h / 2, from: parent.id, toBox: bid });
     maxRight = Math.max(maxRight, bx + BOX.W); maxBottom = Math.max(maxBottom, by + h);
     let cur = by + BOX.PAD;
     ks.forEach((c) => {
@@ -9083,7 +9083,7 @@ function ftPaint3() {
       rows.push({ node: c, x: bx, y: ry, w: BOX.W, h: BOX.ROW, depth: depth, visible: true, box: bid });
       cur += BOX.ROW;
       c.__renderExpanded = ftExpanded(c, depth);
-      if (c.__renderExpanded) placeBoxFrom(c, bx + BOX.W, ry + BOX.ROW / 2, depth + 1);
+      if (c.__renderExpanded) placeBoxFrom(c, bx + BOX.W, ry - (oldScroll[bid] || 0) + BOX.ROW / 2, depth + 1);
     });
     fs0.forEach((f) => { frows.push({ file: f, x: bx, y: cur, w: BOX.W, h: BOX.ROW, visible: true, box: bid }); cur += BOX.ROW; });
   }
@@ -9111,7 +9111,7 @@ function ftPaint3() {
   let boxesHtml = boxes.map((b) => {
     const inRows = rows.filter((r) => r.box === b.id).sort((x, y) => x.y - y.y);
     const inFiles = frows.filter((r) => r.box === b.id).sort((x, y) => x.y - y.y);
-    return '<div class="ft3-box' + (b.scroll ? ' scroll' : '') + '" data-key="' + b.key + '" style="left:' + b.x + 'px;top:' + b.y + 'px;width:' + b.w + 'px;height:' + b.h + 'px">'
+    return '<div class="ft3-box' + (b.scroll ? ' scroll' : '') + '" data-key="' + b.key + '" data-boxid="' + b.id + '" style="left:' + b.x + 'px;top:' + b.y + 'px;width:' + b.w + 'px;height:' + b.h + 'px">'
       + inRows.map((r) => rowHtml(r, b.y)).join('') + inFiles.map((r) => fileHtml(r, b.y)).join('') + '</div>';
   }).join('');
   const rootHtml = '<div class="ft3-root" style="left:' + rootX + 'px;top:' + rootY + 'px;width:' + rootW + 'px">'
@@ -9122,6 +9122,37 @@ function ftPaint3() {
   stage.querySelectorAll('.ft3-box.scroll').forEach((b) => {
     const k = b.getAttribute('data-key');
     if (oldScroll[k] != null) b.scrollTop = oldScroll[k];
+  });
+  // 子盒与连线按父行"当前可见位置"重新对齐（滚动后也准确）
+  stage.querySelectorAll('.ft3-edges3 path').forEach(() => {});
+  edges.forEach((e, idx) => {
+    const box = stage.querySelector('.ft3-box[data-boxid="' + e.toBox + '"]');
+    if (!box) return;
+    let ax = e.x1, ay = e.y1;
+    if (e.from) {
+      const row = stage.querySelector('.ft3-row[data-id="' + CSS.escape(e.from) + '"]');
+      if (row) {
+        const pb = row.closest('.ft3-box');
+        if (pb) {
+          ay = pb.offsetTop + row.offsetTop + row.offsetHeight / 2 - pb.scrollTop;
+          ax = pb.offsetLeft + pb.offsetWidth;
+        }
+      }
+    }
+    if (e.from) {
+      const row2 = stage.querySelector('.ft3-row[data-id="' + CSS.escape(e.from) + '"]');
+      const pb2 = row2 && row2.closest('.ft3-box');
+      if (pb2) {
+        const center = pb2.offsetTop + row2.offsetTop + row2.offsetHeight / 2 - pb2.scrollTop;
+        box.style.top = Math.max(8, Math.round(center - box.offsetHeight / 2)) + 'px';
+      }
+    }
+    const bx = box.offsetLeft, by = box.offsetTop + box.offsetHeight / 2;
+    const path = stage.querySelectorAll('.ft3-edges3 path')[idx];
+    if (path) {
+      const midX = (ax + bx) / 2;
+      path.setAttribute('d', 'M ' + ax + ' ' + ay + ' C ' + midX + ' ' + ay + ', ' + midX + ' ' + by + ', ' + bx + ' ' + by);
+    }
   });
   if (__ftFitOnce) {
     __ftFitOnce = false;
