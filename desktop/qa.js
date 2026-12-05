@@ -729,8 +729,9 @@ function askLocal(question) {
 }
 
 /* ================= 对外入口 ================= */
-async function ask(question, onEvent) {
+async function ask(question, onEvent, opts) {
   const cfg = config();
+  if (opts && opts.model) cfg.model = String(opts.model);
   const started = Date.now();
   if (modelEnabled(cfg)) {
     try {
@@ -774,6 +775,11 @@ async function testModel(overrides) {
   } finally { clearTimeout(timer); }
 }
 
+function modelsForUi() {
+  const c = config();
+  return { model: c.model, models: (Array.isArray(c.models) ? c.models : []).map((m) => ({ id: m.id, name: m.name || m.id })) };
+}
+
 function describe() {
   const cfg = config();
   return {
@@ -813,5 +819,5 @@ async function classify(prompt) {
   return { ok: true, text: String(text || '') };
 }
 
-module.exports = { init, setResourceRepo, setAiTools, ask, classify, describe, testModel, TOOLS, runTool, configForUi, saveConfig, getConfig };
+module.exports = { init, setResourceRepo, setAiTools, ask, classify, describe, testModel, modelsForUi, TOOLS, runTool, configForUi, saveConfig, getConfig };
 module.exports._repo = () => resRepo;

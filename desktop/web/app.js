@@ -2592,13 +2592,13 @@ function initComposer() {
   };
   fill([], saved.model || '');
   const refreshComposerModels = () => {
-    if (!window.api || !window.api.qaConfig) return;
-    window.api.qaConfig().then((cfg) => {
-      if (!cfg) return;
-      const ids = (Array.isArray(cfg.models) && cfg.models.length)
-        ? cfg.models.map((x) => (typeof x === 'string' ? x : x.id)).filter(Boolean)
-        : (cfg.model ? [cfg.model] : []);
-      fill(ids, saved.model || cfg.model || ids[0]);
+    if (!window.api || !window.api.qaInfo) return;
+    window.api.qaInfo().then((info) => {
+      if (!info) return;
+      const ids = (Array.isArray(info.models) && info.models.length)
+        ? info.models.map((x) => (typeof x === 'string' ? x : x.id)).filter(Boolean)
+        : (info.model ? [info.model] : []);
+      fill(ids, saved.model || info.model || ids[0]);
     }).catch(() => {});
   };
   window.addEventListener('pg:models-changed', refreshComposerModels);
@@ -2610,23 +2610,13 @@ function initComposer() {
   };
   [modelSel, effSel, permSel].forEach((el) => el.onchange = save);
 
-  // 从配置拉一次可用模型（有 Key 时）
-  if (window.api && window.api.qaConfig) {
-    window.api.qaConfig().then((cfg) => {
-      if (!cfg || !cfg.hasKey) return;
-      if (Array.isArray(cfg.models) && cfg.models.length) {
-        const ids2 = cfg.models.map((x) => (typeof x === 'string' ? x : x.id));
-        fill(ids2, cfg.model || ids2[0]);
-      } else if (cfg.model) {
-        fill([cfg.model], cfg.model);
-      }
-    }).catch(() => {});
-  }
-  if (window.api && window.api.setQaConfig) {
-    modelSel.addEventListener('change', () => {
-      if (modelSel.value) window.api.setQaConfig({ model: modelSel.value });
-    });
-  }
+  refreshComposerModels();
+  modelSel.addEventListener('change', () => {
+    // 普通成员：只改自己的选择；管理员：同时改默认模型
+    if (window.__PG_IS_ADMIN__ && window.__PG_IS_ADMIN__() && modelSel.value && window.api && window.api.setQaConfig) {
+      window.api.setQaConfig({ model: modelSel.value });
+    }
+  });
 }
 
 window.addEventListener('DOMContentLoaded', () => setTimeout(initComposer, 300));
@@ -4241,7 +4231,7 @@ async function askStream(q, onEvent) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'same-origin',
-    body: JSON.stringify({ q: q }),
+    body: JSON.stringify({ q: q, model: ((document.getElementById('composer-model') || {}).value || '') }),
   });
   if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
   const reader = r.body.getReader();
@@ -4504,6 +4494,7 @@ function showDraftDiff(rows) {
 
 /* ================= 最近改动（活动流） ================= */
 const ACT_CN = {
+  undo: '撤销',
   'node.create': '新建卡片', 'node.update': '修改卡片', 'node.delete': '删除卡片',
   'file.upload': '上传文件', 'file.delete': '删除文件', 'file.restore': '恢复文件',
   'file.purge': '彻底删除文件', 'file.move': '移动文件', 'file.rename': '重命名文件',
@@ -4538,47 +4529,60 @@ async function renderRecent(scopeAll) {
 
   const url = '/api/audit' + (scopeAll ? '' : '?project=' + encodeURIComponent(curProject || ''));
   const d = await fetch(url, { credentials: 'same-origin' }).then((x) => x.json()).catch(() => ({}));
-  const items = (d.items || []).filter((x) => x.action !== 'login');
+  const me = (window.__PG_ME__ && window.__PG_ME__()) || {};
+  const admin0 = !!(me.isRoot || me.role === 'admin');
+  const NOISE = /^(login|logout|token\.|config\.|admin\.|user\.|project\.git)/;
+  const UNDOABLE = new Set(['node.create', 'node.update', 'node.delete', 'file.upload', 'file.delete', 'ref.attach']);
+  const items = (d.items || []).filter((x) => !NOISE.test(x.action));
 
   if (body) body.innerHTML = '';
   const bar = document.createElement('div');
   bar.className = 'pg-row';
   bar.style.marginBottom = '6px';
   bar.innerHTML = '<label style="font-size:11.5px;color:#5B6673;display:flex;align-items:center;gap:6px">'
-    + '<input type="checkbox" id="pg-recent-all"' + (scopeAll ? ' checked' : '') + '> 看全部项目</label>';
+    + '<input type="checkbox" id="pg-recent-all"' + (scopeAll ? ' checked' : '') + '> 看全部项目</label>'
+    + '<span class="pg-tip" style="margin-left:8px">这是当前项目的改动；整库备份在「设置 → 存储与备份」</span>';
   if (body) body.appendChild(bar);
   bar.querySelector('#pg-recent-all').onchange = (e) => renderRecent(e.target.checked);
 
   if (!items.length) {
-    if (body) body.appendChild(emptyState('还没有改动记录', '新建或修改条目后会出现'));
+    if (body) body.appendChild(emptyState('还没有改动记录', '新建、修改文件或卡片后会出现'));
   } else {
-    const nameOf = new Map(S.nodes.map((x) => [x.id, x.title]));
-    // 去重：同一张卡片只保留最近一次动作
-    const seen = new Set();
-    const cards = [];
+    const nameOf = new Map((S.nodes || []).map((x) => [x.id, x.title]));
     items.forEach((it) => {
-      if (!it.node_id || seen.has(it.node_id)) return;
-      seen.add(it.node_id);
-      cards.push(it);
-    });
-    if (!cards.length) {
-      if (body) body.appendChild(div('pg-tip', '还没有卡片的改动记录'));
-    }
-    cards.forEach((it) => {
       const t = String(it.at || '').replace('T', ' ');
+      let after = null;
+      try { after = it.after_json ? JSON.parse(it.after_json) : null; } catch (e) {}
+      let target = nameOf.get(it.node_id) || auditTargetTitle(it) || '';
+      if (!target && after && after.path) target = after.path;
+      if (!target) target = '（已删除）';
+      const mine = it.user_id && me.id && it.user_id === me.id;
+      const canUndo = UNDOABLE.has(it.action) && (admin0 || mine);
       const row = document.createElement('div');
       row.className = 'recent-row';
-      const nodeTitle = nameOf.get(it.node_id) || auditTargetTitle(it) || '（已删除的卡片）';
       row.innerHTML = '<span class="recent-time">' + t.slice(5, 16) + '</span>'
         + '<span class="recent-act">' + esc2(ACT_CN[it.action] || it.action) + '</span>'
-        + '<span class="recent-node">' + esc2(nodeTitle) + '</span>'
-        + '<span class="recent-who">' + esc2(it.user_name || '-') + '</span>';
-      row.style.cursor = 'pointer';
-      row.onclick = () => gotoNode(it.node_id);
+        + '<span class="recent-node">' + esc2(target) + '</span>'
+        + '<span class="recent-who">' + esc2(it.user_name || '-') + (mine ? '（我）' : '') + '</span>'
+        + (canUndo ? '<button class="btn ghost small recent-undo" data-undo="' + it.id + '">撤销</button>' : '');
+      row.onclick = (e) => {
+        if (e.target.closest('[data-undo]')) return;
+        if (it.node_id) gotoNode(it.node_id);
+      };
+      const ub = row.querySelector('[data-undo]');
+      if (ub) ub.onclick = async (e) => {
+        e.stopPropagation();
+        if (!confirm('撤销这次改动？')) return;
+        const r = await fetch('/api/audit/' + encodeURIComponent(ub.dataset.undo) + '/undo', { method: 'POST', credentials: 'same-origin' }).then((x) => x.json());
+        if (r.error) return toast(r.error);
+        toast('已撤销');
+        try { await window.__PG_REFRESH_CANVAS__ && window.__PG_REFRESH_CANVAS__(true); } catch (e2) {}
+        renderRecent(scopeAll);
+      };
       if (body) body.appendChild(row);
     });
     if (body) {
-      const hint = div('pg-tip', '这里是「最近动过的卡片」，完整的谁改了什么请点左栏「操作记录」');
+      const hint = div('pg-tip', '自己的改动可以撤销；管理员可以撤销任何人的改动。完整操作记录在左栏「操作记录」');
       hint.style.marginTop = '6px';
       body.appendChild(hint);
     }
@@ -6114,9 +6118,11 @@ function renderSettingsPage(box) {
 
 
   if (!isAdminNow()) {
-    // 普通成员：模型配置整块不出现
-    const tips = pageSection(box, '说明', '模型由管理员统一配置，这里不展示');
-    tips.appendChild(div('pg-tip', '当前账号：' + (me.role || '-') + '　需要换模型请联系管理员'));
+    // 普通成员：不显示模型配置，但有访问地址和关于
+    const tips = pageSection(box, '账号', '当前账号：' + (me.role || '-'));
+    tips.appendChild(div('pg-tip', '模型由管理员统一配置；需要换模型可以在对话下方选择已启用的模型。'));
+    renderAccessSection(box);
+    renderAboutSection(box);
     return;
   }
 
@@ -6221,7 +6227,7 @@ function renderSettingsPage(box) {
     if (kInp) {
       kInp.value = '';
       kInp.placeholder = c.hasKey
-        ? ('已保存：' + (c.maskedKey || c.keyMask || 'sk-****') + '（留空则不修改，输入新 Key 可更新）')
+        ? ('已保存：' + (c.maskedKey || c.keyMask || 'sk-****'))
         : 'sk-...';
     }
     if (tip) {
@@ -6302,7 +6308,7 @@ function renderSettingsPage(box) {
     const saved = r.config || {};
     if (kInp) {
       kInp.value = '';
-      if (saved.hasKey) kInp.placeholder = '已保存：' + (saved.maskedKey || saved.keyMask || 'sk-****') + '（留空则不修改，输入新 Key 可更新）';
+      if (saved.hasKey) kInp.placeholder = '已保存：' + (saved.maskedKey || saved.keyMask || 'sk-****');
     }
     if (tip) tip.textContent = '已保存：' + v.name + ' · ' + payload.model + ' · ' + enabled.length + ' 个模型';
     try { window.dispatchEvent(new Event('pg:models-changed')); } catch (e) {}
@@ -6520,28 +6526,7 @@ function renderSettingsPage(box) {
   };
   paintTrash();
 
-  // 访问地址
-  const acc = pageSection(box, '访问地址', '别人用浏览器打开这个地址就能访问（需要在同一局域网，或已开启公网访问）');
-  acc.innerHTML += '<div id="pgcfg-access" class="pg-tip">读取中…</div>';
-  fetch('/api/config/access', { credentials: 'same-origin' }).then((r) => r.json()).then((d) => {
-    const host = box.querySelector('#pgcfg-access');
-    if (!host) return;
-    const rows = [];
-    if (d.lan && d.lan.length) {
-      d.lan.forEach((x) => rows.push({ label: '局域网（' + x.name + '）', url: x.url }));
-    }
-    rows.push({ label: '本机', url: d.local });
-    host.innerHTML = rows.map((r) => '<div class="acc-row"><span class="acc-lab">' + esc2(r.label) + '</span>'
-      + '<code class="acc-url">' + esc2(r.url) + '</code>'
-      + '<button class="btn ghost small" data-copy="' + esc2(r.url) + '">复制</button></div>').join('')
-      + '<div class="pg-tip">' + esc2(d.publicHint || '') + '</div>';
-    host.querySelectorAll('[data-copy]').forEach((b) => {
-      b.onclick = () => {
-        if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy).then(() => toast('已复制'));
-        else toast(b.dataset.copy);
-      };
-    });
-  }).catch(() => { const h = box.querySelector('#pgcfg-access'); if (h) h.textContent = '读取失败'; });
+  renderAccessSection(box);
 
   // 公开访问：注册开关
   const pub = pageSection(box, '公开访问', '公网/外网访问时建议关闭注册，改由管理员建号');
@@ -6576,10 +6561,7 @@ function renderSettingsPage(box) {
     af.appendChild(afBtn);
   }
 
-  const ab = pageSection(box, '关于');
-  ab.innerHTML += '<div class="pg-page-row"><label>项目</label><span>项目Git 团队版</span></div>'
-    + '<div class="pg-page-row"><label>作者</label><span>changxi4848</span></div>'
-    + '<div class="pg-page-row"><label>GitHub</label><span><a href="https://github.com/changxi4848" target="_blank" rel="noopener">github.com/changxi4848</a></span></div>';
+  renderAboutSection(box);
 }
 
 function renderProfilePage(box) {
@@ -8438,4 +8420,38 @@ function updateBatchBar() {
     filesState.sel.clear();
     renderFiles();
   };
+}
+
+
+/* 访问地址（所有账号可见） */
+function renderAccessSection(box) {
+  const acc = pageSection(box, '访问地址', '别人用浏览器打开这个地址就能访问（需要在同一局域网，或已开启公网访问）');
+  acc.innerHTML += '<div id="pgcfg-access" class="pg-tip">读取中…</div>';
+  fetch('/api/config/access', { credentials: 'same-origin' }).then((r) => r.json()).then((d) => {
+    const host = box.querySelector('#pgcfg-access');
+    if (!host) return;
+    const rows = [];
+    (d.lan || []).forEach((x) => rows.push({ label: '局域网（' + x.name + '）', url: x.url }));
+    if (!rows.length) rows.push({ label: '未检测到局域网地址', url: '' });
+    host.innerHTML = rows.map((r) => '<div class="acc-row"><span class="acc-lab">' + esc2(r.label) + '</span>'
+      + '<code class="acc-url">' + esc2(r.url) + '</code>'
+      + (r.url ? '<button class="btn ghost small" data-copy="' + esc2(r.url) + '">复制</button>' : '') + '</div>').join('')
+      + '<div class="pg-tip">' + esc2(d.publicHint || '') + '</div>';
+    host.querySelectorAll('[data-copy]').forEach((b) => {
+      b.onclick = () => {
+        if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy).then(() => toast('已复制'));
+        else toast(b.dataset.copy);
+      };
+    });
+  }).catch(() => { const h = box.querySelector('#pgcfg-access'); if (h) h.textContent = '读取失败'; });
+}
+
+/* 关于（所有账号可见） */
+function renderAboutSection(box) {
+  const ab = pageSection(box, '关于', '这个程序是什么');
+  ab.innerHTML += '<div class="pg-page-row"><label>项目</label><span>项目Git 团队版</span></div>'
+    + '<div class="pg-page-row"><label>作者</label><span>卢长希（changxi4848）</span></div>'
+    + '<div class="pg-page-row"><label>GitHub</label><span><a href="https://github.com/changxi4848" target="_blank" rel="noopener">github.com/changxi4848</a></span></div>'
+    + '<div class="pg-tip" style="margin-top:6px">项目Git 是给团队用的项目知识库：每个项目一棵卡片树，记录决策、方案、产出、复盘的来龙去脉；文件夹里放全部资料，每份文件都能通过卡片找到。'
+    + '内置 AI 问答、站内消息、成员与权限管理、文件版本历史与整库备份，也支持本地 agent 通过 skill 上传产出、拉取资料。</div>';
 }

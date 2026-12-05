@@ -1919,6 +1919,45 @@ async function handleApi(req, res, url, user) {
     });
   }
 
+  if (/^\/api\/audit\/[^/]+\/undo$/.test(p) && req.method === 'POST') {
+    if (!need(AUTH.can.write(user), '只读账号不能撤销')) return;
+    const aid = Number(decodeURIComponent(p.split('/')[3]));
+    const row = DB.getAudit(db, aid);
+    if (!row) return sendJson(res, 404, { error: '记录不存在' });
+    const isAdminUser0 = AUTH.can.admin(user);
+    if (!isAdminUser0 && row.user_id !== user.id) return sendJson(res, 403, { error: '只能撤销自己的改动' });
+    const parse = (s0) => { try { return s0 ? JSON.parse(s0) : null; } catch (e) { return null; } };
+    const before = parse(row.before_json);
+    const after = parse(row.after_json);
+    try {
+      if (row.action === 'node.create') {
+        if (!after || !after.id) return sendJson(res, 400, { error: '这条记录无法撤销' });
+        DB.deleteNode(db, after.id);
+      } else if (row.action === 'node.update' || row.action === 'node.delete') {
+        if (!before || !before.id || !before.project) return sendJson(res, 400, { error: '这条记录无法撤销' });
+        DB.upsertNode(db, before, user);
+      } else if (row.action === 'file.upload') {
+        if (!after || !after.path) return sendJson(res, 400, { error: '这条记录无法撤销' });
+        const f = FILES.findLive(db, row.project_id, after.path);
+        if (!f) return sendJson(res, 400, { error: '文件已经不存在' });
+        FILES.softDelete(db, f.id, user, clientIp);
+        cleanupCardsForFile(db, FILES, f.id, user);
+      } else if (row.action === 'file.delete') {
+        if (!after || !after.path) return sendJson(res, 400, { error: '这条记录无法撤销' });
+        const f = db.prepare('SELECT * FROM files WHERE project_id = ? AND path = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 1').get(row.project_id, after.path);
+        if (!f) return sendJson(res, 400, { error: '回收站里已经找不到这个文件' });
+        FILES.restore(db, f.id, user);
+      } else if (row.action === 'ref.attach') {
+        if (!after || !after.id) return sendJson(res, 400, { error: '这条记录无法撤销' });
+        db.prepare('DELETE FROM refs WHERE id = ?').run(after.id);
+      } else {
+        return sendJson(res, 400, { error: '这类操作暂不支持撤销' });
+      }
+    } catch (e) { return sendJson(res, 400, { error: String(e.message || e) }); }
+    DB.writeAudit(db, { user, action: 'undo', projectId: row.project_id, nodeId: row.node_id, after: { undoOf: aid, original: row.action } });
+    try { gitSnapshot(row.project_id, '撤销：' + row.action, user); } catch (e) {}
+    return sendJson(res, 200, { ok: true, undoOf: aid });
+  }
   if (p === '/api/audit') {
     const pid = url.searchParams.get('project');
     const nid = url.searchParams.get('node');
@@ -2724,7 +2763,9 @@ async function handleApi(req, res, url, user) {
   /* 问答 / 检索 */
   if (p === '/api/qa-info') {
     const d = qa.describe();
-    return sendJson(res, 200, { mode: d.mode, model: d.model, tools: d.tools.map((t) => t.name) });
+    let mu = { model: d.model, models: [] };
+    try { mu = qa.modelsForUi(); } catch (e) {}
+    return sendJson(res, 200, { mode: d.mode, model: d.model, models: mu.models || [], tools: d.tools.map((t) => t.name) });
   }
   if (p === '/api/qa-config' && req.method === 'GET') {
     if (!PERMS.can(user, 'config.model.view')) return sendJson(res, 403, { error: '只有管理员能看模型配置' });
@@ -2801,7 +2842,7 @@ async function handleApi(req, res, url, user) {
     const send = (obj) => { try { res.write('data: ' + JSON.stringify(obj) + '\n\n'); } catch (e) {} };
     send({ type: 'start' });
     try {
-      const r = await qa.ask(q, (ev) => send(ev));
+      const r = await qa.ask(q, (ev) => send(ev), { model: b.model ? String(b.model) : '' });
       send({ type: 'done', result: r });
     } catch (e) {
       send({ type: 'error', error: String(e.message || e) });
@@ -2813,7 +2854,7 @@ async function handleApi(req, res, url, user) {
     const b = await readJson(req);
     const q = String(b.q || '').trim();
     if (!q) return sendJson(res, 400, { error: '缺少问题' });
-    try { return sendJson(res, 200, await qa.ask(q)); }
+    try { return sendJson(res, 200, await qa.ask(q, null, { model: b.model ? String(b.model) : '' })); }
     catch (e) { return sendJson(res, 500, { error: String(e.message || e) }); }
   }
   if (p === '/api/search') {
