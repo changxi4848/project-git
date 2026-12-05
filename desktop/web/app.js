@@ -961,7 +961,15 @@ window.addEventListener('beforeunload', () => { if (window.__PG_SAVE_CAM__) wind
 
   canvas.addEventListener('dblclick', (e) => {
     const it = pick(e.offsetX, e.offsetY);
-    if (it) { openNodeFiles(it.id); return; }
+    if (it) {
+      selected = it.id;
+      selectedSet = new Set([it.id]);
+      try { updateAskMentions(); updateSelStatus(); } catch (err) {}
+      draw();
+      switchRight('detail');
+      select(it.id);
+      return;
+    }
     // 空白处双击：回到整棵树（强制，忽略记忆）
     userMovedCam = false;
     fit(true);
@@ -5978,24 +5986,17 @@ async function onCardClick(id, ev) {
   updateSelStatus();
   draw();
 
-  const tab = rightTab();
+  // 单击只做选中（多选/@），不打开节点详情，也不自动往输入框塞文件
   if (node.project && node.project !== curProject) {
     setProject(node.project);
     await new Promise((r) => setTimeout(r, 60));
   }
-  const files = await filesOfNode(id);
-
-  if (tab === 'detail') {
-    select(id);
-    return;
-  }
-  if (tab === 'chat') {
-    mentionFilesIntoAsk(files);
-    return;
-  }
-  if (tab === 'files') {
-    try { await renderFiles(); } catch (e) {}
-    highlightFileRows(files.map((f) => f.id));
+  if (rightTab() === 'files') {
+    try {
+      const files = await filesOfNode(id);
+      await renderFiles();
+      highlightFileRows(files.map((f) => f.id));
+    } catch (e) {}
   }
 }
 
