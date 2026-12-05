@@ -962,12 +962,8 @@ window.addEventListener('beforeunload', () => { if (window.__PG_SAVE_CAM__) wind
   canvas.addEventListener('dblclick', (e) => {
     const it = pick(e.offsetX, e.offsetY);
     if (it) {
-      selected = it.id;
-      selectedSet = new Set([it.id]);
-      try { updateAskMentions(); updateSelStatus(); } catch (err) {}
-      draw();
-      switchRight('detail');
-      select(it.id);
+      // 双击只做选中，不自动跳到节点详情（详情要靠右栏 tab）
+      try { onCardClick(it.id, e); } catch (err) {}
       return;
     }
     // 空白处双击：回到整棵树（强制，忽略记忆）
@@ -1388,7 +1384,9 @@ function askAppend(block) {
 
 async function submitAsk() {
   const input = $('#ask-input');
-  const q = (input.value || '').trim();
+  let q = (input.value || '').trim();
+  const picked = Array.from(selectedSet).map((id) => (S.nodes || []).find((x) => x.id === id)).filter(Boolean);
+  if (!q && picked.length) q = '请结合我选中的这些卡片说明一下当前情况。';
   if (!q) return;
   input.value = '';
   try { input.style.height = '34px'; input.dispatchEvent(new Event('input')); } catch (e) {}
@@ -1400,7 +1398,8 @@ async function submitAsk() {
 
   const qEl = document.createElement('div');
   qEl.className = 'ask-q';
-  qEl.textContent = q;
+  qEl.innerHTML = '<span class="ask-q-text">' + esc2(q) + '</span>'
+    + picked.map((x) => '<span class="ask-q-card">@' + esc2(x.title || '卡片') + '</span>').join('');
   body.appendChild(qEl);
 
   const waitEl = document.createElement('div');
@@ -5727,12 +5726,7 @@ async function renderFiles() {
     row.dataset.dir = dir.path;
     row.innerHTML = '<span class="fb-ico">📁</span><span class="fb-main"><span class="fb-name">' + esc2(dir.name) + '</span></span>';
     row.oncontextmenu = (e) => { e.preventDefault(); showDirMenu(e.clientX, e.clientY, dir); };
-    row.onclick = (e) => {
-      if (e.ctrlKey || e.shiftKey) return;
-      insertChatToken('[[dir:' + dir.path + '|' + dir.name + ']]');
-      toast('已 @文件夹：' + dir.name);
-    };
-    row.ondblclick = () => { filesState.dir = dir.path; renderFiles(); };
+    row.onclick = () => { filesState.dir = dir.path; renderFiles(); };
     let hoverTimer = null;
     row.addEventListener('dragover', (e) => {
       e.preventDefault();
@@ -5806,7 +5800,6 @@ async function renderFiles() {
         }
         filesState.anchor = f.id;
         onFileClick(f);
-        if (!e.ctrlKey && !e.metaKey && !e.shiftKey) insertChatToken('[[file:' + f.id + '|' + f.name + ']]');
       }
       document.querySelectorAll('.fb-row[data-file]').forEach((r) => {
         r.classList.toggle('sel', filesState.sel.has(r.dataset.file));
