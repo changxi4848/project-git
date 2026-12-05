@@ -2921,3 +2921,13 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .ft-node .ft-head{display:flex !important}
 .ft-files{width:100% !important;box-sizing:border-box}
 .ft-filelist{width:100% !important}
+
+
+/* 结构图缩放控件 v57 */
+.struct-view{position:absolute}
+.ft-zoom{position:absolute !important;right:16px;bottom:16px;z-index:90 !important;
+  display:flex;align-items:center;gap:2px;background:#fff;border:1px solid #D8E1EB;border-radius:8px;
+  box-shadow:0 2px 10px rgba(15,23,42,.10);padding:3px}
+.ft-zoom button{width:30px;height:26px;border:0;background:transparent;color:#334155;font-size:16px;cursor:pointer;border-radius:5px}
+.ft-zoom button:hover{background:#EEF4FB;color:#1D4ED8}
+.ft-zoom span{font-size:11px;color:#526175;min-width:42px;text-align:center}

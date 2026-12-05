@@ -8997,9 +8997,17 @@ async function renderFolderTree(force) {
   __ftScale = 1;
   try { updateAskMentions(); } catch (e) {}
   host.innerHTML = '<div class="ft-viewport" id="ft-viewport"><div class="ft-sizer" id="ft-sizer"><div class="ft-stage" id="ft-stage">'
-    + '<svg class="ft-edges" id="ft-edges"></svg><div class="ft-nodes" id="ft-nodes"></div></div></div>'
-    + '<div class="ft-zoom"><button data-z="-" title="缩小">−</button><span id="ft-pct">100%</span><button data-z="+" title="放大">＋</button></div></div>';
+    + '<svg class="ft-edges" id="ft-edges"></svg><div class="ft-nodes" id="ft-nodes"></div></div></div></div>'
+    + '<div class="ft-zoom"><button data-z="-" title="缩小">−</button><span id="ft-pct">100%</span><button data-z="+" title="放大">＋</button></div>';
   ftPaint();
+  try {
+    const vp = document.getElementById('ft-viewport');
+    if (vp && __ftData && __ftData.tree) {
+      const root = __ftData.tree;
+      vp.scrollLeft = 0;
+      vp.scrollTop = Math.max(0, Math.round((root.__y || 0) - vp.clientHeight / 2 + 40));
+    }
+  } catch (e) {}
   host.querySelectorAll('.ft-zoom button').forEach((b) => {
     b.onclick = () => {
       const dir = b.getAttribute('data-z');
@@ -9015,10 +9023,7 @@ function ftNodeH(node) {
   return FT.HEAD_H + (n ? 1 + Math.min(n, FT.FILE_LIMIT) * FT.FILE_H : 0);
 }
 function ftIsExpanded(node, depth) {
-  if (node.kind === 'root') return __ftCollapsed['root'] !== true;
-  if (__ftCollapsed[node.id] === true) return false;
-  if (__ftCollapsed[node.id] === false) return true;
-  return depth < 1; // 默认只展开根节点
+  return __ftCollapsed[node.id] !== true; // 默认展开所有层级
 }
 function ftKids(node) { return (node.children || []); }
 
