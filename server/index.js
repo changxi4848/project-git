@@ -2010,7 +2010,13 @@ async function handleApi(req, res, url, user) {
         return sendJson(res, 400, { error: '这类操作暂不支持撤销' });
       }
     } catch (e) { return sendJson(res, 400, { error: String(e.message || e) }); }
-    DB.writeAudit(db, { user, action: 'undo', projectId: row.project_id, nodeId: row.node_id, after: { undoOf: aid, original: row.action } });
+    let undoTarget = '';
+    try {
+      const parse0 = (x) => { try { return x ? JSON.parse(x) : null; } catch (e) { return null; } };
+      const o = parse0(row.after_json) || parse0(row.before_json) || {};
+      undoTarget = String(o.title || o.path || o.name || (o.node && o.node.title) || '');
+    } catch (e) {}
+    DB.writeAudit(db, { user, action: 'undo', projectId: row.project_id, nodeId: row.node_id, after: { undoOf: aid, original: row.action, target: undoTarget } });
     try { gitSnapshot(row.project_id, '撤销：' + row.action, user); } catch (e) {}
     return sendJson(res, 200, { ok: true, undoOf: aid });
   }

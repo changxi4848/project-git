@@ -2283,7 +2283,7 @@ function switchRight(which) {
   if (which === 'detail' && !selected) showDetailEmpty();
   document.body.classList.toggle('files-open', which === 'files');
   if (which === 'inbox') renderInboxPanel();
-  if (which === 'files') { renderFiles().then(function () { if (selected) filesOfNode(selected).then(function (fs2) { if (fs2.length) highlightFileRows(fs2.map(function (x) { return x.id; })); }); }); try { setTimeout(function(){ resize(); draw(); }, 80); } catch (e) {} }
+  if (which === 'files') { try { if (window.__PG_FILES_SYNC_RESET__) window.__PG_FILES_SYNC_RESET__(); } catch (e) {} renderFiles().then(function () { if (selected) filesOfNode(selected).then(function (fs2) { if (fs2.length) highlightFileRows(fs2.map(function (x) { return x.id; })); }); }); try { setTimeout(function(){ resize(); draw(); }, 80); } catch (e) {} }
   if (ask) ask.style.display = which === 'chat' ? 'flex' : 'none';
   if (window.__PG_NO_TAB__) {
     clearRightTabs();
@@ -4596,7 +4596,7 @@ async function renderRecent(scopeAll) {
   const body = document.getElementById('p-body');
   if (title) title.textContent = '最近改动';
   window.__PG_RECENT_ALL__ = !!scopeAll;
-  if (meta) meta.textContent = (scopeAll ? '全部项目' : '当前项目') + ' · 最近动过的卡片';
+  if (meta) meta.textContent = (scopeAll ? '全部项目' : '当前项目') + ' · 卡片与文件的改动';
   if (body) body.innerHTML = '<div class="loading">加载中…</div>';
 
   const url = '/api/audit' + (scopeAll ? '' : '?project=' + encodeURIComponent(curProject || ''));
@@ -4625,8 +4625,19 @@ async function renderRecent(scopeAll) {
       const t = String(it.at || '').replace('T', ' ');
       let after = null;
       try { after = it.after_json ? JSON.parse(it.after_json) : null; } catch (e) {}
-      let target = nameOf.get(it.node_id) || auditTargetTitle(it) || '';
-      if (!target && after && after.path) target = after.path;
+      let target = '';
+      if (it.action === 'undo') {
+        let uo = null;
+        try { uo = it.after_json ? JSON.parse(it.after_json) : null; } catch (e) {}
+        if (uo) target = String(uo.target || '') + (uo.original ? ('（撤销' + (ACT_CN[uo.original] || uo.original) + '）') : '');
+      }
+      if (!target && after && after.path) target = String(after.path);
+      if (!target) target = nameOf.get(it.node_id) || auditTargetTitle(it) || '';
+      if (!target) {
+        let bf = null;
+        try { bf = it.before_json ? JSON.parse(it.before_json) : null; } catch (e) {}
+        if (bf) target = String(bf.path || bf.title || bf.name || '');
+      }
       if (!target) target = '（已删除）';
       const mine = it.user_id && me.id && it.user_id === me.id;
       const canUndo = UNDOABLE.has(it.action) && (admin0 || mine);
@@ -5677,7 +5688,6 @@ async function renderFiles() {
   vh.onclick = () => showProjectHistory();
   bar.appendChild(up); bar.appendChild(nf); bar.appendChild(lk);
   moreMenu.appendChild(vh);
-  moreMenu.appendChild(tr);
   body.appendChild(bar);
 
   const dirsSorted = (d.dirs || []).slice().sort((p, q) => (filesState.desc ? -1 : 1) * p.name.localeCompare(q.name, 'zh'));
@@ -5986,7 +5996,11 @@ async function onCardClick(id, ev) {
   updateSelStatus();
   draw();
 
-  // 单击只做选中（多选/@），不打开节点详情，也不自动往输入框塞文件
+  // 已经停留在“节点详情”页时，单击卡片就刷新到这张卡；其他页只做选中不跳转
+  if (rightTab() === 'detail') {
+    select(id);
+  }
+  // 单击不自动往输入框塞文件
   if (node.project && node.project !== curProject) {
     setProject(node.project);
     await new Promise((r) => setTimeout(r, 60));
@@ -8559,3 +8573,26 @@ function pgCopyText(text) {
     } catch (e) { fallback(); }
   });
 }
+
+
+/* 文件页实时同步：别的成员/agent 上传、删除后自动刷新列表 */
+const __pgFilesSync = (function () {
+  let lastSig = '';
+  async function tick() {
+    try {
+      if (typeof rightTab !== 'function' || rightTab() !== 'files' || filesState.trash || !curProject) return;
+      const q = '/api/files/list?project=' + encodeURIComponent(curProject) + '&dir=' + encodeURIComponent(filesState.dir);
+      const d = await fetch(q, { credentials: 'same-origin' }).then((r) => r.json()).catch(() => null);
+      if (!d || d.error) return;
+      const sig = JSON.stringify({ f: (d.files || []).map((x) => [x.id, x.path, x.version, x.deletedAt || '']), d: (d.dirs || []).map((x) => x.path) });
+      if (sig === lastSig) return;
+      lastSig = sig;
+      renderFiles();
+    } catch (e) {}
+  }
+  setInterval(tick, 4000);
+  setTimeout(tick, 600);
+  window.addEventListener('focus', () => { lastSig = ''; tick(); });
+  return { tick, reset() { lastSig = ''; } };
+})();
+window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
