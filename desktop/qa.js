@@ -399,6 +399,7 @@ function runTool(name, args) {
 
 /* ================= 系统提示 ================= */
 const SYSTEM = `你是「项目Git」的问答助手，服务一个同时推进多个项目的团队。
+工具使用注意：read_file 默认按 2 万字符分页返回，超长文件请分页读；不要一次索要整库内容。
 规则：
 1. 只用工具返回的事实作答，不要编造。工具没给的信息，就说“资料里没有”。
 2. 注意条目的 status：active（有效）/ superseded（被取代）/ abandoned（已放弃）。
@@ -499,7 +500,22 @@ async function chat(cfg, messages, tools) {
 
 /* ================= Agent 循环（有模型） ================= */
 async function askWithModel(cfg, question, onEvent) {
-  const messages = [{ role: 'system', content: SYSTEM }, { role: 'user', content: question }];
+  const messages = [{ role: 'system', content: SYSTEM }];
+  // 预置：问题点名了某个项目，就把该项目总览先给模型（省一轮工具调用）
+  try {
+    const st = store.get();
+    const hit = (st.projects || []).find((p) => question.indexOf(p.name) >= 0 || (p.id && question.indexOf(p.id) >= 0));
+    if (hit) {
+      const ctx = aiTools ? aiTools.AI.overview(aiTools, hit.id) : null;
+      if (ctx && !ctx.error) {
+        messages.push({ role: 'system', content: '当前问题涉及的项目总览（直接参考，不必再查）：' + JSON.stringify({
+          project: ctx.project, folders: ctx.folders, files: ctx.files, cards: ctx.cards, refs: ctx.refs,
+          unlinkedFiles: ctx.unlinkedFiles, recentCards: ctx.recentCards,
+        }).slice(0, 3000) });
+      }
+    }
+  } catch (e) {}
+  messages.push({ role: 'user', content: question });
   const used = [];
   const citations = [];
   for (let step = 0; step < 8; step++) {

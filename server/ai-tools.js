@@ -58,7 +58,21 @@ function createCard(ctx, opts) {
   const type = TYPE_TEMPLATES[o.type] ? o.type : 'doc';
   const tpl = TYPE_TEMPLATES[type];
   const id = o.id || newId('n_');
-  const parent = o.parent || null;
+  let parent = o.parent || null;
+  // 没有指定父卡时，自动挂到本项目最近的一张卡片下（让流程图自动接上）
+  if (!parent && o.autoParent !== false) {
+    try {
+      const rows = db.prepare('SELECT json FROM nodes WHERE project_id = ? ORDER BY updated_at DESC LIMIT 8').all(o.project);
+      let best = null;
+      rows.forEach((r) => {
+        try {
+          const nd = JSON.parse(r.json);
+          if (!best && nd && nd.id && nd.title) best = nd;
+        } catch (e) {}
+      });
+      if (best) parent = best.id;
+    } catch (e) {}
+  }
   const extra = Object.assign({}, tpl.extra, o.extra || {});
   Object.keys(extra).forEach((k) => { if (extra[k] == null) extra[k] = ''; });
   const node = {

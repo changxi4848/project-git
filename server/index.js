@@ -2404,6 +2404,21 @@ async function handleApi(req, res, url, user) {
     return sendJson(res, 200, { ok: true, file: r.file, dedup: existed, version: r.version, unchanged: !!r.unchanged, cardId });
   }
 
+  if (p === '/api/files/batch-card' && req.method === 'POST') {
+    if (!need(AUTH.can.write(user), '只读账号不能建卡')) return;
+    const b = await readJson(req);
+    const ids = Array.isArray(b.ids) ? b.ids.slice(0, 200) : [];
+    if (!ids.length) return sendJson(res, 400, { error: '没有选中文件' });
+    const done = [];
+    for (const id of ids) {
+      const f = FILES.getFile(db, id);
+      if (!f || f.deletedAt) continue;
+      const ensured = AI.ensureCardForFile({ DB, db, FILES }, { fileId: id, place: false, user });
+      if (ensured && ensured.card) done.push({ fileId: id, cardId: ensured.card.id, title: ensured.card.title });
+    }
+    DB.writeAudit(db, { user, action: 'files.batch_card', projectId: (FILES.getFile(db, ids[0]) || {}).project, after: { count: done.length } });
+    return sendJson(res, 200, { ok: true, created: done.length, items: done });
+  }
   if (p === '/api/files/auto-upload' && req.method === 'POST') {
     if (!PERMS.can(user, 'file.upload')) return sendJson(res, 403, { error: '只读账号不能上传' });
     const pid = String(url.searchParams.get('project') || '');

@@ -2454,7 +2454,7 @@ const PG_VENDORS = [
   { id: 'openrouter', name: 'OpenRouter', base: 'https://openrouter.ai/api/v1', hint: 'deepseek/deepseek-chat', protocol: 'openai', models: ['deepseek/deepseek-chat', 'anthropic/claude-sonnet-4'] },
   { id: 'together', name: 'Together AI', base: 'https://api.together.ai/v1', hint: 'deepseek-ai/DeepSeek-V3', protocol: 'openai', models: [] },
   { id: 'mistral', name: 'Mistral', base: 'https://api.mistral.ai/v1', hint: 'mistral-large-latest', protocol: 'openai', models: ['mistral-large-latest'] },
-  { id: 'opencode', name: 'OpenCode Go', base: 'https://opencode.ai/inference/openai/v1', hint: 'deepseek-v4.1-flash', protocol: 'openai', models: [] },
+  { id: 'opencode', name: 'OpenCode Go（订阅）', base: 'https://opencode.ai/inference/go/openai/v1', hint: 'deepseek-v4.1-flash', protocol: 'openai', models: [] },
   { id: 'custom', name: '自定义（兼容 OpenAI）', base: '', hint: '', protocol: 'openai', models: [] },
 ];
 
@@ -5639,6 +5639,7 @@ async function renderFiles() {
     const row = document.createElement('div');
     row.className = 'fb-row fb-dir';
     tagNarrow(row);
+    row.dataset.dir = dir.path;
     row.innerHTML = '<span class="fb-ico">📁</span><span class="fb-main"><span class="fb-name">' + esc2(dir.name) + '</span></span>';
     row.oncontextmenu = (e) => { e.preventDefault(); showDirMenu(e.clientX, e.clientY, dir); };
     row.onclick = (e) => {
@@ -5691,7 +5692,13 @@ async function renderFiles() {
     row.dataset.file = f.id;
     row.draggable = true;
     row.addEventListener('dragstart', (e) => {
-      e.dataTransfer.setData('text/plain', 'pgfile:' + f.id + ':' + f.path);
+      const ids = (filesState.sel.has(f.id) && filesState.sel.size > 1) ? Array.from(filesState.sel) : [f.id];
+      if (ids.length > 1) {
+        const list = filesSorted.filter((x) => ids.includes(x.id)).map((x) => x.id + '|' + x.path);
+        e.dataTransfer.setData('text/plain', 'pgfiles:' + list.join(';;'));
+      } else {
+        e.dataTransfer.setData('text/plain', 'pgfile:' + f.id + ':' + f.path);
+      }
       e.dataTransfer.effectAllowed = 'copy';
     });
     if (filesState.sel.has(f.id)) row.classList.add('sel');
@@ -5719,7 +5726,7 @@ async function renderFiles() {
       document.querySelectorAll('.fb-row[data-file]').forEach((r) => {
         r.classList.toggle('sel', filesState.sel.has(r.dataset.file));
       });
-      if (filesState.sel.size > 1) toast('已选 ' + filesState.sel.size + ' 个文件');
+      if (typeof updateBatchBar === 'function') updateBatchBar();
     };
     row.ondblclick = () => {
       if (f.kind === 'link') { window.open(String(f.url || ''), '_blank'); return; }
@@ -5738,6 +5745,7 @@ async function renderFiles() {
   if (!(d.dirs || []).length && !(d.files || []).length) {
     body.appendChild(emptyState('这个文件夹是空的', '上传文件或新建文件夹'));
   }
+  if (typeof updateBatchBar === 'function') updateBatchBar();
 }
 
 function fileUploadHere() {
@@ -8118,6 +8126,26 @@ function initDragMatrix() {
         }
         return;
       }
+      const dirRow = e.target.closest && e.target.closest('.fb-dir');
+      const targetDir = dirRow ? (dirRow.dataset.dir || '') : filesState.dir;
+      if (txt.indexOf('pgfiles:') === 0) {
+        if (filesZone) {
+          const list = txt.slice(8).split(';;').filter(Boolean).map((s) => { const i = s.indexOf('|'); return { id: s.slice(0, i), path: s.slice(i + 1) }; });
+          let ok = 0;
+          for (const f of list) {
+            const name = f.path.split('/').pop();
+            const r = await fetch('/api/files/' + encodeURIComponent(f.id), {
+              method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+              body: JSON.stringify({ path: fjoin(targetDir, name) }),
+            }).then((x) => x.json());
+            if (!r.error) ok++;
+          }
+          toast('已移动 ' + ok + ' 个文件到 ' + (targetDir || '根目录'));
+          filesState.sel.clear();
+          renderFiles();
+        }
+        return;
+      }
       if (txt.indexOf('pgfile:') === 0) {
         const parts = txt.split(':');
         const fileId = parts[1]; const srcPath = parts.slice(2).join(':');
@@ -8125,7 +8153,7 @@ function initDragMatrix() {
           const name = srcPath.split('/').pop();
           const r = await fetch('/api/files/' + encodeURIComponent(fileId), {
             method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-            body: JSON.stringify({ path: fjoin(filesState.dir, name) }),
+            body: JSON.stringify({ path: fjoin(targetDir, name) }),
           }).then((x) => x.json());
           if (r.error) return toast(r.error);
           toast('已移动文件');
@@ -8161,3 +8189,72 @@ renderFiles = async function () {
   try { await refreshCanvasState(true); } catch (e) {}
   return r;
 };
+
+
+/* ================= 文件批量处理条 ================= */
+function updateBatchBar() {
+  const panel = document.getElementById('files');
+  if (!panel) return;
+  let bar = document.getElementById('fb-batch-bar');
+  const n = filesState.sel.size;
+  if (n < 2) { if (bar) bar.remove(); return; }
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'fb-batch-bar';
+    bar.className = 'fb-batch';
+    panel.appendChild(bar);
+  }
+  bar.innerHTML = '<span class="fb-batch-n">已选 ' + n + ' 项</span>'
+    + '<button class="btn ghost small" data-a="move">移动到…</button>'
+    + '<button class="btn ghost small" data-a="card">批量建卡</button>'
+    + '<button class="btn ghost small" data-a="del">删除</button>'
+    + '<button class="btn ghost small" data-a="clear">取消</button>';
+  bar.querySelector('[data-a="clear"]').onclick = () => { filesState.sel.clear(); renderFiles(); };
+  bar.querySelector('[data-a="move"]').onclick = async () => {
+    const v = await pgDialog({
+      title: '批量移动到文件夹',
+      sub: '输入目标文件夹（可留空 = 项目根目录）',
+      fields: [{ key: 'dir', label: '目标文件夹', placeholder: '例如 10_资料/2026' }],
+      okText: '移动',
+    });
+    if (!v) return;
+    const dir = String(v.dir || '').replace(/^\/+|\/+$/g, '');
+    const ids = Array.from(filesState.sel);
+    let ok = 0, fail = 0;
+    for (const id of ids) {
+      const row = document.querySelector('.fb-row[data-file="' + id + '"]');
+      const name = row ? (row.querySelector('.fb-name') || {}).textContent : '';
+      const r = await fetch('/api/files/' + encodeURIComponent(id), {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ path: fjoin(dir, name || 'file') }),
+      }).then((x) => x.json());
+      if (r.error) fail++; else ok++;
+    }
+    toast('已移动 ' + ok + (fail ? '，失败 ' + fail : ''));
+    filesState.sel.clear();
+    renderFiles();
+  };
+  bar.querySelector('[data-a="card"]').onclick = async () => {
+    const ids = Array.from(filesState.sel);
+    const r = await fetch('/api/files/batch-card', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({ ids }),
+    }).then((x) => x.json());
+    if (r.error) return toast(r.error);
+    toast('已建卡 ' + r.created + ' 张');
+    filesState.sel.clear();
+    renderFiles();
+  };
+  bar.querySelector('[data-a="del"]').onclick = async () => {
+    if (!confirm('删除选中的 ' + filesState.sel.size + ' 个文件？')) return;
+    const ids = Array.from(filesState.sel);
+    let ok = 0;
+    for (const id of ids) {
+      const r = await fetch('/api/files/' + encodeURIComponent(id), { method: 'DELETE', credentials: 'same-origin' }).then((x) => x.json());
+      if (!r.error) ok++;
+    }
+    toast('已删除 ' + ok + ' 个文件');
+    filesState.sel.clear();
+    renderFiles();
+  };
+}
