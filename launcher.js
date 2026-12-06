@@ -340,8 +340,9 @@ async function repoMenu(rl, repo) {
       console.log(r.error ? red('  备份失败：' + r.error) : green('  ✔ 已备份：' + r.file + '（' + r.kb + ' KB）'));
       logAction('备份仓库', repo.name + ' -> ' + (r.file || r.error));
     } else if (a === '6') {
-      const pw = await ask(rl, '  新密码（至少 8 位）');
+      const pw = await ask(rl, '  新密码（至少 8 位，输入内容会明文显示）');
       if (String(pw).length < 8) { console.log(red('  密码至少 8 位')); continue; }
+      console.log(gray('  新密码：') + pw);
       const wasRunning = isRunning(repo);
       if (wasRunning) stopRepo(repo);
       const r = resetPassword(repo, pw);
@@ -410,8 +411,9 @@ async function createRepo(rl) {
   if (!(await portFree(port))) { console.log(red('  端口被占用，请重试')); return; }
   const rawAccount = await ask(rl, '  设置管理员账号');
   const account = String(rawAccount || '').trim() || '0';
-  const pw = await ask(rl, '  设置管理员密码（至少 8 位）');
+  const pw = await ask(rl, '  设置管理员密码（至少 8 位，输入内容会明文显示）');
   if (String(pw).length < 8) { console.log(red('  密码至少 8 位')); return; }
+  console.log(gray('  管理员密码：') + pw);
   const j = loadRepos();
   const id = 'r' + Date.now().toString(36);
   const repo = { id, name, dataDir: 'repos/' + id + '/data', port, adminEmail: account, adminPassword: pw, createdAt: new Date().toISOString(), deletedAt: null };
