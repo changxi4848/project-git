@@ -8667,7 +8667,7 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
   const PAD = 6;
   const BORDER = 1;
   const MAX_ROWS = 20;
-  const GAP_X = 70;
+  const GAP_X = 44;
   const ROOT_W = 220;
   const ROOT_H = 56;
   const ROOT_X = 24;
