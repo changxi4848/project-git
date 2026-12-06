@@ -6300,6 +6300,7 @@ async function renderTrash(body, meta) {
       if (r.error) return toast(r.error);
       toast('已恢复');
       renderFiles();
+      try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
     };
     const pg = document.createElement('button');
     pg.className = 'btn ghost small';
@@ -6310,6 +6311,7 @@ async function renderTrash(body, meta) {
       if (r.error) return toast(r.error);
       toast('已彻底删除');
       renderFiles();
+      try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
     };
     acts.appendChild(rs); acts.appendChild(pg);
     row.appendChild(acts);
@@ -7780,6 +7782,7 @@ function showBatchMenu(x, y, ids) {
     filesState.sel = new Set();
     toast('已删除 ' + ok + (fail ? '，失败 ' + fail : ''));
     renderFiles();
+    try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
   }, true);
   document.body.appendChild(m);
 }
@@ -8899,7 +8902,7 @@ function initDragMatrix() {
             const r = await pgAutoUpload(curProject, f);
             if (!r.error) { ok++; lastInfo = '「' + (r.folder || '00_收件箱') + '」' + (r.reason ? '（' + r.reason + '）' : ''); }
           }
-          toast('已读取内容并落位：' + ok + ' 个文件' + (lastInfo ? ' → ' + lastInfo : '') + '（未匹配到目录时放入 00_收件箱，可手动移动）', 3600);
+          toast('已放入收件箱：' + ok + ' 个文件，AI 分类中…', 2200);
           try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
           try { if (typeof refreshCanvasState === 'function') refreshCanvasState(); } catch (e) {}
           if (isMessagesOpen) { /* noop */ }
@@ -10246,19 +10249,19 @@ function refreshAfterAi() {
     if (!running && pending > 0 && manual > 0 && manual >= pending) {
       box.classList.remove('hidden');
       box.classList.add('done');
-      txt.textContent = '收件箱有 ' + pending + ' 个文件需人工归类（图片/二进制）· 点击查看收件箱';
+      txt.textContent = '收件箱 ' + pending + ' 个待归类 · 点击查看';
       return;
     }
     if (pending > 0 || running) {
       box.classList.remove('hidden');
       box.classList.remove('done');
-      txt.textContent = 'AI 正在处理收件箱（' + (pending || 1) + ' 个文件）' + (manual ? ' · ' + manual + ' 个需人工' : '') + ' · 点击查看收件箱';
+      txt.textContent = 'AI 正在分类收件箱（' + (pending || 1) + '）' + (manual ? ' · ' + manual + ' 需人工' : '');
       return;
     }
     if (lastMoved) {
       box.classList.remove('hidden');
       box.classList.add('done');
-      txt.textContent = '分类完成：' + lastMoved.name + ' → ' + lastMoved.folder;
+      txt.textContent = '已归类：' + lastMoved.folder;
       setTimeout(function () { box.classList.add('hidden'); }, 2600);
       return;
     }

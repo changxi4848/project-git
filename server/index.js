@@ -2624,6 +2624,7 @@ async function handleApi(req, res, url, user) {
     const r = FILES.upsertFile(db, { projectId: pid, path: '00_收件箱/' + name, sha256: up.sha256, size: up.size, mime: FILES.mimeOf(name), user, ip: clientIp, origin: 'drop' });
     if (r.error) return sendJson(res, 400, r);
     // 拖入的文件一律先放收件箱，由后台 AI 慢慢读内容再分类
+    try { FILES.createFolder(db, pid, '00_收件箱', user); } catch (e) {}
     const decision = { folder: '00_收件箱', reason: '先放收件箱，等待 AI 分类' };
     const batchId = String(req.headers['x-batch-id'] || '').trim();
     let ensured = null;

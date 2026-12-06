@@ -164,6 +164,26 @@ function build(db, projectId) {
     parent.files.push({ id: f.id, name: fileName, path: f.path, ext: f.ext, parseable: f.parseable, kind: f.kind || 'file', url: f.url || '', excerpt: f.excerpt ? f.excerpt.slice(0, 200) : '' });
   });
 
+  // 空文件夹也要出现在结构图里（例如删空后的 00_收件箱）
+  try {
+    const fp = db.prepare('SELECT path FROM folders WHERE project_id = ? AND deleted_at IS NULL ORDER BY path').all(projectId);
+    fp.forEach((row) => {
+      const segs0 = String(row.path || '').split('/').filter(Boolean);
+      let parent0 = root;
+      let acc0 = '';
+      segs0.forEach((seg) => {
+        acc0 = acc0 ? acc0 + '/' + seg : seg;
+        let nd = folderMap.get(acc0);
+        if (!nd) {
+          nd = { id: 'd:' + acc0, title: seg, folder: acc0, kind: 'folder', children: [], files: [] };
+          folderMap.set(acc0, nd);
+          parent0.children.push(nd);
+        }
+        parent0 = nd;
+      });
+    });
+  } catch (e) {}
+
   function finalize(n) {
     n.children.sort((a, b) => a.title.localeCompare(b.title, 'zh'));
     n.files.sort((a, b) => a.name.localeCompare(b.name, 'zh'));
