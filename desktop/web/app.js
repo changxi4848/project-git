@@ -10192,27 +10192,31 @@ async function loadCommitDiff(hash, host) {
 }
 
 
-/* 收件箱 AI 分类轮询：有新分类结果就刷新结构图并提示 */
+/* 收件箱 AI 分类轮询：持续动画、当前文件、完成反馈，结构图/文件表同步刷新 */
 (function () {
   let lastMoved = -1;
-  window.__PG_INBOX_POLL__ = setInterval(function () {
-    if (typeof activeTab === 'undefined' || activeTab !== 'structure') return;
+  function poll() {
     fetch('/api/ai/inbox', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
       if (!d || !d.ok) return;
-      try { if (window.__PG_INBOX_STATUS__) window.__PG_INBOX_STATUS__(d.pending || 0, !!d.running, null, d.manual || 0); } catch (e) {}
-      if (lastMoved < 0) { lastMoved = d.moved || 0; return; }
-      if ((d.moved || 0) !== lastMoved) {
-        lastMoved = d.moved || 0;
-        if (d.lastMoved) {
-          toast('AI 已从收件箱分类：' + d.lastMoved.name + ' → ' + d.lastMoved.folder + (d.lastMoved.reason ? '（' + d.lastMoved.reason + '）' : ''), 3000);
-          try { if (window.__PG_INBOX_STATUS__) window.__PG_INBOX_STATUS__(d.pending || 0, !!d.running, d.lastMoved); } catch (e) {}
-        }
+      const pending = Number(d.pending || 0);
+      const running = !!d.running;
+      if (pending > 0 || running) {
+        try { if (window.__PG_INBOX_STATUS__) window.__PG_INBOX_STATUS__(pending, running, null, d.current || ''); } catch (e) {}
+      } else if (lastMoved >= 0 && (d.moved || 0) !== lastMoved && d.lastMoved) {
+        try { if (window.__PG_INBOX_STATUS__) window.__PG_INBOX_STATUS__(0, false, d.lastMoved); } catch (e) {}
+        toast('AI 已归类：' + d.lastMoved.name + ' → ' + d.lastMoved.folder, 2400);
         try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
         try { if (typeof renderFiles === 'function' && rightTab() === 'files') renderFiles(); } catch (e) {}
+      } else {
+        try { if (window.__PG_INBOX_STATUS__) window.__PG_INBOX_STATUS__(0, false, null); } catch (e) {}
       }
+      lastMoved = d.moved || 0;
     }).catch(function () {});
-  }, 6000);
+  }
+  setInterval(poll, 2000);
+  setTimeout(poll, 800);
 })();
+;
 
 
 /* AI 回答结束后：结构图与文件表都刷新（AI 可能移动/新建/删除过文件） */
@@ -10236,7 +10240,7 @@ function refreshAfterAi() {
     document.body.appendChild(el);
     return el;
   }
-  window.__PG_INBOX_STATUS__ = function (pending, running, lastMoved, manual) {
+  window.__PG_INBOX_STATUS__ = function (pending, running, lastMoved, current) {
     const box = ensure();
     const txt = box.querySelector('.pg-inbox-txt');
     box.onclick = function () {
@@ -10250,7 +10254,7 @@ function refreshAfterAi() {
     if (pending > 0 || running) {
       box.classList.remove('hidden');
       box.classList.remove('done');
-      txt.textContent = 'AI 正在分类收件箱（' + (pending || 1) + '）' + (manual ? ' · ' + manual + ' 需人工' : '');
+      txt.textContent = 'AI 正在整理收件箱' + (current ? '：' + current : '') + '（剩余 ' + (pending || 1) + '）';
       return;
     }
     if (lastMoved) {

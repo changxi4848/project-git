@@ -7,7 +7,7 @@ const INBOX = '00_收件箱';
 function start(opts) {
   const { db, DB, FILES, qa } = opts || {};
   if (!db || !FILES || !qa || typeof qa.classifyFile !== 'function') return null;
-  const state = { running: false, moved: 0, pending: 0, lastMoved: null, lastAt: null, decisions: [], items: [] };
+  const state = { running: false, moved: 0, pending: 0, current: '', lastMoved: null, lastAt: null, decisions: [], items: [] };
 
   function foldersOf(projectId) {
     const set = new Set();
@@ -47,6 +47,7 @@ function start(opts) {
           .all(p.id, INBOX + '/%');
         state.pending = (state.pending || 0) + inboxFiles.length;
         for (const f of inboxFiles) {
+          state.current = f.name;
           const text = readText(f);
           const mark = (st2, note) => {
             const it = { id: f.id, name: f.name, state: st2, note: note || '', at: new Date().toISOString() };
@@ -134,6 +135,7 @@ function start(opts) {
         }
       }
     } catch (e) {}
+    state.current = '';
     state.running = false;
   }
 
