@@ -418,9 +418,29 @@ async function createRepo(rl) {
   fs.mkdirSync(repoData(repo), { recursive: true });
   j.repos.push(repo); saveRepos(j);
   console.log(green('  ✔ 已创建：' + name));
-  // 示例导入文件：放在仓库根目录，评委一眼能看到，拖进页面即可演示 AI 归类
+  // 示例导入文件：优先复制包自带的示例，保证解压后就能看到、拖进页面即可演示 AI 归类
   try {
     const demoDir = path.join(repoRoot(repo), '示例导入文件');
+    const pkgDemo = path.join(ROOT, '示例导入文件');
+    if (fs.existsSync(pkgDemo)) {
+      fs.mkdirSync(demoDir, { recursive: true });
+      for (const fn of fs.readdirSync(pkgDemo)) {
+        const src = path.join(pkgDemo, fn);
+        if (fs.statSync(src).isFile()) fs.copyFileSync(src, path.join(demoDir, fn));
+      }
+      const s0 = await ask(rl, '  现在启动？(Y/n)', 'Y');
+      if (!/^n/i.test(s0)) {
+        startRepo(repo);
+        const ok0 = await waitHealthy(repo);
+        if (ok0) {
+          console.log(green('  ✔ 已启动'));
+          try { await seedDemo(repo); } catch (e) {}
+          console.log(green('  ✔ 示例文件：' + path.join(repoRoot(repo), '示例导入文件')));
+          printAccess(repo);
+        } else console.log(yellow('  启动较慢或失败，看日志：' + repoLog(repo)));
+      }
+      return;
+    }
     fs.mkdirSync(demoDir, { recursive: true });
     fs.writeFileSync(path.join(demoDir, "客户例会纪要.md"), "# 客户例会纪要\n\n结论：确认 6 月 20 日上线，风险评审通过，按灰度 10% 发布。\n", 'utf8');
     fs.writeFileSync(path.join(demoDir, "风险评审会议纪要.md"), "# 风险评审会议纪要\n\n结论：登录改造风险可控，旧账号双写对账，灰度 10% 观察 3 天。\n", 'utf8');

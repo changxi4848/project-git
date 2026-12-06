@@ -1692,8 +1692,27 @@ async function handleApi(req, res, url, user) {
           if (!proj) proj = db.prepare('SELECT id, name FROM projects WHERE name LIKE ? ORDER BY length(name) LIMIT 1').get('%' + hint + '%');
         }
         if (!proj) {
-          const contentName = tops.length === 1 ? tops[0] : (String(mf.taskTitle || '').replace(/^.*?[-–—]\s*/, '').trim() || mf.taskTitle || 'agent 上传');
-          proj = findOrCreateProject(contentName, (mf.summary || mf.taskTitle || '') + '（agent 上传自动创建）');
+          /* 没指定项目：把上传说明和文件名交给模型，从已有项目里挑一个 */
+          const stNow = DB.loadState(db);
+          const list = stNow.projects.map((x) => ({ id: x.id, name: x.name, description: String(x.description || '').slice(0, 80) }));
+          let picked = null;
+          try {
+            if (qa && typeof qa.classifyProject === 'function') {
+              picked = await qa.classifyProject({
+                title: mf.taskTitle || '', note: (mf.instruction || mf.summary || '') + ' ' + (mf.projectHint || ''),
+                files: (mf.files || []).map((f) => skillSafeRel(f.path)), projects: list,
+              });
+            }
+          } catch (e) {}
+          if (picked && picked.project && Number(picked.confidence || 0) >= 0.4) {
+            proj = db.prepare('SELECT id, name FROM projects WHERE id = ?').get(String(picked.project));
+            if (proj) {
+              DB.writeAudit(db, { user: su, action: 'skill.project_auto_picked', projectId: proj.id, after: { taskId: task.id, reason: picked.reason || '' } });
+            }
+          }
+          if (!proj) {
+            proj = findOrCreateProject('待归类 · agent 上传', '未指定项目、AI 也未能判断归属的 agent 上传，请人工或再次让 AI 归类');
+          }
         }
         buckets.set('', { project: proj, entries: [] });
       }

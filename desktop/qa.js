@@ -952,6 +952,32 @@ async function summarize(opts) {
 }
 
 /* 收件箱分类：只让模型返回 JSON（目标文件夹 + 理由），不执行工具 */
+/* 本地 agent 上传没带项目名时，让模型根据说明和文件名判断放进哪个已有项目 */
+async function classifyProject(opts) {
+  opts = opts || {};
+  const cfg = config();
+  if (!modelEnabled(cfg)) return null;
+  const projects = Array.isArray(opts.projects) ? opts.projects.slice(0, 60) : [];
+  if (!projects.length) return null;
+  const info = [
+    '标题：' + String(opts.title || ''),
+    '说明：' + String(opts.note || opts.summary || ''),
+    '文件：' + (Array.isArray(opts.files) ? opts.files.slice(0, 30).join('、') : ''),
+  ].join('\n');
+  const messages = [
+    { role: 'system', content: '你是项目归档助手。根据上传说明和文件名，从已有项目中选择最合适的一个。只输出 JSON：{"project":"项目 id","reason":"一句话依据","confidence":0-1}。如果都不明显匹配，confidence 输出 0。' },
+    { role: 'user', content: '已有项目：\n' + JSON.stringify(projects) + '\n\n上传内容：\n' + info },
+  ];
+  try {
+    const r = await chat(Object.assign({}, cfg, { noTools: true }), messages, []);
+    const raw = r && r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content;
+    const m = String(raw || '').match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    const j = JSON.parse(m[0]);
+    return { project: String(j.project || ''), reason: String(j.reason || ''), confidence: Number(j.confidence || 0) };
+  } catch (e) { return null; }
+}
+
 async function classifyFile(opts) {
   opts = opts || {};
   const cfg0 = config();
@@ -1096,6 +1122,7 @@ async function classify(prompt) {
 }
 
 module.exports = {
+  classifyProject,
   classifyFile,
   init, setResourceRepo, setAiTools, ask, classify, describe, testModel, modelsForUi,
   TOOLS, runTool, configForUi, saveConfig, getConfig,
