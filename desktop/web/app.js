@@ -7643,22 +7643,69 @@ function showFileMenu(x, y, f) {
   }, 0);
 }
 
-/* ================= 待处理：页面 + 左下角停靠点 + 全屏投放 ================= */
+/* ================= 收件箱：AI 分类进度 + 待归类文件 ================= */
 function renderPendingPage(box) {
   box.innerHTML = '';
   const wrap = document.createElement('div');
   wrap.className = 'pg-page-sec';
-  wrap.innerHTML = '<div class="pg-row" style="margin:0 0 8px"><button class="btn primary small" id="pg-pick">选择文件上传…</button></div>'
-    + '<div class="pending-list" id="pending-body"></div><div class="pg-tip" id="pending-meta"></div>';
+  wrap.innerHTML = '<div class="inbox-head" id="inbox-head"><span class="inbox-spin"></span><span id="inbox-head-txt">正在读取收件箱…</span></div>'
+    + '<div class="inbox-decisions" id="inbox-decisions"></div>'
+    + '<div class="inbox-list" id="inbox-list"></div>'
+    + '<div class="pg-tip" id="inbox-meta"></div>';
   box.appendChild(wrap);
-  const pick = wrap.querySelector('#pg-pick');
-  if (pick) pick.onclick = () => {
-    const inp = document.createElement('input');
-    inp.type = 'file'; inp.multiple = true;
-    inp.onchange = () => uploadToPending(Array.prototype.slice.call(inp.files || []));
-    inp.click();
-  };
-  renderPending(wrap.querySelector('#pending-body'), wrap.querySelector('#pending-meta'));
+
+  async function paint() {
+    if (!document.body.contains(wrap)) return;
+    let st = null;
+    try { st = await fetch('/api/ai/inbox', { credentials: 'same-origin' }).then((r) => r.json()); } catch (e) {}
+    const head = wrap.querySelector('#inbox-head');
+    const headTxt = wrap.querySelector('#inbox-head-txt');
+    const pending = st ? Number(st.pending || 0) : 0;
+    const running = !!(st && st.running);
+    if (running || pending > 0) {
+      head.classList.add('on');
+      headTxt.textContent = st.current ? ('AI 正在读取：' + st.current + '（剩余 ' + (pending || 1) + '）') : ('AI 正在整理收件箱（剩余 ' + (pending || 1) + '）');
+    } else {
+      head.classList.remove('on');
+      headTxt.textContent = '收件箱为空，拖入文件后 AI 会自动分类';
+    }
+    const dec = wrap.querySelector('#inbox-decisions');
+    const items = (st && st.decisions) || [];
+    dec.innerHTML = items.slice(0, 5).map(function (x) {
+      return '<div class="inbox-dec">· ' + esc2(x.name || '') + ' → <b>' + esc2(x.folder || '') + '</b>' + (x.reason ? '<span>' + esc2(x.reason) + '</span>' : '') + '</div>';
+    }).join('');
+
+    let files = [];
+    try {
+      const d = await fetch('/api/files?project=' + encodeURIComponent(curProject) + '&dir=' + encodeURIComponent('00_收件箱'), { credentials: 'same-origin' }).then((r) => r.json());
+      files = (d.items || d.files || []).filter(function (f) { return f && (f.kind === 'file' || f.kind === 'link' || !f.isDir); });
+    } catch (e) {}
+    const list = wrap.querySelector('#inbox-list');
+    list.innerHTML = '';
+    if (!files.length) {
+      const tip = document.createElement('div');
+      tip.className = 'pg-tip';
+      tip.textContent = '收件箱里没有文件';
+      list.appendChild(tip);
+    } else {
+      files.forEach(function (f) {
+        const row = document.createElement('div');
+        row.className = 'inbox-row';
+        row.innerHTML = '<span class="inbox-name">' + esc2(f.name || f.path || '') + '</span><span class="inbox-size">' + (f.size ? fsize(f.size) : '') + '</span>';
+        row.onclick = function () { try { openFileById(f); } catch (e) {} };
+        list.appendChild(row);
+      });
+    }
+    const meta = wrap.querySelector('#inbox-meta');
+    if (meta) meta.textContent = '待处理 ' + pending + ' 个 · 已自动分类 ' + (st && st.moved ? st.moved : 0) + ' 个';
+  }
+
+  paint();
+  const timer = setInterval(function () {
+    if (!document.body.contains(wrap)) { clearInterval(timer); return; }
+    paint();
+  }, 2000);
+  setTimeout(function () { if (!document.body.contains(wrap)) clearInterval(timer); }, 1000 * 60 * 30);
 }
 
 function ensureDock() {
@@ -7667,10 +7714,15 @@ function ensureDock() {
 
 async function refreshDock() {
   try {
-    const r = await fetch('/api/pending', { credentials: 'same-origin' }).then((x) => x.json());
-    const n = (r.items || []).filter((x) => x.status !== 'applied').length;
+    const r = await fetch('/api/ai/inbox', { credentials: 'same-origin' }).then((x) => x.json());
+    const n = Number(r && r.pending || 0);
     const el = document.getElementById('pending-n');
-    if (el) { el.textContent = n ? String(n) : ''; el.title = n ? (n + ' 个待处理文件') : ''; }
+    if (el) {
+      el.textContent = n ? String(n) : '';
+      el.title = r && r.running ? 'AI 正在分类收件箱' : (n ? (n + ' 个文件等待 AI 分类') : '收件箱为空');
+    }
+    const dock = document.getElementById('rail-pending');
+    if (dock) dock.classList.toggle('inbox-busy', !!(r && r.running));
   } catch (e) {}
 }
 
@@ -10321,6 +10373,8 @@ function refreshAfterAi() {
     return el;
   }
   window.__PG_INBOX_STATUS__ = function (pending, running, lastMoved, current) {
+    try { if (typeof refreshDock === "function") refreshDock(); } catch (e) {}
+    if (true) return;
     const box = ensure();
     const txt = box.querySelector('.pg-inbox-txt');
     box.onclick = function () {
