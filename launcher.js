@@ -271,7 +271,7 @@ async function printRepoList(repos) {
   console.log('');
   console.log(bold('  项目共知 仓库'));
   console.log('  ' + '-'.repeat(64));
-  if (!repos.length) { console.log('  还没有仓库，选 2 新建一个。'); console.log(''); return; }
+  if (!repos.length) { console.log('  还没有仓库，选 2 新建一个'); console.log(''); return; }
   repos.forEach((r, i) => {
     const url = 'http://127.0.0.1:' + r.port;
     console.log('  ' + String(i + 1).padStart(2) + ') ' + (r.name || r.id).padEnd(14) + ' ' + statusText(r) + '  ' + gray(url) + (r.deletedAt ? '' : '  账号 ' + (r.adminEmail || '0')));
@@ -296,7 +296,8 @@ async function repoMenu(rl, repo) {
     console.log(bold('  ' + (repo.name || repo.id)) + '  ' + statusText(repo) + '  ' + gray('端口 ' + repo.port));
     console.log('  1) 启动    2) 停止    3) 重启');
     console.log('  4) 访问信息  5) 备份    6) 重置管理员密码');
-    console.log('  7) 软删除    0) 返回');
+    console.log('  7) 软删除');
+    console.log('  8) 已删除仓库  9) 设置    0) 返回');
     const a = await ask(rl, '  选择', '0');
     if (a === '1') {
       const r = startRepo(repo);
@@ -321,6 +322,10 @@ async function repoMenu(rl, repo) {
       const r = resetPassword(repo, pw);
       console.log(r.ok ? green('  ✔ 密码已重置') : red('  重置失败：' + r.out));
       if (wasRunning) { startRepo(repo); await waitHealthy(repo); console.log(green('  ✔ 已重新启动')); }
+    } else if (a === '8') {
+      await deletedMenu(rl);
+    } else if (a === '9') {
+      await settingsMenu(rl);
     } else if (a === '7') {
       if (!isRunning(repo)) {
         const y = await ask(rl, '  确定软删除「' + (repo.name || repo.id) + '」？可从“已删除仓库”恢复 (y/N)', 'N');
@@ -444,17 +449,16 @@ async function main() {
     const j = loadRepos();
     const repos = j.repos.filter((r) => !r.deletedAt);
     await printRepoList(repos);
-    console.log('  1) 进入仓库   2) 新建仓库   3) 已删除仓库   4) 设置   0) 退出');
+    console.log('  1) 选择已打开的仓库   2) 新建仓库   0) 退出');
     const a = await ask(rl, '  选择', '0');
     if (a === '0' || /^q$/i.test(a)) break;
     if (a === '2') { await createRepo(rl); continue; }
-    if (a === '3') { await deletedMenu(rl); continue; }
-    if (a === '4') { await settingsMenu(rl); continue; }
     if (a === '1') {
-      if (!repos.length) { console.log(yellow('  还没有仓库')); continue; }
-      const n = Number(await ask(rl, '  第几个', '1'));
+      if (!repos.length) { console.log(yellow('  还没有仓库，选 2 新建一个')); continue; }
+      const n = Number(await ask(rl, '  第几个（' + repos.map((r, i) => (i + 1) + '=' + (r.name || r.id)).join('，') + '）', '1'));
       const repo = repos[n - 1];
       if (repo) await repoMenu(rl, repo);
+      else console.log(yellow('  无效编号'));
     }
   }
   rl.close();
