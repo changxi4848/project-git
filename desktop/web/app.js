@@ -9300,10 +9300,10 @@ function ftBindRows() {
       try { ftSaveState(); } catch (e) {}
       try {
         if (typeof filesState !== 'undefined' && filesState) {
+          const p = String(hit.path || '');
+          filesState.dir = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
           filesState.sel = new Set([hit.id]);
-          if (activeTab === 'files' || rightTab() === 'files') {
-            document.querySelectorAll('.fb-row[data-file]').forEach((r) => r.classList.toggle('sel', r.dataset.file === hit.id));
-          }
+          if (rightTab() === 'files') renderFiles().then(() => highlightFileRows([hit.id]));
         }
       } catch (e) {}
       return;
@@ -9328,6 +9328,13 @@ function ftBindRows() {
     else if (exists < 0 && nd.kind !== 'root') __ftPicked.push(ref);
     try { updateAskMentions(); } catch (e) {}
     try { ftSaveState(); } catch (e) {}
+    try {
+      if (typeof filesState !== 'undefined' && filesState) {
+        filesState.dir = nd.folder || '';
+        filesState.sel = new Set();
+        if (rightTab() === 'files') renderFiles();
+      }
+    } catch (e) {}
     ftPaint3();
     setTimeout(() => {
       try {
