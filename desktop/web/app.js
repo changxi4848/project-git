@@ -8830,7 +8830,8 @@ function initDragMatrix() {
     const dt = e.dataTransfer;
     const txt = String(dt.getData('text/plain') || '');
     /* 内部拖动文件/文件列表到消息页：默认发 @链接 */
-    if (isMessagesOpen && window.__PG_MSG_ADD_REF__ && (txt.indexOf('pgfile:') === 0 || txt.indexOf('pgfiles:') === 0)) {
+    const msgsNow = tabList.some(function (t) { return t.key === activeTab && t.kind === 'page' && t.page === 'messages'; });
+    if (msgsNow && window.__PG_MSG_ADD_REF__ && (txt.indexOf('pgfile:') === 0 || txt.indexOf('pgfiles:') === 0)) {
       const ids = [];
       if (txt.indexOf('pgfile:') === 0) {
         const parts = txt.split(':'); ids.push({ id: parts[1] || '', path: parts.slice(2).join(':') });
