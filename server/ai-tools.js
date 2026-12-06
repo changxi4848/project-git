@@ -175,9 +175,15 @@ function chooseFolderByContent(ctx, file) {
     const segs = folder.split('/').filter(Boolean);
     let score = 0;
     const matched = [];
+    const SYN = { '会议': ['会议', '例会', '评审', '纪要', '启动会', '复盘会', '周会'], '需求': ['需求', '验收', 'prd', '用户故事'], '测试': ['测试', '用例', 'bug', '质量'], '数据': ['数据', '指标', '周报', '复盘', '结案', '曝光', 'gmv', 'cpm'], '交付': ['交付', '验收', '终版', '交付物'], '策略': ['策略', '定位', '信息屋', '主张'], '创意': ['创意', 'kv', '脚本', '视觉'], '媒介': ['媒介', '投放', '小红书', '抖音', '预算'], '财务': ['合同', '报价', '付款', '预算', '发票'], '运营': ['运营', '活动', '排期'] };
     segs.forEach((seg) => {
       const t = String(seg).toLowerCase().replace(/^\d+[-_]/, '');
       if (t.length >= 2 && src.indexOf(t) >= 0) { score += 4; matched.push(seg); }
+      Object.keys(SYN).forEach(function (key) {
+        if (t.indexOf(key) >= 0 || key.indexOf(t) >= 0) {
+          SYN[key].forEach(function (w) { if (src.indexOf(w) >= 0) { score += 3; matched.push(seg); } });
+        }
+      });
       const segTokens = tokensOf(t);
       segTokens.forEach((tok) => { if (src.indexOf(tok) >= 0 && tok.length >= 2) { score += 2; matched.push(seg); } });
     });
