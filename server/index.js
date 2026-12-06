@@ -151,6 +151,8 @@ qa.setResourceRepo({
 
 /* ---------- AI 上下文：服务端唯一会话写入口 ---------- */
 const aiContext = AIC.create({ db, structure: STRUCTURE, qa, files: FILES });
+const INBOX_AI = require('./inbox-ai');
+const inboxWorker = INBOX_AI.start({ db, DB, FILES, qa, gitSnapshot });
 
 /* ---------- 基础工具 ---------- */
 const MIME = {
@@ -2621,15 +2623,8 @@ async function handleApi(req, res, url, user) {
     FILES.storeBlob(db, up.tmp, up.sha256, up.size, FILES.mimeOf(name));
     const r = FILES.upsertFile(db, { projectId: pid, path: '00_收件箱/' + name, sha256: up.sha256, size: up.size, mime: FILES.mimeOf(name), user, ip: clientIp, origin: 'drop' });
     if (r.error) return sendJson(res, 400, r);
-    // 读取文件内容与现有目录/文件名做匹配，决定放进哪个文件夹
-    let decision = { folder: '00_收件箱', reason: '未解析' };
-    try { decision = AI.chooseFolderByContent({ DB, db, FILES }, r.file); } catch (e) {}
-    try {
-      if (decision.folder && decision.folder !== '00_收件箱') {
-        const mv = FILES.moveFile(db, r.file.id, decision.folder + '/' + r.file.name, user);
-        if (mv && !mv.error) r.file = FILES.getFile(db, r.file.id) || r.file;
-      }
-    } catch (e) {}
+    // 拖入的文件一律先放收件箱，由后台 AI 慢慢读内容再分类
+    const decision = { folder: '00_收件箱', reason: '先放收件箱，等待 AI 分类' };
     const batchId = String(req.headers['x-batch-id'] || '').trim();
     let ensured = null;
     if (batchId) ensured = AI.ensureCardForFile({ DB, db, FILES }, { fileId: r.file.id, user, place: false });
@@ -2968,6 +2963,10 @@ async function handleApi(req, res, url, user) {
     return sendJson(res, 400, { error: lastErr || '拉取失败' });
   }
   /* AI 会话历史 / 手动压缩 */
+  if (p === '/api/ai/inbox' && req.method === 'GET') {
+    const st = inboxWorker && inboxWorker.state ? inboxWorker.state : { pending: 0, moved: 0, decisions: [] };
+    return sendJson(res, 200, { ok: true, pending: st.pending, moved: st.moved, lastMoved: st.lastMoved, lastAt: st.lastAt, decisions: st.decisions || [] });
+  }
   if (p === '/api/ai/history' && req.method === 'GET') {
     if (!user) return sendJson(res, 401, { error: '未登录' });
     const r = aiContext.history({ project: url.searchParams.get('project'), user });

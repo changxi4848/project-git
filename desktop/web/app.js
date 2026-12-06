@@ -1548,6 +1548,7 @@ async function submitAsk() {
     citations: result.citations || [], meta: { mode: result.mode || '', accounting: result.accounting || null },
   };
   waitEl.replaceWith(buildAskItem(assistantItem));
+  refreshAfterAi();
   body.scrollTop = body.scrollHeight;
   askState.retry = null;
   askState.sending = false;
@@ -10184,4 +10185,34 @@ async function loadCommitDiff(hash, host) {
   } catch (e) {
     host.innerHTML = '<div class="pg-tip">对比失败：' + esc2(e.message || e) + '</div>';
   }
+}
+
+
+/* 收件箱 AI 分类轮询：有新分类结果就刷新结构图并提示 */
+(function () {
+  let lastMoved = -1;
+  window.__PG_INBOX_POLL__ = setInterval(function () {
+    if (typeof activeTab === 'undefined' || activeTab !== 'structure') return;
+    fetch('/api/ai/inbox', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || !d.ok) return;
+      if (lastMoved < 0) { lastMoved = d.moved || 0; return; }
+      if ((d.moved || 0) !== lastMoved) {
+        lastMoved = d.moved || 0;
+        if (d.lastMoved) {
+          toast('AI 已从收件箱分类：' + d.lastMoved.name + ' → ' + d.lastMoved.folder + (d.lastMoved.reason ? '（' + d.lastMoved.reason + '）' : ''), 3000);
+        }
+        try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
+        try { if (typeof renderFiles === 'function' && rightTab() === 'files') renderFiles(); } catch (e) {}
+      }
+    }).catch(function () {});
+  }, 6000);
+})();
+
+
+/* AI 回答结束后：结构图与文件表都刷新（AI 可能移动/新建/删除过文件） */
+function refreshAfterAi() {
+  try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
+  try {
+    if (typeof renderFiles === 'function' && typeof rightTab === 'function' && rightTab() === 'files' && curProject) renderFiles();
+  } catch (e) {}
 }
