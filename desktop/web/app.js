@@ -9460,7 +9460,7 @@ function ftRedrawEdges() {
     const right = document.getElementById('right');
     // 左栏标题行
     if (left && !left.querySelector('.pg-left-toggle')) {
-      const head = left.querySelector('.rail-t') || left.querySelector('.rail-sec');
+      const head = document.querySelector('.brand') || left.querySelector('.rail-t') || left.querySelector('.rail-sec');
       if (head) {
         const b = document.createElement('button');
         b.className = 'pg-collapse-btn pg-left-toggle'; b.textContent = '⟨'; b.title = '收起项目栏';
