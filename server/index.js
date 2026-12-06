@@ -6,6 +6,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const crypto = require('crypto');
 const os = require('os');
 const { URL } = require('url');
@@ -1683,27 +1684,12 @@ async function handleApi(req, res, url, user) {
           if (!proj) proj = db.prepare('SELECT id, name FROM projects WHERE name LIKE ? ORDER BY length(name) LIMIT 1').get('%' + hint + '%');
         }
         if (!proj) {
-          /* 没指定项目：把上传说明和文件名交给模型，从已有项目里挑一个 */
-          const stNow = DB.loadState(db);
-          const list = stNow.projects.map((x) => ({ id: x.id, name: x.name, description: String(x.description || '').slice(0, 80) }));
-          let picked = null;
-          try {
-            if (qa && typeof qa.classifyProject === 'function') {
-              picked = await qa.classifyProject({
-                title: mf.taskTitle || '', note: (mf.instruction || mf.summary || '') + ' ' + (mf.projectHint || ''),
-                files: (mf.files || []).map((f) => skillSafeRel(f.path)), projects: list,
-              });
-            }
-          } catch (e) {}
-          if (picked && picked.project && Number(picked.confidence || 0) >= 0.4) {
-            proj = db.prepare('SELECT id, name FROM projects WHERE id = ?').get(String(picked.project));
-            if (proj) {
-              DB.writeAudit(db, { user: su, action: 'skill.project_auto_picked', projectId: proj.id, after: { taskId: task.id, reason: picked.reason || '' } });
-            }
-          }
-          if (!proj) {
-            proj = findOrCreateProject('待归类 · agent 上传', '未指定项目、AI 也未能判断归属的 agent 上传，请人工或再次让 AI 归类');
-          }
+          /* 没指定项目：为这次上传新建一个专属项目，名字来自标题/顶层目录，说明来自 note/summary */
+          const rawTitle = String(mf.taskTitle || '').replace(/^(上传|同步|历史导入)[：:]s*/, '').trim();
+          const autoName = (rawTitle || (tops.length === 1 ? tops[0] : '') || '本地 Agent 上传').slice(0, 40);
+          const autoDesc = String(mf.instruction || mf.summary || '').slice(0, 300);
+          proj = findOrCreateProject(autoName, autoDesc || ('本地 Agent 上传：' + autoName));
+          DB.writeAudit(db, { user: su, action: 'skill.project_created', projectId: proj.id, after: { taskId: task.id, name: autoName } });
         }
         buckets.set('', { project: proj, entries: [] });
       }
@@ -1715,7 +1701,8 @@ async function handleApi(req, res, url, user) {
         const proj = bucket.project;
         const subRel = multi ? segs.slice(1).join('/') : rel;
         const uploadedInfo = uploaded[rel] || {};
-        const target = '00_收件箱/' + task.id + '/' + subRel;
+        const hasDirs = subRel.indexOf('/') >= 0;
+        const target = hasDirs ? subRel : ('00_收件箱/' + subRel);
         const r = FILES.upsertFile(db, {
           projectId: proj.id, path: target, sha256: f.sha256, size: uploadedInfo.size || f.size || 0,
           mime: uploadedInfo.mime || FILES.mimeOf(name), user: su, origin: 'skill',
@@ -1740,17 +1727,19 @@ async function handleApi(req, res, url, user) {
       const placements = [];
       const projectResults = [];
       for (const bucket of buckets.values()) {
-        let treeResult = { cards: [], placements: [] };
-        try {
-          treeResult = TREE.createCardsForFiles({ DB, db, FILES, AI }, {
-            projectId: bucket.project.id, batchId: task.id, files: bucket.entries, user: su, threshold: 0.32,
-            rootTitle: '项目总览：' + bucket.project.name,
-          });
-        } catch (e) { console.error('[skill.commit] tree', e); }
-        (treeResult.cards || []).forEach((c) => cards.push(Object.assign({ projectId: bucket.project.id }, c)));
-        (treeResult.placements || []).forEach((p) => placements.push(Object.assign({ projectId: bucket.project.id }, p)));
-        projectResults.push({ project: bucket.project, cards: (treeResult.cards || []).length, files: (treeResult.placements || []).length });
-        DB.writeAudit(db, { user: su, action: 'skill.upload', projectId: bucket.project.id, after: { taskId: task.id, agent: task.agent, files: (treeResult.placements || []).length } });
+        let cardCount = 0;
+        let fileCount = 0;
+        for (const entry of bucket.entries) {
+          try {
+            const ensured = AI.ensureCardForFile({ DB, db, FILES }, { fileId: entry.fileId, user: su, place: false });
+            if (ensured && ensured.card) { cardCount++; cards.push(Object.assign({ projectId: bucket.project.id }, ensured.card)); }
+            if (ensured && ensured.path) { placements.push({ projectId: bucket.project.id, fileId: ensured.fileId || entry.fileId, path: ensured.path }); }
+            if (!ensured || !ensured.path) placements.push({ projectId: bucket.project.id, fileId: entry.fileId });
+            fileCount++;
+          } catch (e) { console.error('[skill.commit] card', e); }
+        }
+        projectResults.push({ project: bucket.project, cards: cardCount, files: fileCount });
+        DB.writeAudit(db, { user: su, action: 'skill.upload', projectId: bucket.project.id, after: { taskId: task.id, agent: task.agent, files: fileCount } });
         try { PROJECTGIT.snapshot(db, FILES, bucket.project.id, 'agent 上传：' + (mf.taskTitle || task.id), su); } catch (e) {}
       }
       const firstProject = projectResults.length ? projectResults[0].project : null;
@@ -1762,7 +1751,7 @@ async function handleApi(req, res, url, user) {
         .run('done', message, firstProject ? firstProject.id : null, JSON.stringify({ projects: projectResults, cards, placements }), new Date().toISOString(), task.id);
       try {
         const notice = '🤖 本地 agent「' + agentName + '」上传了 ' + placements.length + ' 个文件，' + (multi ? ('已按内容拆成 ' + projectResults.length + ' 个项目') : ('已归入项目「' + (firstProject ? firstProject.name : '') + '」'))
-          + '，生成 ' + cards.length + ' 张卡片（任务号 ' + task.id + '）。可在「文件」和「最近改动」里查看。';
+          + '，生成 ' + cards.length + ' 张卡片（任务号 ' + task.id + '）。目录结构已原样保留，扁平文件在收件箱等待 AI 读内容分类。';
         const admins = db.prepare("SELECT id FROM users WHERE is_root = 1 OR role = 'admin'").all();
         const targets = admins.map((x) => x.id).filter((id) => id !== su.id);
         if (!targets.length && admins.length) targets.push(su.id);
@@ -3836,7 +3825,22 @@ function serveStatic(req, res, url, user) {
     }
     return send(res, 200, html, MIME['.html']);
   }
-  return send(res, 200, fs.readFileSync(file), MIME[ext] || 'application/octet-stream');
+  const buf = fs.readFileSync(file);
+  const mime = MIME[ext] || 'application/octet-stream';
+  const isText = /^text\//i.test(mime) || /^(application\/(javascript|json|xml|svg))/i.test(mime) || ['.js', '.css', '.html', '.svg', '.json', '.md'].indexOf(ext) >= 0;
+  const versioned = !!url.searchParams.get('v');
+  const headers = {
+    'Content-Type': mime,
+    'Cache-Control': versioned ? 'public, max-age=31536000, immutable' : 'no-cache',
+    Vary: 'Accept-Encoding',
+  };
+  let body = buf;
+  if (isText && buf.length > 1024 && /gzip/i.test(String(req.headers['accept-encoding'] || ''))) {
+    try { body = zlib.gzipSync(buf, { level: 6 }); headers['Content-Encoding'] = 'gzip'; } catch (e) {}
+  }
+  headers['Content-Length'] = body.length;
+  res.writeHead(200, headers);
+  return res.end(body);
 }
 
 /* ---------- 本地 Agent（skill）接入：令牌鉴权与文件流 ---------- */

@@ -2235,10 +2235,10 @@ function initSplitters() {
       btn.id = 'pg-reopen';
       btn.textContent = '⟨';
       btn.title = '展开右栏';
-      btn.style.cssText = 'position:fixed;right:0;top:50%;transform:translateY(-50%);width:24px;height:72px;' +
-        'display:flex;align-items:center;justify-content:center;background:#EEF3FA;border:1px solid #D7E1EE;' +
-        'border-right:0;border-radius:10px 0 0 10px;color:#1F3A5F;font-size:14px;cursor:pointer;z-index:9999;' +
-        'box-shadow:-2px 0 10px rgba(16,24,40,.08)';
+      btn.style.cssText = 'position:fixed;right:0;top:50%;transform:translateY(-50%);width:28px;height:76px;' +
+        'display:flex;align-items:center;justify-content:center;background:#1A6BD1;border:0;' +
+        'border-radius:10px 0 0 10px;color:#fff;font-size:16px;font-weight:700;cursor:pointer;z-index:9999;' +
+        'box-shadow:-4px 0 16px rgba(26,107,209,.35)';
       btn.onclick = () => reopen();
       document.body.appendChild(btn);
     }
@@ -6245,9 +6245,10 @@ function fileUploadHere() {
     const batchTitle = '上传：' + (files.length > 1 ? files.length + ' 个文件' : files[0].name);
     let ok = 0, fail = 0, i = 0;
     const entries = [];
+    try { if (window.__PG_UPLOAD_UI__) window.__PG_UPLOAD_UI__.start(files.length); } catch (e) {}
     for (const f of files) {
       i++;
-      toast('上传中 ' + i + '/' + files.length + '：' + f.name);
+      try { if (window.__PG_UPLOAD_UI__) window.__PG_UPLOAD_UI__.update(i - 1, files.length, f.name); } catch (e) {}
       try {
         const r = await fetch('/api/files/upload?project=' + encodeURIComponent(curProject)
           + '&path=' + encodeURIComponent(fjoin(filesState.dir, f.name)), {
@@ -6266,7 +6267,7 @@ function fileUploadHere() {
       }).then((x) => x.json()).catch(() => ({}));
       if (fin.cards && fin.cards.length) toast('已整理成 ' + fin.cards.length + ' 张卡片');
     }
-    toast('上传完成：成功 ' + ok + (fail ? '，失败 ' + fail : ''));
+    try { if (window.__PG_UPLOAD_UI__) window.__PG_UPLOAD_UI__.finish(ok, fail); } catch (e) {}
     renderFiles();
   };
   inp.click();
@@ -8879,6 +8880,7 @@ function initDragMatrix() {
           const batchTitle = '上传：' + (localFiles.length > 1 ? localFiles.length + ' 个文件' : localFiles[0].name);
           let ok = 0;
           const entries = [];
+          try { if (window.__PG_UPLOAD_UI__) window.__PG_UPLOAD_UI__.start(localFiles.length); } catch (e) {}
           for (const f of localFiles) {
             const rel = (f && f._relPath) ? f._relPath : f.name;
             const r = await fetch('/api/files/upload?project=' + encodeURIComponent(curProject) + '&path=' + encodeURIComponent(fjoin(filesState.dir, rel)), {
@@ -8886,6 +8888,7 @@ function initDragMatrix() {
               credentials: 'same-origin', body: f,
             }).then((x) => x.json());
             if (!r.error) { ok++; if (r.file) entries.push({ fileId: r.file.id, mtime: f.lastModified || Date.now(), name: f.name }); }
+            try { if (window.__PG_UPLOAD_UI__) window.__PG_UPLOAD_UI__.update(ok, localFiles.length, f.name); } catch (e) {}
           }
           if (entries.length) {
             const fin = await fetch('/api/files/finalize-batch', {
@@ -8894,15 +8897,18 @@ function initDragMatrix() {
             }).then((x) => x.json()).catch(() => ({}));
             if (fin.cards && fin.cards.length) toast('已按内容整理成 ' + fin.cards.length + ' 张卡片');
           }
-          toast('已放入当前文件夹：' + ok + ' 个文件');
+          try { if (window.__PG_UPLOAD_UI__) window.__PG_UPLOAD_UI__.finish(ok, localFiles.length - ok); } catch (e) {}
           renderFiles();
           try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
         } else if (graphZone) {
           let ok = 0; let lastInfo = '';
+          try { if (window.__PG_UPLOAD_UI__) window.__PG_UPLOAD_UI__.start(localFiles.length); } catch (e) {}
           for (const f of localFiles) {
             const r = await pgAutoUpload(curProject, f);
             if (!r.error) { ok++; lastInfo = '「' + (r.folder || '00_收件箱') + '」' + (r.reason ? '（' + r.reason + '）' : ''); }
+            try { if (window.__PG_UPLOAD_UI__) window.__PG_UPLOAD_UI__.update(ok, localFiles.length, f.name); } catch (e) {}
           }
+          try { if (window.__PG_UPLOAD_UI__) window.__PG_UPLOAD_UI__.finish(ok, localFiles.length - ok); } catch (e) {}
           toast('已放入收件箱：' + ok + ' 个文件，AI 分类中…', 2200);
           try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
           try { if (typeof refreshCanvasState === 'function') refreshCanvasState(); } catch (e) {}
@@ -10266,4 +10272,59 @@ function refreshAfterAi() {
     }
     box.classList.add('hidden');
   };
+})();
+
+
+/* 上传进度遮罩：上传期间显示文件数/当前文件/进度条 */
+(function () {
+  let el = null;
+  function ensure() {
+    if (el && document.body.contains(el)) return el;
+    el = document.createElement('div');
+    el.id = 'pg-upload-ov';
+    el.className = 'pg-upload-ov hidden';
+    el.innerHTML = '<div class="pg-up-box"><span class="pg-up-spin"></span>'
+      + '<div class="pg-up-main"><div class="pg-up-title">正在上传…</div>'
+      + '<div class="pg-up-sub"></div><div class="pg-up-bar"><i></i></div></div></div>';
+    document.body.appendChild(el);
+    return el;
+  }
+  window.__PG_UPLOAD_UI__ = {
+    start: function (total) {
+      const box = ensure();
+      box.classList.remove('hidden');
+      box.querySelector('.pg-up-title').textContent = '正在上传 ' + (total || 1) + ' 个文件…';
+      box.querySelector('.pg-up-sub').textContent = '准备中';
+      box.querySelector('.pg-up-bar i').style.width = '2%';
+    },
+    update: function (done, total, name) {
+      const box = ensure();
+      const pct = Math.max(2, Math.min(96, Math.round((done / (total || 1)) * 100)));
+      box.querySelector('.pg-up-sub').textContent = (name ? name + ' ' : '') + done + ' / ' + (total || 1);
+      box.querySelector('.pg-up-bar i').style.width = pct + '%';
+    },
+    finish: function (ok, fail) {
+      const box = ensure();
+      box.querySelector('.pg-up-title').textContent = '上传完成：成功 ' + (ok || 0) + (fail ? '，失败 ' + fail : '');
+      box.querySelector('.pg-up-bar i').style.width = '100%';
+      setTimeout(function () { box.classList.add('hidden'); }, 1200);
+    },
+    hide: function () { const box = ensure(); box.classList.add('hidden'); },
+  };
+})();
+
+
+/* 上传遮罩样式（由脚本注入，避免额外 CSS 版本依赖） */
+(function () {
+  if (document.getElementById('pg-upload-style')) return;
+  const st = document.createElement('style');
+  st.id = 'pg-upload-style';
+  st.textContent = '.pg-upload-ov{position:fixed;inset:0;z-index:9998;background:rgba(15,23,42,.18);display:flex;align-items:flex-end;justify-content:center;padding-bottom:70px}'
+    + '.pg-upload-ov.hidden{display:none}'
+    + '.pg-up-box{display:flex;gap:12px;align-items:center;background:#16283F;color:#fff;border-radius:14px;padding:14px 18px;min-width:300px;max-width:70vw;box-shadow:0 12px 30px rgba(0,0,0,.3)}'
+    + '.pg-up-spin{width:18px;height:18px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:pgUpSpin .8s linear infinite;flex:0 0 auto}'
+    + '@keyframes pgUpSpin{to{transform:rotate(360deg)}}'
+    + '.pg-up-main{flex:1;min-width:0}.pg-up-title{font-size:13px;font-weight:600}.pg-up-sub{font-size:12px;color:#B9C7D8;margin:2px 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+    + '.pg-up-bar{height:4px;background:rgba(255,255,255,.18);border-radius:3px;overflow:hidden}.pg-up-bar i{display:block;height:100%;width:2%;background:#4FA3FF;border-radius:3px;transition:width .2s}';
+  document.head.appendChild(st);
 })();

@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>项目共知 · 配音与字幕</title>
+<style>
+  :root{--ink:#16283F;--muted:#5B6B7F;--line:#DCE4EE;--blue:#1D4ED8;--bg:#F4F7FB}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.7 "Microsoft YaHei",system-ui,sans-serif}
+  .wrap{max-width:1080px;margin:0 auto;padding:24px 20px 60px}
+  h1{font-size:22px;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 18px}
+  .grid{display:grid;grid-template-columns:1.15fr .85fr;gap:16px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px}
+  label{display:block;font-size:12px;color:var(--muted);margin:8px 0 4px}
+  textarea{width:100%;min-height:260px;border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit;resize:vertical}
+  select,input[type=range]{width:100%}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+  button.primary{background:var(--blue);color:#fff;border-color:var(--blue)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  #status{font-size:12px;color:var(--muted);margin-top:10px;min-height:18px}
+  .segs{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px}
+  .seg{display:flex;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer}
+  .seg:hover{background:#F3F7FD}
+  .seg.on{background:#E8F1FF}
+  .seg .t{color:#7A8798;font-size:12px;min-width:104px;font-variant-numeric:tabular-nums}
+  .seg .x{flex:1}
+  .hint{font-size:12px;color:var(--muted);margin-top:8px}
+  a{color:var(--blue)}
+  @media(max-width:820px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>配音与字幕</h1>
+  <p class="sub">用系统自带的语音朗读文案，按每句实际起止时间生成 SRT / VTT 字幕。建议用 Edge 或 Chrome 打开。</p>
+
+  <div class="grid">
+    <div class="card">
+      <label>文案</label>
+      <textarea id="text"></textarea>
+      <div class="row">
+        <button id="btnBuild">生成分句</button>
+        <button id="btnPlay" class="primary">从头朗读</button>
+        <button id="btnPause" disabled>暂停</button>
+        <button id="btnStop" disabled>停止</button>
+      </div>
+      <div id="status"></div>
+
+      <label>声音（中文）</label>
+      <select id="voice"></select>
+      <label>语速：<span id="rateVal">1.0</span></label>
+      <input id="rate" type="range" min="0.7" max="1.4" step="0.05" value="1">
+      <p class="hint">没有中文声音时，请在系统设置里安装中文语音包；Edge 的“晓晓/云希”效果更好。</p>
+    </div>
+
+    <div class="card">
+      <label>分句与时间轴</label>
+      <div class="segs" id="segs"></div>
+      <div class="row">
+        <button id="btnSrt">导出 SRT</button>
+        <button id="btnVtt">导出 VTT</button>
+        <button id="btnCopy">复制 SRT</button>
+      </div>
+      <p class="hint">字幕时间在朗读后由每句实际起止时间生成；未朗读的句子按字数估算，可先点“从头朗读”再导出。</p>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var DEFAULT_TEXT = '项目共知，团队项目知识库。\n\n' +
+    '它按真实文件夹生成项目地图，层级与目录一致。逐层展开即可了解项目全貌，点文件直接预览，找资料不用再翻本地目录。\n\n' +
+    '选中文件夹或几份文件，就能向 AI 提问。回答只基于所选资料，并标明文件出处；点击出处，回到原文核对。可以继续追问，不必重复背景；关闭页面或更换电脑，对话仍然保留。\n\n' +
+    '新文件拖入页面中部，AI 读取内容后归入相应文件夹。暂时无法判断的，先放进收件箱，系统随后整理，必要时新建文件夹。已知归属的，直接拖到右侧文件区，存入当前文件夹。\n\n' +
+    '文件支持上传、预览、重命名、移动和批量操作。历史版本可查，变更对比列出新增、修改、删除，支持回滚与回收站恢复。\n\n' +
+    '团队按职责分为管理员、可编辑、只读。站内消息可附带文件，一键打开；重要操作留有记录，新成员注册需审核。\n\n' +
+    '可接入本地 AI 助手，产出直接同步进项目；未指定项目时，按说明与文件名判断归属。\n\n' +
+    '项目共知可安装在个人电脑或公司服务器，资料由团队自行保管。\n\n' +
+    '结构清楚，来源可查，资料可用——这就是项目共知。';
+
+  var $ = function (s) { return document.querySelector(s); };
+  var ta = $('#text'), segsBox = $('#segs'), statusEl = $('#status');
+  var voiceSel = $('#voice'), rate = $('#rate'), rateVal = $('#rateVal');
+  var btnBuild = $('#btnBuild'), btnPlay = $('#btnPlay'), btnPause = $('#btnPause'), btnStop = $('#btnStop');
+  var btnSrt = $('#btnSrt'), btnVtt = $('#btnVtt'), btnCopy = $('#btnCopy');
+
+  var saved = localStorage.getItem('pg.voice.script');
+  ta.value = saved || DEFAULT_TEXT;
+  ta.addEventListener('input', function () { localStorage.setItem('pg.voice.script', ta.value); });
+
+  var segs = [];
+  var playing = false, paused = false, current = -1, token = 0;
+
+  function splitSentences(text) {
+    var out = [];
+    String(text || '').replace(/\r\n/g, '\n').split(/\n+/).forEach(function (para) {
+      var parts = para.match(/[^。！？!?；;]+[。！？!?；;]?/g) || [];
+      parts.forEach(function (p) {
+        p = p.trim();
+        if (!p) return;
+        while (p.length > 46) {
+          var cut = p.slice(0, 46);
+          var m = cut.match(/[，,、\s]/g);
+          if (m) {
+            var last = Math.max(cut.lastIndexOf('，'), cut.lastIndexOf(','), cut.lastIndexOf('、'), cut.lastIndexOf(' '));
+            if (last > 20) cut = cut.slice(0, last + 1);
+          }
+          out.push(cut.trim());
+          p = p.slice(cut.length).trim();
+        }
+        if (p) out.push(p);
+      });
+    });
+    return out;
+  }
+
+  function fmt(sec) {
+    if (!isFinite(sec) || sec < 0) sec = 0;
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    var ss = s.toFixed(3);
+    if (Number(ss) < 10) ss = '0' + ss;
+    return (h > 0 ? String(h).padStart(2, '0') + ':' : '') + String(m).padStart(2, '0') + ':' + ss;
+  }
+  function fmtSrt(sec) { return fmt(sec).replace('.', ','); }
+
+  function build() {
+    stopAll();
+    segs = splitSentences(ta.value).map(function (text, i) {
+      var estimate = Math.max(1.6, Math.min(8, text.replace(/\s/g, '').length / 4.2));
+      return { text: text, start: null, end: null, est: estimate };
+    });
+    renderSegs();
+    statusEl.textContent = '已分成 ' + segs.length + ' 句。点“从头朗读”，读完再导出字幕。';
+  }
+
+  function renderSegs() {
+    segsBox.innerHTML = '';
+    segs.forEach(function (s, i) {
+      var row = document.createElement('div');
+      row.className = 'seg' + (i === current ? ' on' : '');
+      row.dataset.i = i;
+      var t = document.createElement('span'); t.className = 't';
+      t.textContent = s.start != null && s.end != null ? (fmt(s.start) + ' → ' + fmt(s.end)) : ('约 ' + s.est.toFixed(1) + 's');
+      var x = document.createElement('span'); x.className = 'x'; x.textContent = s.text;
+      row.appendChild(t); row.appendChild(x);
+      row.onclick = function () { speakOne(i); };
+      segsBox.appendChild(row);
+    });
+  }
+
+  function populateVoices() {
+    var all = speechSynthesis.getVoices() || [];
+    var zh = all.filter(function (v) { return /zh|Chinese|中文|普通话/i.test(v.lang + ' ' + v.name); });
+    var list = zh.length ? zh : all;
+    voiceSel.innerHTML = '';
+    list.forEach(function (v) {
+      var o = document.createElement('option');
+      o.value = v.name;
+      o.textContent = v.name + '（' + v.lang + '）';
+      voiceSel.appendChild(o);
+    });
+    var pref = list.find(function (v) { return /Xiaoxiao|Xiaoyi|Yunxi|Huihui|Kangkang|Google 普通话/i.test(v.name); });
+    if (pref) voiceSel.value = pref.name;
+    if (!list.length) {
+      var o = document.createElement('option');
+      o.textContent = '（系统未提供语音，请安装中文语音包）';
+      voiceSel.appendChild(o);
+    }
+  }
+  speechSynthesis.onvoiceschanged = populateVoices;
+  populateVoices();
+
+  function voiceByName(name) {
+    return (speechSynthesis.getVoices() || []).find(function (v) { return v.name === name; }) || null;
+  }
+
+  function speakOne(i) {
+    if (i < 0 || i >= segs.length) return Promise.resolve();
+    return new Promise(function (resolve) {
+      var s = segs[i];
+      var u = new SpeechSynthesisUtterance(s.text);
+      var v = voiceByName(voiceSel.value);
+      if (v) u.voice = v;
+      u.lang = (v && v.lang) || 'zh-CN';
+      u.rate = Number(rate.value) || 1;
+      var my = ++token;
+      u.onstart = function () {
+        if (my !== token) return;
+        s.start = performance.now() / 1000;
+        current = i; renderSegs();
+      };
+      u.onend = function () {
+        if (my !== token) { resolve(); return; }
+        s.end = performance.now() / 1000;
+        if (s.end <= s.start) s.end = s.start + s.est;
+        renderSegs();
+        resolve();
+      };
+      u.onerror = function () { if (my === token) resolve(); };
+      speechSynthesis.speak(u);
+    });
+  }
+
+  async function playFrom() {
+    if (playing) return;
+    if (!segs.length) build();
+    playing = true; paused = false;
+    btnPlay.disabled = true; btnPause.disabled = false; btnStop.disabled = false;
+    var t0 = performance.now() / 1000;
+    for (var i = 0; i < segs.length; i++) {
+      if (!playing) break;
+      statusEl.textContent = '朗读中：' + (i + 1) + ' / ' + segs.length;
+      if (segs[i].start == null) {
+        // 以整段开始时间为基准，保持单调
+      }
+      await speakOne(i);
+      if (paused) { while (paused && playing) await new Promise(function (r) { setTimeout(r, 120); }); }
+    }
+    playing = false;
+    btnPlay.disabled = false; btnPause.disabled = true; btnStop.disabled = true;
+    if (current >= 0) statusEl.textContent = '朗读完成，可以导出字幕。';
+  }
+
+  function stopAll() {
+    token++;
+    playing = false; paused = false;
+    try { speechSynthesis.cancel(); } catch (e) {}
+    btnPlay.disabled = false; btnPause.disabled = true; btnStop.disabled = true;
+    statusEl.textContent = '';
+    current = -1;
+  }
+
+  btnBuild.onclick = build;
+  btnPlay.onclick = function () { playFrom(); };
+  btnPause.onclick = function () {
+    if (!playing) return;
+    if (!paused) { paused = true; speechSynthesis.pause(); btnPause.textContent = '继续'; }
+    else { paused = false; speechSynthesis.resume(); btnPause.textContent = '暂停'; }
+  };
+  btnStop.onclick = stopAll;
+  rate.oninput = function () { rateVal.textContent = Number(rate.value).toFixed(2); };
+
+  function timeline() {
+    var t = 0;
+    return segs.map(function (s) {
+      var start = s.start != null ? s.start : t;
+      var end = s.end != null ? s.end : start + s.est;
+      if (end <= start) end = start + 0.6;
+      t = end + 0.08;
+      return { text: s.text, start: start, end: end };
+    });
+  }
+
+  function toSrt() {
+    return timeline().map(function (x, i) {
+      return (i + 1) + '\r\n' + fmtSrt(x.start) + ' --> ' + fmtSrt(x.end) + '\r\n' + x.text + '\r\n';
+    }).join('\r\n');
+  }
+  function toVtt() {
+    return 'WEBVTT\r\n\r\n' + timeline().map(function (x, i) {
+      return (i + 1) + '\r\n' + fmt(x.start) + ' --> ' + fmt(x.end) + '\r\n' + x.text + '\r\n';
+    }).join('\r\n');
+  }
+  function download(name, text) {
+    var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 3000);
+  }
+
+  btnSrt.onclick = function () { if (!segs.length) build(); download('项目共知-字幕.srt', toSrt()); };
+  btnVtt.onclick = function () { if (!segs.length) build(); download('项目共知-字幕.vtt', toVtt()); };
+  btnCopy.onclick = async function () {
+    if (!segs.length) build();
+    try { await navigator.clipboard.writeText(toSrt()); statusEl.textContent = 'SRT 已复制到剪贴板。'; }
+    catch (e) { statusEl.textContent = '复制失败，请用“导出 SRT”。'; }
+  };
+
+  build();
+})();
+</script>
+</body>
+</html>

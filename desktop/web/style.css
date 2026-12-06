@@ -2909,3 +2909,29 @@ aside.left.hidden,#right.hidden{display:none !important}
 .pg-inbox-spin{width:13px;height:13px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:pgInboxSpin .8s linear infinite}
 .pg-inbox-status.done .pg-inbox-spin{display:none}
 @keyframes pgInboxSpin{to{transform:rotate(360deg)}}
+
+
+/* 侧栏按钮强化 v17 */
+.pg-float-collapse{position:fixed;top:50%;transform:translateY(-50%);z-index:400;width:26px;height:64px;
+  border:none;border-radius:0 10px 10px 0;background:#1A6BD1;color:#fff;fill:#fff;cursor:pointer;font-size:15px;font-weight:700;
+  box-shadow:0 6px 18px rgba(26,107,209,.38);opacity:1;display:flex;align-items:center;justify-content:center}
+.pg-float-collapse:hover{background:#1558AD;width:30px}
+.pg-float-collapse.left{left:0;border-radius:0 10px 10px 0}
+.pg-float-collapse.right{right:0;border-radius:10px 0 0 10px;background:#1A6BD1}
+.pg-float-collapse.right:hover{background:#1558AD}
+.pg-collapse-btn{width:26px;height:26px;border:1px solid #1A6BD1;background:#1A6BD1;border-radius:7px;color:#fff;
+  cursor:pointer;font-size:13px;font-weight:700;line-height:1;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.pg-collapse-btn:hover{background:#1558AD;border-color:#1558AD;color:#fff}
+.brand .pg-collapse-btn{width:22px;height:22px;background:#fff;color:#1A6BD1;border-color:#fff}
+
+
+/* 侧栏按钮 v20：实际元素 pgst-edge/pgst-collapse-btn */
+.pgst-edge{width:28px;height:74px;border:0;background:#1A6BD1;color:#fff;font-size:17px;font-weight:700;
+  box-shadow:0 6px 18px rgba(26,107,209,.4);opacity:1;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.pgst-edge:hover{background:#1558AD;color:#fff;width:32px}
+.pgst-edge-left{left:0;border-radius:0 12px 12px 0}
+.pgst-edge-right{right:0;border-radius:12px 0 0 12px}
+.pgst-collapse-btn{width:26px;height:26px;border:1px solid #1A6BD1;background:#1A6BD1;color:#fff;border-radius:7px;font-size:13px;font-weight:700}
+.pgst-collapse-btn:hover{background:#1558AD;border-color:#1558AD;color:#fff}
+.brand .pgst-collapse-btn{background:#fff;border-color:#fff;color:#1A6BD1}
+.brand .pgst-collapse-btn:hover{background:#EAF3FF;border-color:#EAF3FF;color:#1A6BD1}
