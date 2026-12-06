@@ -6106,6 +6106,38 @@ async function renderFiles() {
       if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
       row.classList.remove('drop-hot');
     });
+    row.addEventListener('drop', async (e) => {
+      const txt = String((e.dataTransfer && e.dataTransfer.getData('text/plain')) || '');
+      if (txt.indexOf('pgfile:') !== 0 && txt.indexOf('pgfiles:') !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
+      row.classList.remove('drop-hot');
+      const paths = [];
+      if (txt.indexOf('pgfile:') === 0) {
+        const parts = txt.split(':'); const fid = parts[1] || ''; const p = parts.slice(2).join(':');
+        const base = p.indexOf('/') >= 0 ? p.slice(p.lastIndexOf('/') + 1) : p;
+        paths.push({ id: fid, to: (dir.path ? dir.path + '/' : '') + base });
+      } else {
+        txt.slice('pgfiles:'.length).split(';;').forEach(function (x) {
+          const i = x.indexOf('|'); if (i < 0) return;
+          const fid = x.slice(0, i); const p = x.slice(i + 1);
+          const base = p.indexOf('/') >= 0 ? p.slice(p.lastIndexOf('/') + 1) : p;
+          paths.push({ id: fid, to: (dir.path ? dir.path + '/' : '') + base });
+        });
+      }
+      let ok = 0;
+      for (const it of paths) {
+        const r2 = await fetch('/api/files/' + encodeURIComponent(it.id), {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin', body: JSON.stringify({ path: it.to }),
+        }).then((x) => x.json()).catch(() => ({}));
+        if (!r2.error) ok++;
+      }
+      toast('已移动 ' + ok + ' 个文件到「' + dir.name + '」');
+      renderFiles();
+      try { if (window.renderFolderTree) renderFolderTree(true); } catch (e2) {}
+    });
     body.appendChild(row);
   });
 
@@ -7496,6 +7528,7 @@ function showFileMenu(x, y, f) {
     if (r.error) return toast(r.error);
     toast('已改名');
     renderFiles();
+    try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
   });
   item('历史版本', async () => {
     const d2 = await fetch('/api/files/' + encodeURIComponent(f.id), { credentials: 'same-origin' }).then((x) => x.json());
@@ -7515,6 +7548,7 @@ function showFileMenu(x, y, f) {
     if (r.error) return toast(r.error);
     toast('已移到回收站');
     renderFiles();
+    try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
   }, true);
 
   document.body.appendChild(m);
@@ -8397,28 +8431,8 @@ async function paintMsgThread(box, wrap) {
     try { ta.setSelectionRange(pos, pos); } catch (e) {}
     ta.dispatchEvent(new Event('input'));
     ta.focus();
-    paintPending();
   };
   window.__PG_MSG_ADD_REF__ = addMsgFileRef;
-  const origPaintPending = paintPending;
-  paintPending = function () {
-    origPaintPending();
-    const box = bar.querySelector('#msg-pending');
-    if (!box) return;
-    const refs = window.__PG_MSG_REFS__ || [];
-    refs.forEach(function (r, i) {
-      const el2 = document.createElement('span');
-      el2.className = 'msg-pend ref';
-      el2.innerHTML = '<b>@' + esc2(r.name) + '</b><button data-rx="' + i + '">×</button>';
-      el2.querySelector('[data-rx]').onclick = function () {
-        refs.splice(i, 1);
-        const tk = '@' + r.name + ' ';
-        ta.value = ta.value.split(tk).join('');
-        paintPending();
-      };
-      box.appendChild(el2);
-    });
-  };
   bar.querySelector('#msg-attach').onclick = () => bar.querySelector('#msg-file').click();
   bar.querySelector('#msg-file').onchange = (e) => { addLocalFiles(e.target.files); e.target.value = ''; };
   bar.querySelector('.msg-sendrow').addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); });
@@ -8431,7 +8445,7 @@ async function paintMsgThread(box, wrap) {
   const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(132, Math.max(34, ta.scrollHeight)) + 'px'; };
   ta.addEventListener('input', grow); setTimeout(grow, 30);
   const send = async () => {
-    const body = ta.value.trim();
+    let body = ta.value.trim();
     const has = pending.length > 0;
     const refs2 = window.__PG_MSG_REFS__ || [];
     refs2.forEach(function (r) { body = body.split('@' + r.name).join('[[file:' + r.id + '|' + r.name + ']]'); });
@@ -8769,8 +8783,16 @@ function initDragMatrix() {
     const msgZone0 = e.target.closest && e.target.closest('#pv-body');
     const messagesOpen0 = tabList.some((t) => t.key === activeTab && t.kind === 'page' && t.page === 'messages');
     clearGlow();
-    if (filesZone0) { const el = document.getElementById('files'); if (el) el.classList.add('pg-drop-glow'); showHint('松手：放入当前文件夹，并自动建卡', el); }
-    else if (graphZone0) { const el = document.getElementById('stage') || e.target.closest('#c'); if (el) el.classList.add('pg-drop-glow'); showHint('松手：交给 AI 自动落位并建卡', el); }
+    const msgsOpenNow = tabList.some((t) => t.key === activeTab && t.kind === 'page' && t.page === 'messages');
+    if (msgsOpenNow && (filesZone0 || graphZone0 || msgZone0)) {
+      const el = document.getElementById('pv-body') || document.getElementById('stage');
+      if (el) el.classList.add('pg-drop-glow');
+      showHint('松手：发送给聊天对象', el);
+    } else if (filesZone0) {
+      const el = document.getElementById('files'); if (el) el.classList.add('pg-drop-glow');
+      const dirRow = e.target.closest && e.target.closest('.fb-row.fb-dir');
+      showHint(dirRow ? ('松手：移入「' + (dirRow.querySelector('.fb-name') || {}).textContent + '」') : '松手：放入当前文件夹', el);
+    } else if (graphZone0) { const el = document.getElementById('stage') || e.target.closest('#c'); if (el) el.classList.add('pg-drop-glow'); showHint('松手：交给 AI 自动落位并建卡', el); }
     else if (msgZone0 && messagesOpen0) { const el = document.getElementById('pv-body'); if (el) el.classList.add('pg-drop-glow'); showHint('松手：暂存到聊天输入框，等待发送', el); }
     else if (hoverTabTimer === null) showHint(null);
   });

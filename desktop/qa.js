@@ -35,6 +35,7 @@ const OCR_SESSION = require('crypto').randomUUID();
 
 function isOpenCode(base) { return /opencode\.ai/i.test(String(base || '')); }
 function isLocalBase(base) { return /localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|:11434|ollama/i.test(String(base || '')); }
+function modelConfigured() { try { return modelEnabled(config()); } catch (e) { return false; } }
 function modelEnabled(cfg) { return !!(cfg && (cfg.apiKey || isLocalBase(cfg.baseURL))); }
 function authHeaders(cfg) {
   const h = { 'Content-Type': 'application/json' };

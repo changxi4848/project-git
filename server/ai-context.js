@@ -934,9 +934,14 @@ function create(deps) {
 
     let result = null;
     let failure = null;
+    if (qa && typeof qa.modelConfigured === 'function' && !qa.modelConfigured()) {
+      result = { ok: true, answer: '还没有接入模型 API：请先在「设置 → 模型与 Key」里配置模型 Key，然后重新提问。', citations: [], trace: [], mode: '未接入 API', primaryRef: null };
+      emit({ type: 'delta', text: result.answer });
+    }
     try {
-      result = await callModel(question, ctx, model, refs, emit);
+      if (!result) result = await callModel(question, ctx, model, refs, emit);
     } catch (e0) {
+      if (result) { /* 未接 API：直接返回提示，不做模型兜底 */ }
       let err = normalizeModelError(e0);
       if (!err.contextOverflow) {
         // 模型不可用（Key 失效/429/5xx 等）：有证据就走离线证据回答，不把错误抛给用户
