@@ -1761,10 +1761,8 @@ async function handleApi(req, res, url, user) {
       try {
         const notice = '🤖 本地 agent「' + agentName + '」上传了 ' + placements.length + ' 个文件，' + (multi ? ('已按内容拆成 ' + projectResults.length + ' 个项目') : ('已归入项目「' + (firstProject ? firstProject.name : '') + '」'))
           + '，生成 ' + cards.length + ' 张卡片（任务号 ' + task.id + '）。目录结构已原样保留，扁平文件在收件箱等待 AI 读内容分类。';
-        const admins = db.prepare("SELECT id FROM users WHERE is_root = 1 OR role = 'admin'").all();
-        const targets = admins.map((x) => x.id).filter((id) => id !== su.id);
-        if (!targets.length && admins.length) targets.push(su.id);
-        targets.forEach((toId) => { try { AUTH.sendMessage(db, su, toId, notice, []); } catch (e) {} });
+        /* 本地 agent 上传只写审计/回执，不再发站内消息（避免像"别人发消息"打扰） */
+        DB.writeAudit(db, { user: su, action: 'skill.upload_notice', projectId: firstProject ? firstProject.id : null, after: { taskId: task.id, text: notice } });
       } catch (e) {}
       return sendJson(res, 200, {
         ok: true, status: 'done', taskId: task.id, message,
