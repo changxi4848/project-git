@@ -2880,3 +2880,15 @@ aside.left.hidden,#right.hidden{display:none !important}
 .md-body table.md-table{border-collapse:collapse;margin:6px 0;font-size:12px;width:100%}
 .md-body table.md-table th,.md-body table.md-table td{border:1px solid #DCE4EE;padding:4px 8px;text-align:left}
 .md-body table.md-table th{background:#F3F7FC;font-weight:600}
+
+
+/* 版本对比 v106 */
+.gh-diff{margin:2px 0 8px 56px;border:1px solid #D9E2EC;border-radius:8px;background:#FBFDFF;padding:8px 10px;font-size:12px}
+.gh-diff-head{color:#526175;margin-bottom:6px}
+.gh-diff-g{margin:4px 0}
+.gh-diff-g b{display:inline-block;margin-right:6px;font-size:11px;padding:0 5px;border-radius:5px}
+.gh-diff-g b.add{background:#E7F7EE;color:#1F8A4C}
+.gh-diff-g b.mod{background:#FFF4E0;color:#A66A00}
+.gh-diff-g b.del{background:#FDECEC;color:#B5372F}
+.gh-diff-p{display:block;color:#3A4654;padding:1px 0 1px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gh-diff-host{display:block}

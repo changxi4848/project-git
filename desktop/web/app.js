@@ -8603,8 +8603,14 @@ async function showProjectHistory() {
       + '<span class="gh-main"><b>' + esc2(it.message || '') + '</b>'
       + '<span class="gh-meta">' + esc2(it.author || '-') + ' · ' + esc2(String(it.at || '').replace('T', ' ').slice(0, 16))
       + ' · ' + (it.files || 0) + ' 个文件' + (i === 0 ? ' · 当前' : '') + '</span></span>'
+      + '<button class="btn ghost small" data-diff="' + esc2(it.hash) + '">变更</button>'
       + (i === 0 ? '' : '<button class="btn ghost small" data-h="' + esc2(it.hash) + '">回退</button>');
     list.appendChild(row);
+    const host = document.createElement('div');
+    host.className = 'gh-diff-host';
+    list.appendChild(host);
+    const db0 = row.querySelector('[data-diff]');
+    if (db0) db0.onclick = () => loadCommitDiff(db0.getAttribute('data-diff'), host);
     const b = row.querySelector('[data-h]');
     if (b) b.onclick = async () => {
       if (!confirm('回退到这个版本？当前文件夹内容会被替换（回退本身也会记成一个新版本）。')) return;
@@ -9973,3 +9979,34 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
   install();
   window.addEventListener('load', install);
 })();
+
+
+/* 简单版本对比：对比该版本与其父版本的文件变更 */
+async function loadCommitDiff(hash, host) {
+  if (!host) return;
+  if (host.dataset.open === '1') { host.dataset.open = '0'; host.innerHTML = ''; return; }
+  host.dataset.open = '1';
+  host.innerHTML = '<div class="pg-tip">加载中…</div>';
+  try {
+    const d = await fetch('/api/projects/' + encodeURIComponent(curProject) + '/git/diff?hash=' + encodeURIComponent(hash), { credentials: 'same-origin' }).then((r) => r.json());
+    if (d.error) throw new Error(d.error);
+    const groups = [
+      ['新增', d.added || [], 'add'],
+      ['修改', d.modified || [], 'mod'],
+      ['删除', d.removed || [], 'del'],
+    ];
+    const total = groups.reduce((s, g) => s + g[1].length, 0);
+    let html = '<div class="gh-diff"><div class="gh-diff-head">与上一版相比：新增 ' + (d.added || []).length + ' · 修改 ' + (d.modified || []).length + ' · 删除 ' + (d.removed || []).length + '</div>';
+    if (!total) html += '<div class="pg-tip">这个版本与上一版没有文件变化</div>';
+    groups.forEach((g) => {
+      if (!g[1].length) return;
+      html += '<div class="gh-diff-g"><b class="' + g[2] + '">' + g[0] + ' ' + g[1].length + '</b>';
+      html += g[1].slice(0, 40).map((p) => '<span class="gh-diff-p">' + esc2(p) + '</span>').join('');
+      html += '</div>';
+    });
+    html += '</div>';
+    host.innerHTML = html;
+  } catch (e) {
+    host.innerHTML = '<div class="pg-tip">对比失败：' + esc2(e.message || e) + '</div>';
+  }
+}

@@ -78,6 +78,25 @@ function getCommit(db, projectId, id) {
   return db.prepare('SELECT * FROM pg_commits WHERE project_id = ? AND id = ?').get(projectId, id) || null;
 }
 
+function diff(db, projectId, id) {
+  ensure(db);
+  const c = getCommit(db, projectId, id);
+  if (!c) return { error: '版本不存在' };
+  const parent = c.parent ? getCommit(db, projectId, c.parent) : null;
+  const cur = JSON.parse(c.files_json || '[]');
+  const prev = parent ? JSON.parse(parent.files_json || '[]') : [];
+  const prevMap = new Map(prev.map((x) => [x.path, x]));
+  const curMap = new Map(cur.map((x) => [x.path, x]));
+  const added = cur.filter((x) => !prevMap.has(x.path)).map((x) => x.path);
+  const removed = prev.filter((x) => !curMap.has(x.path)).map((x) => x.path);
+  const modified = cur.filter((x) => {
+    const p = prevMap.get(x.path);
+    return p && (p.sha !== x.sha || p.url !== x.url);
+  }).map((x) => x.path);
+  return { hash: c.id, parent: c.parent, message: c.message, at: c.created_at, added, removed, modified,
+    counts: { added: added.length, removed: removed.length, modified: modified.length } };
+}
+
 function restore(db, FILES, projectId, id, user) {
   ensure(db);
   const commit = getCommit(db, projectId, id);
@@ -115,4 +134,4 @@ function restore(db, FILES, projectId, id, user) {
   return { ok: true, hash: id, added, updated, removed, skipped, missing, commit: after };
 }
 
-module.exports = { init, ensure, snapshot, log, restore, head, getCommit };
+module.exports = { init, ensure, snapshot, log, restore, head, getCommit , diff };
