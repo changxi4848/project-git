@@ -9152,7 +9152,7 @@ function ftPaint3Inner() {
       c.__renderExpanded = ftExpanded(c, depth);
       if (c.__renderExpanded) placeBoxFrom(c, bx + BOX.W, ry - (oldScroll[bid] || 0) + BOX.ROW / 2, depth + 1);
     });
-    fs0.forEach((f) => { frows.push({ file: f, x: bx, y: cur, w: BOX.W, h: BOX.ROW, visible: true, box: bid }); cur += BOX.ROW; });
+    fs0.forEach((f) => { frows.push({ file: f, x: bx, y: cur, w: BOX.W, h: BOX.ROW, visible: true, box: bid, depth: depth }); cur += BOX.ROW; });
   }
   minTop = Math.min(minTop, rootY);
   const shift = minTop < 24 ? (24 - minTop) : 0;
@@ -9185,7 +9185,7 @@ function ftPaint3Inner() {
     const ext = (r.file.name.split('.').pop() || '').toLowerCase();
     const cls = /^(md|markdown)$/.test(ext) ? 'md' : /^(csv|xlsx|xls)$/.test(ext) ? 'csv' : /^(json|xml|yml|yaml)$/.test(ext) ? 'json'
       : /^(png|jpg|jpeg|gif|webp|svg)$/.test(ext) ? 'img' : /^(pdf)$/.test(ext) ? 'pdf' : /^(doc|docx)$/.test(ext) ? 'doc' : /^(js|ts|py|go|java|sh|ps1|sql)$/.test(ext) ? 'code' : 'txt';
-    return '<div class="ft3-row ft3-filerow' + (__ftFileFocus === r.file.id ? ' on' : '') + '" data-file="' + ftEsc(r.file.id) + '" title="' + ftEsc(r.file.path) + '" style="left:0;top:' + (r.y - boxTop) + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
+    return '<div class="ft3-row ft3-filerow' + (__ftFileFocus === r.file.id ? ' on' : '') + '" data-file="' + ftEsc(r.file.id) + '" data-depth="' + (r.depth || 1) + '" title="' + ftEsc(r.file.path) + '" style="left:0;top:' + (r.y - boxTop) + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
       + '<span class="ft3-chev empty"></span><span class="ft3-ficon ' + (isLink ? 'link' : cls) + '">' + (isLink ? '🔗' : ftEsc(ext.slice(0, 4))) + '</span><span class="ft3-name">' + ftEsc(r.file.name) + '</span><span class="ft3-dot' + (r.file.parseable ? ' ok' : '') + '"></span></div>';
   }
   let boxesHtml = boxes.map((b) => {
@@ -9288,6 +9288,12 @@ function ftBindRows() {
       stage.querySelectorAll('.ft3-filerow').forEach((x) => x.classList.remove('on'));
       fr.classList.add('on');
       __ftFileFocus = hit.id;
+      const fd = parseInt(fr.getAttribute('data-depth') || '1', 10);
+      const oldFocusId = __ftLevelFocus[fd];
+      if (oldFocusId) {
+        __ftCollapsed[oldFocusId] = true;
+        delete __ftLevelFocus[fd];
+      }
       const ref = { id: hit.id, title: hit.name, type: 'file', path: hit.path };
       if (multi) {
         const i = __ftPicked.findIndex((x) => x.id === hit.id);
@@ -9320,6 +9326,7 @@ function ftBindRows() {
     }
     __ftCollapsed[nd.id] = opening ? false : true;
     __ftSelected = nd.id;
+    __ftFileFocus = '';
     if (opening) __ftLevelFocus[depthOf(nd)] = nd.id;
     else delete __ftLevelFocus[depthOf(nd)];
     const ref = { id: nd.id, title: nd.title, type: 'folder' };
