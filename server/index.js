@@ -1661,22 +1661,16 @@ async function handleApi(req, res, url, user) {
         return hit;
       }
 
-      /* 解析文件：payload/<顶层目录>/... 有多个顶层目录时，每个目录就是一个项目 */
+      /* 解析文件：一次上传视为一个项目，内部目录结构原样保留 */
       const parsed = [];
       for (const f of mf.files || []) {
         const rel = skillSafeRel(f.path);
         if (!rel) continue;
         const segs = rel.split('/');
-        parsed.push({ f, rel, segs, top: segs.length > 1 ? segs[0] : '', name: segs[segs.length - 1] });
+        parsed.push({ f, rel, segs, name: segs[segs.length - 1] });
       }
-      const tops = Array.from(new Set(parsed.map((x) => x.top).filter(Boolean)));
-      const multi = tops.length > 1;
-      const buckets = new Map(); // key → { project, entries }
-      if (multi) {
-        for (const top of tops) {
-          buckets.set(top, { project: findOrCreateProject(top, 'agent 上传按目录自动拆分：' + (mf.summary || mf.taskTitle || '')), entries: [] });
-        }
-      } else {
+      const buckets = new Map();
+      (function () {
         let proj = null;
         const hint = String(mf.projectHint || '').trim();
         if (hint) {
@@ -1684,25 +1678,24 @@ async function handleApi(req, res, url, user) {
           if (!proj) proj = db.prepare('SELECT id, name FROM projects WHERE name LIKE ? ORDER BY length(name) LIMIT 1').get('%' + hint + '%');
         }
         if (!proj) {
-          /* 没指定项目：为这次上传新建一个专属项目，名字来自标题/顶层目录，说明来自 note/summary */
-          const rawTitle = String(mf.taskTitle || '').replace(/^(上传|同步|历史导入)[：:]s*/, '').trim();
-          const autoName = (rawTitle || (tops.length === 1 ? tops[0] : '') || '本地 Agent 上传').slice(0, 40);
+          /* 没指定项目：为这次上传新建一个专属项目，名字来自标题，说明来自 note/summary */
+          const rawTitle = String(mf.taskTitle || '').replace(/^(上传|同步|历史导入)[：:]\s*/, '').trim();
+          const autoName = (rawTitle || '本地 Agent 上传').slice(0, 40);
           const autoDesc = String(mf.instruction || mf.summary || '').slice(0, 300);
           proj = findOrCreateProject(autoName, autoDesc || ('本地 Agent 上传：' + autoName));
           DB.writeAudit(db, { user: su, action: 'skill.project_created', projectId: proj.id, after: { taskId: task.id, name: autoName } });
         }
-        buckets.set('', { project: proj, entries: [], stripTop: !hint && tops.length === 1, top: tops[0] });
-      }
-
+        buckets.set('', { project: proj, entries: [] });
+      })();
+      const multi = false; // 兼容后续文案：上传永远只有一个项目
       for (const item of parsed) {
         const { f, rel, segs, top, name } = item;
         const bucket = buckets.get(multi ? top : '');
         if (!bucket) continue;
         const proj = bucket.project;
-        const subRel = (multi || (bucket.stripTop && segs.length > 1)) ? segs.slice(1).join('/') : rel;
         const uploadedInfo = uploaded[rel] || {};
-        const hasDirs = subRel.indexOf('/') >= 0;
-        const target = hasDirs ? subRel : ('00_收件箱/' + subRel);
+        const hasDirs = rel.indexOf('/') >= 0;
+        const target = hasDirs ? rel : ('00_收件箱/' + rel);
         const r = FILES.upsertFile(db, {
           projectId: proj.id, path: target, sha256: f.sha256, size: uploadedInfo.size || f.size || 0,
           mime: uploadedInfo.mime || FILES.mimeOf(name), user: su, origin: 'skill',

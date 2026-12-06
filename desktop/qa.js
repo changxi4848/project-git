@@ -988,11 +988,10 @@ async function classifyFile(opts) {
   const imageBase64 = opts.imageBase64 ? String(opts.imageBase64) : '';
   const mime = String(opts.mime || 'image/png');
   const folders = Array.isArray(opts.folders) ? opts.folders.slice(0, 80) : [];
-  if (!folders.length) return null;
   if (!text.trim() && !imageBase64) return null;
 
   const sys = '你是项目文件整理助手。根据文件内容（文字或图片），优先从给定文件夹列表中选一个最合适的；如果确实没有合适的，可以提议一个新的文件夹路径。只输出 JSON：{"folder":"文件夹路径","reason":"一句话理由","new":true或false}。不要输出任何其他文字。';
-  const userText = '文件名：' + name + '\n\n可选文件夹：\n' + folders.join('\n') + (text.trim() ? ('\n\n文件内容：\n' + text) : '\n\n（这是一个图片文件，请根据图片内容和文件名判断）');
+  const userText = '文件名：' + name + '\n\n现有文件夹（可以为空，也可以新建）：\n' + (folders.length ? folders.join('\n') : '（暂无）') + (text.trim() ? ('\n\n文件内容：\n' + text) : '\n\n（这是一个图片文件，请根据图片内容和文件名判断）');
   function buildMessages(withImage) {
     const content = withImage
       ? [{ type: 'text', text: userText }, { type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + imageBase64 } }]

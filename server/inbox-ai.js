@@ -34,6 +34,24 @@ function start(opts) {
     } catch (e) { return ''; }
   }
 
+  function canonFolder(raw, name) {
+    const s2 = (String(raw || '') + ' ' + String(name || '')).toLowerCase();
+    const rules = [
+      [/(会议|纪要|评审|例会|周会|meeting|minutes)/i, '会议'],
+      [/(需求|验收|prd|用户故事|产品需求|requirement)/i, '需求'],
+      [/(设计|交互|视觉|原型|ui|ux|design)/i, '设计'],
+      [/(测试|用例|质量|缺陷|bug|qa|test)/i, '测试'],
+      [/(数据|周报|月报|报表|指标|复盘|看板|data|report)/i, '数据'],
+      [/(合同|报价|付款|发票|财务|预算|invoice|finance)/i, '财务'],
+      [/(交付|终版|素材|验收单|deliverable)/i, '交付'],
+      [/(运营|活动|投放|媒介|渠道|marketing)/i, '运营'],
+    ];
+    for (const r of rules) { if (r[0].test(s2)) return r[1]; }
+    const t = String(raw || '').trim().replace(/^[\/]+|[\/]+$/g, '');
+    if (t && t.length <= 12 && !/\.[a-z0-9]{2,5}$/i.test(t)) return t;
+    return '';
+  }
+
   async function tick() {
     if (state.running) return;
     state.running = true;
@@ -42,8 +60,7 @@ function start(opts) {
       const projects = db.prepare('SELECT id FROM projects').all();
       for (const p of projects) {
         const folders = foldersOf(p.id);
-        if (!folders.length) continue;
-        const inboxFiles = db.prepare("SELECT * FROM files WHERE project_id = ? AND deleted_at IS NULL AND path LIKE ? ORDER BY created_at LIMIT 3")
+        const inboxFiles = db.prepare("SELECT * FROM files WHERE project_id = ? AND deleted_at IS NULL AND path LIKE ? ORDER BY created_at LIMIT 6")
           .all(p.id, INBOX + '/%');
         state.pending = (state.pending || 0) + inboxFiles.length;
         for (const f of inboxFiles) {
@@ -114,10 +131,26 @@ function start(opts) {
           let decision = null;
           try { decision = await qa.classifyFile({ name: f.name, text: text, folders: folders }); } catch (e) {}
           if (!decision || !decision.folder || decision.folder === INBOX) {
-            mark('skipped', decision && decision.reason ? decision.reason : 'AI 无法确定归属');
-            continue;
+            /* 模型没给出结果时，按文件名兜底归类，最后才进 99_其他 */
+            const nm = String(f.name || '');
+            const rules = [
+              [/(会议|纪要|评审|例会|周会)/, '会议'],
+              [/(测试|用例|质量|缺陷|bug)/i, '测试'],
+              [/(需求|验收|prd|用户故事)/i, '需求'],
+              [/(设计|交互|视觉|原型)/, '设计'],
+              [/(数据|周报|月报|报表|指标|复盘)/, '数据'],
+              [/(合同|报价|付款|发票|财务|预算)/, '财务'],
+              [/(交付|终版|素材)/, '交付'],
+            ];
+            let fb = '';
+            for (const r of rules) { if (r[0].test(nm)) { fb = r[1]; break; } }
+            if (!fb) {
+              mark('skipped', 'AI 无法确定归属，暂存收件箱');
+              continue;
+            }
+            decision = { folder: fb, reason: 'AI 未返回结果，按文件名暂归「' + fb + '」' };
           }
-          let targetFolder = String(decision.folder).replace(/^\/+|\/+$/g, '');
+          let targetFolder = canonFolder(decision.folder, f.name);
           if (!targetFolder || targetFolder.indexOf('..') >= 0) targetFolder = '';
           if (targetFolder && folders.indexOf(targetFolder) < 0) {
             /* AI 认为需要新文件夹：创建后再放进去 */
@@ -145,7 +178,7 @@ function start(opts) {
     state.running = false;
   }
 
-  setInterval(tick, 12000);
+  setInterval(tick, 10000);
   setTimeout(tick, 2500);
   return { state: state, tick: tick };
 }
