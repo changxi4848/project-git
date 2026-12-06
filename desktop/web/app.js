@@ -9049,6 +9049,20 @@ let __ftSavedScrolls = {};
 function ftPaint3() {
   const stage = document.getElementById('ft-stage3');
   if (!stage) return;
+  try { ftPaint3Inner(); } catch (e) {
+    const host = document.getElementById('struct-view');
+    if (host) {
+      const box = document.createElement('div');
+      box.style.cssText = 'position:absolute;left:12px;bottom:12px;z-index:99;background:#FEF2F2;border:1px solid #FCA5A5;color:#991B1B;padding:8px 10px;border-radius:8px;font-size:12px;max-width:60%';
+      box.textContent = '结构图渲染出错：' + String(e && e.message || e);
+      host.appendChild(box);
+    }
+    console.error('[structure] paint', e);
+  }
+}
+function ftPaint3Inner() {
+  const stage = document.getElementById('ft-stage3');
+  if (!stage) return;
   // 记录每个盒子当前滚动位置，重绘后还原，避免展开时跳回顶部
   const oldScroll = {};
   stage.querySelectorAll('.ft3-box.scroll').forEach((b) => { oldScroll[b.getAttribute('data-key')] = b.scrollTop; });
@@ -9097,7 +9111,7 @@ function ftPaint3() {
   let cur = firstBoxY + BOX.PAD;
   kids.forEach((c) => {
     const rowY = cur;
-    rows.push({ node: c, x: boxX, y: rowY, w: BOX.W, h: BOX.ROW, depth: 1, visible: true, box: 'box:root' });
+    rows.push({ node: c, x: boxX, y: rowY, w: BOX.W, h: BOX.ROW, depth: 1, visible: true, box: 'box:root', branch: c.__renderExpanded });
     cur += BOX.ROW;
     c.__renderExpanded = ftExpanded(c, 1);
     if (c.__renderExpanded) placeBoxFrom(c, boxX + BOX.W, rowY - (oldScroll['box:root'] || 0) + BOX.ROW / 2, 2);
@@ -9121,7 +9135,7 @@ function ftPaint3() {
     let cur = by + BOX.PAD;
     ks.forEach((c) => {
       const ry = cur;
-      rows.push({ node: c, x: bx, y: ry, w: BOX.W, h: BOX.ROW, depth: depth, visible: true, box: bid });
+      rows.push({ node: c, x: bx, y: ry, w: BOX.W, h: BOX.ROW, depth: depth, visible: true, box: bid, branch: c.__renderExpanded });
       cur += BOX.ROW;
       c.__renderExpanded = ftExpanded(c, depth);
       if (c.__renderExpanded) placeBoxFrom(c, bx + BOX.W, ry - (oldScroll[bid] || 0) + BOX.ROW / 2, depth + 1);
@@ -9147,7 +9161,7 @@ function ftPaint3() {
     const node = r.node;
     const hasKids = (node.children || []).length > 0;
     const exp = node.__renderExpanded;
-    return '<div class="ft3-row' + (__ftSelected === node.id ? ' on' : '') + '" data-id="' + ftEsc(node.id) + '" style="left:0;top:' + (r.y - boxTop) + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
+    return '<div class="ft3-row' + (__ftSelected === node.id ? ' on' : '') + (r.branch ? ' branch' : '') + '" data-id="' + ftEsc(node.id) + '" style="left:0;top:' + (r.y - boxTop) + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
       + '<span class="ft3-chev' + (hasKids ? '' : ' empty') + '" data-nav="1">' + (hasKids ? (exp ? '▾' : '▸') : '') + '</span>'
       + '<span class="ft3-folder"></span><span class="ft3-name" title="' + ftEsc(node.title) + '">' + ftEsc(node.title) + '</span>'
       + '<span class="ft3-cnt">' + (node.counts ? node.counts.total : '') + '</span>'
@@ -9402,3 +9416,31 @@ function ftRedrawEdges() {
   });
   svg.innerHTML = ds.map((d) => '<path d="' + d + '"/>').join('');
 }
+
+
+/* 左右栏收起按钮 */
+(function () {
+  if (window.__PG_RAIL_BTN__) return;
+  window.__PG_RAIL_BTN__ = 1;
+  function mk(id, txt, side) {
+    const b = document.createElement('button');
+    b.id = id; b.textContent = txt;
+    b.style.cssText = 'position:fixed;top:50%;' + side + ':0;transform:translateY(-50%);z-index:200;width:18px;height:46px;'
+      + 'border:1px solid #D8E1EB;background:#fff;color:#526175;cursor:pointer;font-size:12px;padding:0;border-radius:' + (side === 'left' ? '0 8px 8px 0' : '8px 0 0 8px');
+    document.body.appendChild(b);
+    return b;
+  }
+  const left = mk('pg-rail-toggle', '⟨', 'left');
+  const right = mk('pg-right-toggle', '⟩', 'right');
+  left.onclick = () => {
+    const rail = document.querySelector('.rail') || document.getElementById('rail');
+    if (!rail) return;
+    rail.classList.toggle('hidden');
+    left.style.left = rail.classList.contains('hidden') ? '0' : '';
+  };
+  right.onclick = () => {
+    const rp = document.getElementById('right');
+    if (!rp) return;
+    rp.classList.toggle('hidden');
+  };
+})();

@@ -3146,3 +3146,10 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 
 /* 展开/横向移动过渡 v86 */
 #ft-stage3{transition:none !important}
+
+
+/* 结构图分支选中 + 侧栏隐藏 v88 */
+.ft3-row.branch{background:#EEF4FB;box-shadow:inset 0 0 0 1.5px #C7DBF3}
+.ft3-row.branch .ft3-name{font-weight:700}
+.rail.hidden,#rail.hidden{display:none !important}
+#right.hidden{display:none !important}
