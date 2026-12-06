@@ -9421,26 +9421,31 @@ function ftRedrawEdges() {
 }
 
 
-/* 左右栏收起按钮（放在面板标题栏内） */
+/* 左右栏收起按钮（放在顶部标签栏，始终可见） */
 (function () {
   if (window.__PG_RAIL_BTN__) return;
   window.__PG_RAIL_BTN__ = 1;
-  function btn(txt, title) {
+  function mk(txt, title, fn) {
     const b = document.createElement('button');
     b.className = 'pg-collapse-btn'; b.textContent = txt; b.title = title;
+    b.onclick = fn;
     return b;
   }
-  const railHead = document.querySelector('.rail .rail-head') || document.querySelector('.rail h3') || document.querySelector('.rail .proj-head');
-  if (railHead) {
-    const b = btn('⟨', '收起项目栏');
-    b.onclick = () => { const rail = document.querySelector('.rail') || document.getElementById('rail'); if (rail) rail.classList.toggle('hidden'); };
-    railHead.appendChild(b);
+  function install() {
+    const bar = document.getElementById('tabbar');
+    if (!bar) return;
+    document.querySelectorAll('.pg-collapse-btn').forEach((x) => x.remove());
+    const left = mk('⟨ 项目', '收起/展开项目栏', () => {
+      const rail = document.querySelector('.rail') || document.getElementById('rail');
+      if (rail) rail.classList.toggle('hidden');
+    });
+    const right = mk('对话 ⟩', '收起/展开右侧对话栏', () => {
+      const rp = document.getElementById('right');
+      if (rp) rp.classList.toggle('hidden');
+    });
+    left.style.marginLeft = 'auto';
+    bar.appendChild(left); bar.appendChild(right);
   }
-  const rtabs = document.querySelector('.rtabs');
-  if (rtabs) {
-    const b = btn('⟩', '收起右侧栏');
-    b.style.marginLeft = 'auto';
-    b.onclick = () => { const rp = document.getElementById('right'); if (rp) rp.classList.toggle('hidden'); };
-    rtabs.appendChild(b);
-  }
+  install();
+  setTimeout(install, 800);
 })();

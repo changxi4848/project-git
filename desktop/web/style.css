@@ -3160,3 +3160,15 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
   cursor:pointer;font-size:12px;line-height:1;padding:0;margin-left:auto}
 .pg-collapse-btn:hover{color:#1A6BD1;border-color:#A9C4E4}
 .rtabs{display:flex;align-items:center;gap:10px}
+
+
+/* 分支提示不再像第二个选中 v90 */
+.ft3-row.branch{background:transparent !important;box-shadow:none !important}
+.ft3-row.branch .ft3-name{font-weight:700 !important}
+.ft3-row.branch::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:3px;background:#B7D3F2;border-radius:2px}
+.ft3-row{position:absolute}
+#tabbar{display:flex;align-items:center}
+.pg-collapse-btn{width:auto;height:22px;padding:0 8px;border:1px solid #D8E1EB;background:#fff;border-radius:6px;color:#526175;
+  cursor:pointer;font-size:11px;margin-left:4px;white-space:nowrap}
+.pg-collapse-btn:hover{color:#1A6BD1;border-color:#A9C4E4}
+.rail.hidden,#rail.hidden,#right.hidden{display:none !important}
