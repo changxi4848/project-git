@@ -9021,6 +9021,7 @@ async function renderFolderTree(force) {
       __ftSelected = saved.selected || '';
       __ftPicked.length = 0;
       (saved.picked || []).forEach((x) => __ftPicked.push(x));
+      __ftMulti = !!saved.multi;
     } else __ftFitOnce = true;
   } catch (e) { __ftFitOnce = true; }
   (function mark(n) { (n.children || []).forEach((c) => { c.__parent = n; mark(c); }); })(data.tree);
@@ -9039,6 +9040,7 @@ async function renderFolderTree(force) {
     });
   }
   const m0 = document.getElementById('ft-mode'); if (m0) m0.textContent = __ftMulti ? '多选' : '单选';
+  try { ftSaveState(); } catch (e) {}
 }
 
 function ftExpanded(node, depth) {
@@ -9286,6 +9288,7 @@ function ftBindRows() {
         __ftPicked.push(ref);
       }
       try { updateAskMentions(); } catch (e) {}
+      try { ftSaveState(); } catch (e) {}
       return;
     }
     const row = ev.target.closest('.ft3-row');
@@ -9305,6 +9308,7 @@ function ftBindRows() {
     if (exists >= 0 && !opening) __ftPicked.splice(exists, 1);
     else if (exists < 0 && nd.kind !== 'root') __ftPicked.push(ref);
     try { updateAskMentions(); } catch (e) {}
+    try { ftSaveState(); } catch (e) {}
     ftPaint3();
     setTimeout(() => {
       try {
@@ -9344,7 +9348,7 @@ function ftSaveState() {
   try {
     const scrolls = {};
     document.querySelectorAll('.ft3-box.scroll').forEach((b) => { const k = b.getAttribute('data-key'); if (k) scrolls[k] = b.scrollTop; });
-    localStorage.setItem('pg.struct.' + curProject, JSON.stringify({ collapsed: __ftCollapsed, scale: __ftScale, panX: __ftPanX, panY: __ftPanY, scrolls, selected: __ftSelected, picked: __ftPicked }));
+    localStorage.setItem('pg.struct.' + curProject, JSON.stringify({ collapsed: __ftCollapsed, scale: __ftScale, panX: __ftPanX, panY: __ftPanY, scrolls, selected: __ftSelected, picked: __ftPicked, multi: __ftMulti }));
   } catch (e) {}
 }
 function ftApply3() {
