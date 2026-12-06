@@ -95,79 +95,11 @@ function renderTabs() {
       + (unread ? ' · ' + unread + '新' : '');
     b.appendChild(nm); b.appendChild(meta);
     b.dataset.project = p.id;
-    attachProjectDrag(box, b, p);
-    let justDragged = false;
-    b.onclick = (ev) => {
-      if (justDragged) { ev.stopPropagation(); return; }
+    b.onclick = () => {
       setProject(p.id);
       try { if (typeof activateTab === 'function') activateTab('structure'); } catch (e) {}
     };
-    b.addEventListener('pg-dragged', function () { justDragged = true; setTimeout(function () { justDragged = false; }, 120); });
     box.appendChild(b);
-  });
-}
-
-/* 项目列表：长按 350ms 后可上下拖动排序（document 级鼠标/触摸事件，避免 pointer capture 导致拖不动） */
-function attachProjectDrag(box, item, proj) {
-  let pressTimer = null;
-  let dragging = false;
-  let startY = 0;
-  let pointerId = null;
-
-  function collectIds() {
-    return Array.prototype.slice.call(box.children).map(function (x) { return x.dataset && x.dataset.project; }).filter(Boolean);
-  }
-  function saveOrder() {
-    const seen = {};
-    const ids = collectIds().filter(function (id) { if (seen[id]) return false; seen[id] = 1; return true; });
-    const map = new Map((S.projects || []).map(function (p) { return [p.id, p]; }));
-    (S.projects || []).forEach(function (p) { if (!map.has(p.id)) map.set(p.id, p); if (ids.indexOf(p.id) < 0) ids.push(p.id); });
-    S.projects = ids.map(function (id) { return map.get(id); }).filter(Boolean);
-    fetch('/api/projects/order', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-      body: JSON.stringify({ ids: ids }),
-    }).then(function (r) { return r.json(); }).then(function (d) { if (d && d.ok) toast('项目顺序已保存'); }).catch(function () {});
-  }
-  function onMove(ev) {
-    if (!dragging) return;
-    if (ev.cancelable) ev.preventDefault();
-    const x = ev.clientX, y = ev.clientY;
-    const el = document.elementFromPoint(x, y);
-    const target = el && el.closest ? el.closest('#tabs [data-project]') : null;
-    if (!target || target === item || !box.contains(target)) return;
-    const r = target.getBoundingClientRect();
-    const before = y < r.top + r.height / 2;
-    if (before) box.insertBefore(item, target);
-    else box.insertBefore(item, target.nextSibling);
-  }
-  function onUp() {
-    if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
-    if (!dragging) return;
-    dragging = false;
-    document.removeEventListener('pointermove', onMove, true);
-    document.removeEventListener('pointerup', onUp, true);
-    document.removeEventListener('pointercancel', onUp, true);
-    item.classList.remove('proj-dragging');
-    saveOrder();
-    item.dispatchEvent(new Event('pg-dragged'));
-  }
-  item.addEventListener('pointerdown', function (ev) {
-    if (ev.target && ev.target.closest && ev.target.closest('.tab-more')) return;
-    if (ev.button != null && ev.button !== 0) return;
-    startY = ev.clientY;
-    pointerId = ev.pointerId;
-    if (pressTimer) clearTimeout(pressTimer);
-    pressTimer = setTimeout(function () {
-      dragging = true;
-      item.classList.add('proj-dragging');
-      document.addEventListener('pointermove', onMove, true);
-      document.addEventListener('pointerup', onUp, true);
-      document.addEventListener('pointercancel', onUp, true);
-      try { if (item.setPointerCapture) item.setPointerCapture(pointerId); } catch (e) {}
-    }, 350);
-  });
-  item.addEventListener('pointermove', function (ev) {
-    if (!dragging && Math.abs(ev.clientY - startY) > 6 && pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
   });
 }
 
