@@ -543,6 +543,23 @@ function create(deps) {
     // 实际 prompt：系统提示 + 证据 + 旧摘要 + 最近 6 轮 + 当前问题
     const msgs = [];
     msgs.push({ role: 'system', content: systemPrompt(), _tag: 'system' });
+    // 本轮上下文声明：明确当前项目 + 用户选中的真实对象，防止模型用工具去“验证不存在”而否认证据
+    const projRow = projectId ? db.prepare('SELECT name FROM projects WHERE id = ?').get(projectId) : null;
+    const refLines = (refs || []).map(function (r) {
+      if (r.kind === 'folder') return '- 文件夹：' + String(r.path || r.title || r.id);
+      if (r.kind === 'file') return '- 文件：' + String(r.path || r.title || r.id);
+      if (r.kind === 'card') return '- 卡片：' + String(r.title || r.id);
+      return null;
+    }).filter(Boolean);
+    if (projRow || refLines.length) {
+      msgs.push({
+        role: 'system',
+        content: '【本轮上下文】\n当前项目：' + (projRow ? projRow.name : '（未知）')
+          + (refLines.length ? ('\n用户在结构图中选中的内容（数据库已确认存在，直接以此为准）：\n' + refLines.join('\n')) : '')
+          + '\n要求：只依据上面提供的证据回答；不要用工具去验证这些选中内容是否存在，也不要声称它们不存在；引用必须写出文件路径。',
+        _tag: 'context',
+      });
+    }
     if (evText) msgs.push({ role: 'system', content: evText, _tag: 'evidence' });
     summaryItems.forEach((s) => {
       const rng = s.shadowedRange || {};
