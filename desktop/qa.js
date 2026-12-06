@@ -1030,8 +1030,7 @@ async function ask(question, onEvent, opts) {
   const started = Date.now();
   const controlled = Array.isArray(opts.messages) && opts.messages.length > 0;
   if (!modelEnabled(cfg)) {
-    const fb = offlineAnswer(question, opts);
-    return Object.assign({ ok: true }, fb, { ms: Date.now() - started });
+    return { ok: true, answer: "" || '还没有接入模型 API：请先在「设置 → 模型与 Key」里配置有效的模型 Key，然后重新提问。', citations: [], trace: [], mode: '未接入 API', primaryRef: null, ms: Date.now() - started };
   }
   try {
     const r = await askWithModel(cfg, question, onEvent, opts);
@@ -1039,7 +1038,15 @@ async function ask(question, onEvent, opts) {
   } catch (e) {
     const err = normalizeModelError(e);
     if (controlled) throw err; // 新入口：结构化错误交给服务端决定压缩重试/离线兜底
-    // 旧入口（无 messages）：保持单问兜底行为
+    // 旧入口（无 messages）：Key 无效/未授权时明确说明 API 不可用，不冒充"找不到文件"
+    const authErr = [401, 402, 403, 404].indexOf(Number(err.status)) >= 0;
+    if (authErr) {
+      return {
+        ok: true, answer: '模型 API 不可用（Key 无效、过期或未配置）：请到「设置 → 模型与 Key」检查并保存有效 Key。',
+        citations: [], trace: [], mode: 'API 不可用', primaryRef: null,
+        error: err.message, status: err.status, code: err.code, ms: Date.now() - started,
+      };
+    }
     const fb = offlineAnswer(question, opts);
     return Object.assign({ ok: true }, fb, {
       mode: '本地兜底（模型暂时不可用）', error: err.message,
