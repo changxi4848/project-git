@@ -8980,7 +8980,7 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
       world.appendChild(boxes);
       const zoom = document.createElement('div');
       zoom.className = 'pgst-zoom';
-      zoom.textContent = '100%';
+      zoom.innerHTML = '<span class="pgst-mode">单选</span><span class="pgst-pct">100%</span>';
       vp.appendChild(world);
       vp.appendChild(zoom);
       host.appendChild(vp);
@@ -9000,7 +9000,15 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
     if (!st.els || !st.els.world) return;
     st.els.world.style.transformOrigin = '0 0';
     st.els.world.style.transform = 'translate(' + st.panX + 'px,' + st.panY + 'px) scale(' + st.scale + ')';
-    if (st.els.zoom) st.els.zoom.textContent = Math.round(st.scale * 100) + '%';
+    if (st.els.zoom) {
+      const pctEl = st.els.zoom.querySelector('.pgst-pct');
+      const modeEl = st.els.zoom.querySelector('.pgst-mode');
+      if (pctEl) pctEl.textContent = Math.round(st.scale * 100) + '%';
+      if (modeEl) {
+        modeEl.textContent = st.multi ? '多选' : '单选';
+        modeEl.classList.toggle('pgst-mode-multi', !!st.multi);
+      }
+    }
   }
 
   /* ---------- 布局：父行右缘中点 → 子盒左缘中点（同一 y） ---------- */
@@ -9358,6 +9366,7 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
     st.ctrlHeld = false;
     if (toggle) {
       st.multi = !st.multi;
+      applyTransform();
       saveState();
     }
   }

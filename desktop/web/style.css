@@ -2846,3 +2846,10 @@ aside.left.hidden,#right.hidden{display:none !important}
 .pgst-edge-left{left:0;border-radius:0 8px 8px 0}
 .pgst-edge-right{right:0;border-radius:8px 0 0 8px}
 .pgst-edge.pgst-hidden{display:none}
+
+
+/* 单选/多选显示 v104 */
+.pgst-zoom{display:flex;align-items:center;gap:6px}
+.pgst-mode{font-size:10.5px;padding:1px 6px;border-radius:8px;background:#EEF0F4;color:#6B7785;white-space:nowrap}
+.pgst-mode-multi{background:#EAF2FF;color:#1D4ED8}
+.pgst-pct{font-size:11px;color:#526175}
