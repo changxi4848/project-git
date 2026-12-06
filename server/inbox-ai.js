@@ -3,6 +3,8 @@ const fs = require('fs');
 const path = require('path');
 
 const INBOX = '00_收件箱';
+const SPLIT_AT = 10;      // 一级目录文件超过这个数量就尝试拆二级
+const MAX_DEPTH = 3;      // 最多允许的目录层级
 
 const GENERIC_RULES = [
   [/(会议|纪要|评审|例会|周会|meeting|minutes)/i, '会议'],
@@ -212,7 +214,54 @@ function start(opts) {
     state.running = false;
   }
 
-  setInterval(tick, 10000);
+  async function splitLargeFolders() {
+    const projects = db.prepare('SELECT id, name, description FROM projects').all();
+    for (const p of projects) {
+      const rows = db.prepare("SELECT dir, COUNT(*) c FROM files WHERE project_id = ? AND deleted_at IS NULL AND dir <> '' GROUP BY dir HAVING c >= 4").all(p.id);
+      for (const row of rows) {
+        const dir = String(row.dir || '');
+        if (!dir || dir === INBOX || dir === '99_其他') continue;
+        const depth = dir.split('/').length;
+        if (depth >= MAX_DEPTH) continue;
+        const subCount = foldersOf(p.id).filter((x) => x.startsWith(dir + '/')).length;
+        /* 少于 SPLIT_AT 且还没有二级目录时不主动拆；已经开始拆的继续消化 */
+        if (row.c < SPLIT_AT && subCount === 0) continue;
+        const files = db.prepare('SELECT * FROM files WHERE project_id = ? AND deleted_at IS NULL AND dir = ? ORDER BY created_at LIMIT 8').all(p.id, dir);
+        if (files.length < 2) continue;
+        const subFolders = foldersOf(p.id).filter((x) => x.startsWith(dir + '/') && x.split('/').length === depth + 1);
+        let moved = 0;
+        for (const f of files) {
+          const text = readText(f);
+          if (!text || String(text).trim().length < 4) continue;
+          let d = null;
+          try {
+            d = await qa.classifyFile({
+              name: f.name, text: text, folders: subFolders,
+              hint: '这是「' + dir + '」目录下的文件。请从现有子目录中选择一个，或提出一个新的二级子目录名（只写子目录名，不要带路径、不要带扩展名）。',
+            });
+          } catch (e) {}
+          if (!d || !d.folder) continue;
+          let sub = String(d.folder).replace(/^[\/]+|[\/]+$/g, '').split('/').pop().trim();
+          if (!sub || sub.length > 14 || /\./.test(sub)) continue;
+          const target = dir + '/' + sub;
+          if (foldersOf(p.id).indexOf(target) < 0) { try { FILES.createFolder(db, p.id, target, null); } catch (e) {} }
+          const r = FILES.moveFile(db, f.id, target + '/' + f.name, null);
+          if (r && !r.error) {
+            moved++;
+            try { if (DB && DB.writeAudit) DB.writeAudit(db, { user: null, action: 'ai.file_split_second_level', projectId: p.id, after: { from: dir, to: target, name: f.name } }); } catch (e) {}
+          }
+          if (moved >= 8) break;
+        }
+        if (moved) {
+          state.lastAt = new Date().toISOString();
+          state.decisions.unshift({ name: '二级目录拆分', folder: dir, reason: '该目录文件过多，已拆出 ' + moved + ' 个文件到二级目录' });
+          state.decisions = state.decisions.slice(0, 10);
+        }
+      }
+    }
+  }
+
+  setInterval(function () { tick().then(function () { return splitLargeFolders(); }).catch(function () {}); }, 10000);
   setTimeout(tick, 2500);
   return { state: state, tick: tick };
 }
