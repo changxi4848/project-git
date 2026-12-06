@@ -92,9 +92,75 @@ function renderTabs() {
       + '<span class="cnt-date"> · ' + esc2(last ? last.slice(5, 10) : '—') + '</span>'
       + (unread ? ' · ' + unread + '新' : '');
     b.appendChild(nm); b.appendChild(meta);
-    b.onclick = () => setProject(p.id);
+    b.dataset.project = p.id;
+    attachProjectDrag(box, b, p);
+    let justDragged = false;
+    b.onclick = (ev) => {
+      if (justDragged) { ev.stopPropagation(); return; }
+      setProject(p.id);
+      try { if (typeof activateTab === 'function') activateTab('structure'); } catch (e) {}
+    };
+    b.addEventListener('pg-dragged', function () { justDragged = true; setTimeout(function () { justDragged = false; }, 120); });
     box.appendChild(b);
   });
+}
+
+/* 项目列表：长按 350ms 后可上下拖动排序 */
+function attachProjectDrag(box, item, proj) {
+  let pressTimer = null;
+  let dragging = false;
+  let startY = 0;
+  const clearPress = () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } };
+
+  item.addEventListener('pointerdown', (ev) => {
+    if (ev.target && ev.target.closest && ev.target.closest('.tab-more')) return;
+    if (ev.button != null && ev.button !== 0) return;
+    startY = ev.clientY;
+    clearPress();
+    pressTimer = setTimeout(() => {
+      dragging = true;
+      item.classList.add('proj-dragging');
+      try { item.setPointerCapture(ev.pointerId); } catch (e) {}
+    }, 350);
+  });
+
+  item.addEventListener('pointermove', (ev) => {
+    if (!dragging) {
+      if (Math.abs(ev.clientY - startY) > 6) clearPress();
+      return;
+    }
+    ev.preventDefault();
+    const kids = Array.prototype.slice.call(box.children).filter((x) => x !== item && x.dataset && x.dataset.project);
+    for (const other of kids) {
+      const r = other.getBoundingClientRect();
+      const mid = r.top + r.height / 2;
+      if (ev.clientY < mid) {
+        if (other.nextSibling !== item) box.insertBefore(item, other);
+        return;
+      }
+    }
+    const last = kids[kids.length - 1];
+    if (last && last.nextSibling !== item) box.insertBefore(item, last.nextSibling);
+  });
+
+  const finish = () => {
+    clearPress();
+    if (!dragging) return;
+    dragging = false;
+    item.classList.remove('proj-dragging');
+    const ids = Array.prototype.slice.call(box.children).map((x) => x.dataset.project).filter(Boolean);
+    const map = new Map((S.projects || []).map((p) => [p.id, p]));
+    S.projects = ids.map((id) => map.get(id)).filter(Boolean);
+    fetch('/api/projects/order', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({ ids }),
+    }).then((r) => r.json()).then((d) => {
+      if (d && d.ok) toast('项目顺序已保存');
+    }).catch(() => {});
+    item.dispatchEvent(new Event('pg-dragged'));
+  };
+  item.addEventListener('pointerup', finish);
+  item.addEventListener('pointercancel', finish);
 }
 
 function setProject(id) {

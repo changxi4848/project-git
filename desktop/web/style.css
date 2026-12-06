@@ -2935,3 +2935,8 @@ aside.left.hidden,#right.hidden{display:none !important}
 .pgst-collapse-btn:hover{background:#1558AD;border-color:#1558AD;color:#fff}
 .brand .pgst-collapse-btn{background:#fff;border-color:#fff;color:#1A6BD1}
 .brand .pgst-collapse-btn:hover{background:#EAF3FF;border-color:#EAF3FF;color:#1A6BD1}
+
+
+/* 项目长按拖动 v21 */
+.tabs > *{touch-action:pan-y}
+.proj-dragging{opacity:.65;outline:2px dashed #1A6BD1;outline-offset:-2px;border-radius:8px;cursor:grabbing}

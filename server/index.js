@@ -196,6 +196,22 @@ function readRaw(req, limit) {
   });
 }
 
+function applyProjectOrder(db, projects) {
+  try {
+    const raw = FILES.getSetting(db, 'project_order');
+    if (!raw || !Array.isArray(projects)) return projects;
+    const ids = JSON.parse(raw);
+    if (!Array.isArray(ids) || !ids.length) return projects;
+    const map = new Map(projects.map((p) => [p.id, p]));
+    const out = [];
+    ids.forEach((id) => { const p = map.get(id); if (p) { out.push(p); map.delete(id); } });
+    projects.forEach((p) => { if (map.has(p.id)) out.push(p); });
+    projects.length = 0;
+    out.forEach((p) => projects.push(p));
+  } catch (e) {}
+  return projects;
+}
+
 /* ---------- 登录页 ---------- */
 const LOGIN_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <title>登录 · 项目共知</title><style>
@@ -1785,8 +1801,24 @@ async function handleApi(req, res, url, user) {
   /* 以下都需要登录 */
   if (!user && p !== '/api/clientlog') return sendJson(res, 401, { error: '未登录' });
 
-  if (p === '/api/state') return sendJson(res, 200, DB.loadState(db, user.id));
+  if (p === '/api/state') {
+    const st = DB.loadState(db, user.id);
+    applyProjectOrder(db, st.projects || []);
+    return sendJson(res, 200, st);
+  }
   if (p === '/api/projects' && req.method === 'GET') return sendJson(res, 200, DB.loadState(db).projects);
+
+  if (p === '/api/projects/order' && req.method === 'POST') {
+    if (!AUTH.can.write(user)) return sendJson(res, 403, { error: '只读账号不能排序' });
+    const b = await readJson(req);
+    const ids = Array.isArray(b.ids) ? b.ids.map(String) : [];
+    const live = db.prepare('SELECT id FROM projects').all().map((r) => r.id);
+    const clean = ids.filter((id) => live.indexOf(id) >= 0);
+    live.forEach((id) => { if (clean.indexOf(id) < 0) clean.push(id); });
+    FILES.putSetting(db, 'project_order', JSON.stringify(clean));
+    DB.writeAudit(db, { user, action: 'project.reorder', after: { ids: clean } });
+    return sendJson(res, 200, { ok: true, ids: clean });
+  }
 
   if (p === '/api/projects' && req.method === 'POST') {
     if (!need(AUTH.can.write(user), '只读账号不能新建项目')) return;
