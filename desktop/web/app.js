@@ -2686,18 +2686,14 @@ function initComposer() {
     + '<span class="lab">模型</span>'
     + '<select id="composer-model"><option value="">默认</option></select>'
     + '<span class="lab">思考</span>'
-    + '<select id="composer-effort"><option value="low">低</option><option value="medium" selected>中</option><option value="high">高</option></select>'
-    + '<span class="lab">范围</span>'
-    + '<select id="composer-perm" title="回答范围"><option value="workspace">项目</option><option value="global">全部</option></select>';
+    + '<select id="composer-effort"><option value="low">低</option><option value="medium" selected>中</option><option value="high">高</option></select>';
   bar.parentNode.insertBefore(wrap, bar.nextSibling);
 
   const modelSel = document.getElementById('composer-model');
   const effSel = document.getElementById('composer-effort');
-  const permSel = document.getElementById('composer-perm');
 
   const saved = JSON.parse(localStorage.getItem('pg.composer') || '{}');
   if (saved.effort) effSel.value = saved.effort;
-  if (saved.perm === 'global' || saved.perm === 'workspace') permSel.value = saved.perm;
 
   const shortModel = (id) => {
     let x = String(id || '').replace(/^opencode-go\//, '').replace(/^opencode\//, '');
@@ -2733,10 +2729,10 @@ function initComposer() {
 
   const save = () => {
     localStorage.setItem('pg.composer', JSON.stringify({
-      model: modelSel.value, effort: effSel.value, perm: permSel.value,
+      model: modelSel.value, effort: effSel.value,
     }));
   };
-  [modelSel, effSel, permSel].forEach((el) => el.onchange = save);
+  [modelSel, effSel].forEach((el) => el.onchange = save);
 
   refreshComposerModels();
   modelSel.addEventListener('change', () => {
