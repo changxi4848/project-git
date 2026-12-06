@@ -8700,7 +8700,11 @@ async function filesFromDrop(dt, maxFiles) {
     if (!entry || out.length >= limit || depth > 6) return;
     if (entry.isFile) {
       await new Promise((resolve) => {
-        entry.file((f) => { out.push(f); resolve(); }, () => resolve());
+        entry.file((f) => {
+          try { f._relPath = String(entry.fullPath || '').replace(/^\/+/, ''); } catch (e) {}
+          out.push(f);
+          resolve();
+        }, () => resolve());
       });
       return;
     }
@@ -8806,8 +8810,12 @@ function initDragMatrix() {
     clearGlow();
     const dt = e.dataTransfer;
     const txt = dt.getData('text/plain') || '';
-    let localFiles = Array.prototype.slice.call(dt.files || []);
-    if (!localFiles.length) { try { localFiles = await filesFromDrop(dt); } catch (e) {} }
+    let localFiles = [];
+    try {
+      const items = dt && dt.items ? Array.from(dt.items) : [];
+      if (items.some(function (it) { return it.kind === 'file'; })) localFiles = await filesFromDrop(dt);
+    } catch (e) {}
+    if (!localFiles.length) localFiles = Array.prototype.slice.call(dt.files || []);
     const isMessagesOpen = tabList.some((t) => t.key === activeTab && t.kind === 'page' && t.page === 'messages');
     try {
       if (localFiles.length) {
@@ -8828,7 +8836,8 @@ function initDragMatrix() {
           let ok = 0;
           const entries = [];
           for (const f of localFiles) {
-            const r = await fetch('/api/files/upload?project=' + encodeURIComponent(curProject) + '&path=' + encodeURIComponent(fjoin(filesState.dir, f.name)), {
+            const rel = (f && f._relPath) ? f._relPath : f.name;
+            const r = await fetch('/api/files/upload?project=' + encodeURIComponent(curProject) + '&path=' + encodeURIComponent(fjoin(filesState.dir, rel)), {
               method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(f.name), 'X-Batch-Id': batchId, 'X-Batch-Title': encodeURIComponent(batchTitle) },
               credentials: 'same-origin', body: f,
             }).then((x) => x.json());
@@ -8850,7 +8859,7 @@ function initDragMatrix() {
             const r = await pgAutoUpload(curProject, f);
             if (!r.error) { ok++; lastInfo = '「' + (r.folder || '00_收件箱') + '」' + (r.reason ? '（' + r.reason + '）' : ''); }
           }
-          toast('已读取内容并落位：' + ok + ' 个文件' + (lastInfo ? ' → ' + lastInfo : ''), 3200);
+          toast('已读取内容并落位：' + ok + ' 个文件' + (lastInfo ? ' → ' + lastInfo : '') + '（未匹配到目录时放入 00_收件箱，可手动移动）', 3600);
           try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
           try { if (typeof refreshCanvasState === 'function') refreshCanvasState(); } catch (e) {}
           if (isMessagesOpen) { /* noop */ }

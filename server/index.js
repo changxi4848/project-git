@@ -2635,7 +2635,13 @@ async function handleApi(req, res, url, user) {
     if (batchId) ensured = AI.ensureCardForFile({ DB, db, FILES }, { fileId: r.file.id, user, place: false });
     else ensured = AI.ensureCardForFile({ DB, db, FILES }, { fileId: r.file.id, user, place: false });
     if (batchId) return sendJson(res, 200, { ok: true, file: r.file.id, path: (ensured && ensured.path) || r.file.path, folder: decision.folder, reason: decision.reason, cardId: null, pendingBatch: batchId });
-    DB.writeAudit(db, { user, action: 'file.drop_ai', projectId: pid, after: { path: (ensured && ensured.path) || r.file.path, folder: decision.folder, reason: decision.reason } });
+    DB.writeAudit(db, { user, action: (decision.folder === '00_收件箱' ? 'file.drop_ai_pending' : 'file.drop_ai'), projectId: pid, after: { path: (ensured && ensured.path) || r.file.path, folder: decision.folder, reason: decision.reason } });
+    if (decision.folder === '00_收件箱') {
+      try {
+        const card = (ensured && ensured.card) || null;
+        if (card && card.id) db.prepare("UPDATE nodes SET extra = json_set(COALESCE(extra,'{}'), '$.pendingClassify', 1) WHERE id = ?").run(card.id);
+      } catch (e) {}
+    }
     try { gitSnapshot(pid, '拖入文件 ' + name, user); } catch (e) {}
     return sendJson(res, 200, { ok: true, file: (ensured && ensured.fileId) ? ensured.fileId : r.file.id, path: (ensured && ensured.path) || r.file.path, folder: decision.folder, reason: decision.reason, cardId: (ensured && ensured.card && ensured.card.id) || null });
   }
