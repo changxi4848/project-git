@@ -1802,6 +1802,10 @@ async function handleApi(req, res, url, user) {
   if (p === '/api/state') {
     const st = DB.loadState(db, user.id);
     applyProjectOrder(db, st.projects || []);
+    try {
+      const fc = new Map(db.prepare('SELECT project_id, COUNT(*) c FROM files WHERE deleted_at IS NULL GROUP BY project_id').all().map((r) => [r.project_id, r.c]));
+      (st.projects || []).forEach((pr) => { pr.files = fc.get(pr.id) || 0; });
+    } catch (e) {}
     return sendJson(res, 200, st);
   }
   if (p === '/api/projects' && req.method === 'GET') return sendJson(res, 200, DB.loadState(db).projects);

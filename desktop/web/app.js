@@ -78,6 +78,9 @@ function renderTabs() {
     const meta = document.createElement('span');
     meta.className = 'cnt';
     const unread = ns.filter((x) => x._unread).length;
+    meta.textContent = String(p.files != null ? p.files : ns.length);
+    meta.title = (p.files != null ? p.files : ns.length) + ' 个文件' + (unread ? (' · ' + unread + ' 条更新') : '');
+    b.appendChild(nm); b.appendChild(meta);
     if (!b.querySelector('.tab-more')) {
       const more = document.createElement('b');
       more.className = 'tab-more';
@@ -90,10 +93,6 @@ function renderTabs() {
       };
       b.appendChild(more);
     }
-    meta.innerHTML = esc2(String(ns.length))
-      + '<span class="cnt-date"> · ' + esc2(last ? last.slice(5, 10) : '—') + '</span>'
-      + (unread ? ' · ' + unread + '新' : '');
-    b.appendChild(nm); b.appendChild(meta);
     b.dataset.project = p.id;
     b.onclick = () => {
       setProject(p.id);

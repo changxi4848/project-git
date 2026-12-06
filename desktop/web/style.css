@@ -2937,3 +2937,10 @@ aside.left.hidden,#right.hidden{display:none !important}
 .brand .pgst-collapse-btn:hover{background:#EAF3FF;border-color:#EAF3FF;color:#1A6BD1}
 
 
+
+
+/* 项目卡片计数与更多按钮 v29 */
+#tabs .tab{padding-right:10px;gap:6px}
+#tabs .tab .cnt{margin-left:auto;margin-right:2px;flex:0 0 auto;font-size:10px;color:#98A5B1;white-space:nowrap}
+.tab-more{position:static!important;transform:none!important;flex:0 0 auto;width:20px;height:20px;line-height:18px;opacity:.55;margin-left:2px}
+#tabs .tab:hover .tab-more{opacity:1;background:#EDF2F8}
