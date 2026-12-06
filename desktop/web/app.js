@@ -10243,10 +10243,16 @@ function refreshAfterAi() {
         box.classList.add('hidden');
       } catch (e) {}
     };
+    if (!running && pending > 0 && manual > 0 && manual >= pending) {
+      box.classList.remove('hidden');
+      box.classList.add('done');
+      txt.textContent = '收件箱有 ' + pending + ' 个文件需人工归类（图片/二进制）· 点击查看收件箱';
+      return;
+    }
     if (pending > 0 || running) {
       box.classList.remove('hidden');
       box.classList.remove('done');
-      txt.textContent = 'AI 正在处理收件箱（' + (pending || 1) + ' 个文件）' + (manual ? ' · ' + manual + ' 个图片/文件需人工归类' : '') + ' · 点击查看收件箱';
+      txt.textContent = 'AI 正在处理收件箱（' + (pending || 1) + ' 个文件）' + (manual ? ' · ' + manual + ' 个需人工' : '') + ' · 点击查看收件箱';
       return;
     }
     if (lastMoved) {
