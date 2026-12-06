@@ -8994,6 +8994,7 @@ window.__PG_STRUCT_PICKED__ = __ftPicked;
 let __ftScale = 1, __ftPanX = 0, __ftPanY = 0;
 let __ftMulti = false;
 let __ftLevelFocus = {};
+let __ftFileFocus = '';
 const BOX = { W: 260, ROW: 44, PAD: 8, GAPX: 70, MAXROWS: 8, NODEW: 230 };
 
 function ftEsc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
@@ -9026,6 +9027,7 @@ async function renderFolderTree(force) {
       (saved.picked || []).forEach((x) => __ftPicked.push(x));
       __ftMulti = !!saved.multi;
       __ftLevelFocus = saved.levelFocus || {};
+      __ftFileFocus = saved.fileFocus || '';
     } else __ftFitOnce = true;
   } catch (e) { __ftFitOnce = true; }
   (function mark(n) { (n.children || []).forEach((c) => { c.__parent = n; mark(c); }); })(data.tree);
@@ -9048,6 +9050,7 @@ async function renderFolderTree(force) {
 }
 
 function ftExpanded(node, depth) {
+  if (__ftLevelFocus[depth] === node.id) return true; // 焦点必然展开（绑定）
   if (__ftCollapsed[node.id] === true) return false;
   if (__ftCollapsed[node.id] === false) return true;
   return depth < 1;
@@ -9182,7 +9185,7 @@ function ftPaint3Inner() {
     const ext = (r.file.name.split('.').pop() || '').toLowerCase();
     const cls = /^(md|markdown)$/.test(ext) ? 'md' : /^(csv|xlsx|xls)$/.test(ext) ? 'csv' : /^(json|xml|yml|yaml)$/.test(ext) ? 'json'
       : /^(png|jpg|jpeg|gif|webp|svg)$/.test(ext) ? 'img' : /^(pdf)$/.test(ext) ? 'pdf' : /^(doc|docx)$/.test(ext) ? 'doc' : /^(js|ts|py|go|java|sh|ps1|sql)$/.test(ext) ? 'code' : 'txt';
-    return '<div class="ft3-row ft3-filerow" data-file="' + ftEsc(r.file.id) + '" title="' + ftEsc(r.file.path) + '" style="left:0;top:' + (r.y - boxTop) + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
+    return '<div class="ft3-row ft3-filerow' + (__ftFileFocus === r.file.id ? ' on' : '') + '" data-file="' + ftEsc(r.file.id) + '" title="' + ftEsc(r.file.path) + '" style="left:0;top:' + (r.y - boxTop) + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
       + '<span class="ft3-chev empty"></span><span class="ft3-ficon ' + (isLink ? 'link' : cls) + '">' + (isLink ? '🔗' : ftEsc(ext.slice(0, 4))) + '</span><span class="ft3-name">' + ftEsc(r.file.name) + '</span><span class="ft3-dot' + (r.file.parseable ? ' ok' : '') + '"></span></div>';
   }
   let boxesHtml = boxes.map((b) => {
@@ -9283,8 +9286,8 @@ function ftBindRows() {
       const hit = hitOf(fr.getAttribute('data-file'));
       if (!hit) return;
       stage.querySelectorAll('.ft3-filerow').forEach((x) => x.classList.remove('on'));
-      stage.querySelectorAll('.ft3-row.focus').forEach((x) => x.classList.remove('focus'));
       fr.classList.add('on');
+      __ftFileFocus = hit.id;
       const ref = { id: hit.id, title: hit.name, type: 'file', path: hit.path };
       if (multi) {
         const i = __ftPicked.findIndex((x) => x.id === hit.id);
@@ -9317,7 +9320,8 @@ function ftBindRows() {
     }
     __ftCollapsed[nd.id] = opening ? false : true;
     __ftSelected = nd.id;
-    __ftLevelFocus[depthOf(nd)] = nd.id;
+    if (opening) __ftLevelFocus[depthOf(nd)] = nd.id;
+    else delete __ftLevelFocus[depthOf(nd)];
     const ref = { id: nd.id, title: nd.title, type: 'folder' };
     const exists = __ftPicked.findIndex((x) => x.id === nd.id);
     if (exists >= 0 && !opening) __ftPicked.splice(exists, 1);
@@ -9363,7 +9367,7 @@ function ftSaveState() {
   try {
     const scrolls = {};
     document.querySelectorAll('.ft3-box.scroll').forEach((b) => { const k = b.getAttribute('data-key'); if (k) scrolls[k] = b.scrollTop; });
-    localStorage.setItem('pg.struct.' + curProject, JSON.stringify({ collapsed: __ftCollapsed, scale: __ftScale, panX: __ftPanX, panY: __ftPanY, scrolls, selected: __ftSelected, picked: __ftPicked, multi: __ftMulti, levelFocus: __ftLevelFocus }));
+    localStorage.setItem('pg.struct.' + curProject, JSON.stringify({ collapsed: __ftCollapsed, scale: __ftScale, panX: __ftPanX, panY: __ftPanY, scrolls, selected: __ftSelected, picked: __ftPicked, multi: __ftMulti, levelFocus: __ftLevelFocus, fileFocus: __ftFileFocus }));
   } catch (e) {}
 }
 function ftApply3() {
