@@ -8666,7 +8666,7 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
   const ROW_H = 40;
   const PAD = 6;
   const BORDER = 1;
-  const MAX_ROWS = 8;
+  const MAX_ROWS = 20;
   const GAP_X = 70;
   const ROOT_W = 220;
   const ROOT_H = 56;
@@ -8697,6 +8697,7 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
     multi: false,
     token: 0,
     layout: null,
+    childY: {},
     els: null,
     boxEls: null,
     drag: null,
@@ -9041,11 +9042,20 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
     const child = rows[rowIndex].node;
     const childRows = rowsOf(child);
     if (!childRows.length) return;
-    const centerY = Math.round(y + BORDER + PAD + rowIndex * ROW_H - scrollTop + ROW_H / 2);
+    const rawCenter = Math.round(y + BORDER + PAD + rowIndex * ROW_H - scrollTop + ROW_H / 2);
+    const boxH = boxHeight(rows.length);
+    // 线的父端：跟随行移动，但限制在本盒子可视范围内
+    const minY = Math.round(y + BORDER + 2);
+    const maxY = Math.round(y + boxH - BORDER - 2);
+    const anchorY = Math.min(maxY, Math.max(minY, rawCenter));
     const childH = boxHeight(childRows.length);
     const childX = x + BOX_W + GAP_X;
-    lines.push({ x1: x + BOX_W, y1: centerY, x2: childX, y2: centerY });
-    placeBox(childRows, child.id, child, childX, centerY - childH / 2, boxes, lines);
+    // 子盒位置：第一次展开时定死，滚动父盒不再跟着动
+    if (st.childY[child.id] == null) st.childY[child.id] = rawCenter - childH / 2;
+    const childY = st.childY[child.id];
+    const childCenter = childY + childH / 2;
+    lines.push({ x1: x + BOX_W, y1: anchorY, x2: childX, y2: childCenter });
+    placeBox(childRows, child.id, child, childX, childY, boxes, lines);
   }
 
   function findBox(boxId) {
@@ -9146,7 +9156,7 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
       line.setAttribute('x1', String(l.x1 - ox));
       line.setAttribute('y1', String(l.y1 - oy));
       line.setAttribute('x2', String(l.x2 - ox));
-      line.setAttribute('y2', String(l.y1 - oy)); // 水平线：y1 === y2
+      line.setAttribute('y2', String(l.y2 - oy));
       svg.appendChild(line);
     });
   }
@@ -9292,9 +9302,11 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
       if (same) {
         delete st.focus[box.boxId];
         clearFocusSubtree(node);
+        delete st.childY[node.id];
       } else {
         if (cur && cur.type === 'folder') clearFocusSubtree(folderNode(cur.id));
         st.focus[box.boxId] = { type: 'folder', id: node.id };
+        delete st.childY[node.id];
       }
       setPicked(pickedItem('folder', node), multi);
       saveState();
