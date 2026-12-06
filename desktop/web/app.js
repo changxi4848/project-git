@@ -8438,6 +8438,25 @@ async function paintMsgThread(box, wrap) {
   bar.querySelector('.msg-sendrow').addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); });
   bar.querySelector('.msg-sendrow').addEventListener('drop', async (e) => {
     e.preventDefault(); e.stopPropagation();
+    const txt = String((e.dataTransfer && e.dataTransfer.getData('text/plain')) || '');
+    if (txt.indexOf('pgfile:') === 0 || txt.indexOf('pgfiles:') === 0) {
+      const items = [];
+      if (txt.indexOf('pgfile:') === 0) {
+        const parts = txt.split(':'); items.push({ id: parts[1] || '', path: parts.slice(2).join(':') });
+      } else {
+        txt.slice('pgfiles:'.length).split(';;').forEach(function (x) {
+          const i = x.indexOf('|'); if (i >= 0) items.push({ id: x.slice(0, i), path: x.slice(i + 1) });
+        });
+      }
+      let ok = 0;
+      items.forEach(function (x) {
+        if (!x.id) return;
+        const nm = x.path && x.path.indexOf('/') >= 0 ? x.path.slice(x.path.lastIndexOf('/') + 1) : (x.path || '文件');
+        try { addMsgFileRef({ id: x.id, name: nm }); ok++; } catch (e) {}
+      });
+      if (ok) toast('已 @ 引用 ' + ok + ' 个文件');
+      return;
+    }
     const fs2 = await filesFromDrop(e.dataTransfer);
     if (fs2.length) addLocalFiles(fs2);
     else toast('没有可发送的文件');
@@ -8809,7 +8828,26 @@ function initDragMatrix() {
     showHint(null);
     clearGlow();
     const dt = e.dataTransfer;
-    const txt = dt.getData('text/plain') || '';
+    const txt = String(dt.getData('text/plain') || '');
+    /* 内部拖动文件/文件列表到消息页：默认发 @链接 */
+    if (isMessagesOpen && window.__PG_MSG_ADD_REF__ && (txt.indexOf('pgfile:') === 0 || txt.indexOf('pgfiles:') === 0)) {
+      const ids = [];
+      if (txt.indexOf('pgfile:') === 0) {
+        const parts = txt.split(':'); ids.push({ id: parts[1] || '', path: parts.slice(2).join(':') });
+      } else {
+        txt.slice('pgfiles:'.length).split(';;').forEach(function (x) {
+          const i = x.indexOf('|'); if (i >= 0) ids.push({ id: x.slice(0, i), path: x.slice(i + 1) });
+        });
+      }
+      let ok = 0;
+      ids.forEach(function (x) {
+        if (!x.id) return;
+        const nm = x.path && x.path.indexOf('/') >= 0 ? x.path.slice(x.path.lastIndexOf('/') + 1) : (x.path || '文件');
+        try { window.__PG_MSG_ADD_REF__({ id: x.id, name: nm }); ok++; } catch (e) {}
+      });
+      toast(ok ? ('已 @ 引用 ' + ok + ' 个文件，发送后对方可点击跳转') : '没有可引用的文件');
+      return;
+    }
     let localFiles = [];
     try {
       const items = dt && dt.items ? Array.from(dt.items) : [];
