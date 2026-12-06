@@ -4354,6 +4354,13 @@ async function askStream(q, onEvent) {
     }
   }
   if (!result) throw new Error('没有拿到结果');
+  try {
+    const refs = (window.__PG_PENDING_REFS__ || []);
+    if (refs.length && typeof window.__PG_AI_LOCATE__ === 'function') {
+      const r0 = refs[0];
+      window.__PG_AI_LOCATE__(r0.type === 'file' ? 'file' : 'folder', r0.id);
+    }
+  } catch (e) {}
   return result;
 }
 
