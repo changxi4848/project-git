@@ -8991,6 +8991,7 @@ let __ftCollapsed = {}, __ftSelected = '', __ftPicked = [], __ftOpenFiles = {};
 window.__PG_STRUCT_PICKED__ = __ftPicked;
 let __ftScale = 1, __ftPanX = 0, __ftPanY = 0;
 let __ftMulti = false;
+let __ftLevelFocus = {};
 const BOX = { W: 260, ROW: 44, PAD: 8, GAPX: 70, MAXROWS: 8, NODEW: 230 };
 
 function ftEsc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
@@ -9022,6 +9023,7 @@ async function renderFolderTree(force) {
       __ftPicked.length = 0;
       (saved.picked || []).forEach((x) => __ftPicked.push(x));
       __ftMulti = !!saved.multi;
+      __ftLevelFocus = saved.levelFocus || {};
     } else __ftFitOnce = true;
   } catch (e) { __ftFitOnce = true; }
   (function mark(n) { (n.children || []).forEach((c) => { c.__parent = n; mark(c); }); })(data.tree);
@@ -9166,7 +9168,8 @@ function ftPaint3Inner() {
     const node = r.node;
     const hasKids = (node.children || []).length > 0;
     const exp = node.__renderExpanded;
-    return '<div class="ft3-row' + (__ftSelected === node.id ? ' on' : '') + (r.branch && __ftSelected !== node.id ? ' branch' : '') + '" data-id="' + ftEsc(node.id) + '" style="left:0;top:' + (r.y - boxTop) + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
+    const focus = __ftLevelFocus[r.depth] === node.id;
+    return '<div class="ft3-row' + (focus ? ' focus' : '') + (r.branch && !focus ? ' branch' : '') + '" data-id="' + ftEsc(node.id) + '" style="left:0;top:' + (r.y - boxTop) + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
       + '<span class="ft3-chev' + (hasKids ? '' : ' empty') + '" data-nav="1">' + (hasKids ? (exp ? '▾' : '▸') : '') + '</span>'
       + '<span class="ft3-folder"></span><span class="ft3-name" title="' + ftEsc(node.title) + '">' + ftEsc(node.title) + '</span>'
       + '<span class="ft3-cnt">' + (node.counts ? node.counts.total : '') + '</span>'
@@ -9303,6 +9306,7 @@ function ftBindRows() {
     }
     __ftCollapsed[nd.id] = opening ? false : true;
     __ftSelected = nd.id;
+    __ftLevelFocus[depthOf(nd)] = nd.id;
     const ref = { id: nd.id, title: nd.title, type: 'folder' };
     const exists = __ftPicked.findIndex((x) => x.id === nd.id);
     if (exists >= 0 && !opening) __ftPicked.splice(exists, 1);
@@ -9348,7 +9352,7 @@ function ftSaveState() {
   try {
     const scrolls = {};
     document.querySelectorAll('.ft3-box.scroll').forEach((b) => { const k = b.getAttribute('data-key'); if (k) scrolls[k] = b.scrollTop; });
-    localStorage.setItem('pg.struct.' + curProject, JSON.stringify({ collapsed: __ftCollapsed, scale: __ftScale, panX: __ftPanX, panY: __ftPanY, scrolls, selected: __ftSelected, picked: __ftPicked, multi: __ftMulti }));
+    localStorage.setItem('pg.struct.' + curProject, JSON.stringify({ collapsed: __ftCollapsed, scale: __ftScale, panX: __ftPanX, panY: __ftPanY, scrolls, selected: __ftSelected, picked: __ftPicked, multi: __ftMulti, levelFocus: __ftLevelFocus }));
   } catch (e) {}
 }
 function ftApply3() {
@@ -9452,4 +9456,25 @@ function ftRedrawEdges() {
   }
   install();
   setTimeout(install, 800);
+})();
+
+/* 计算节点层级 */
+function depthOf(nd) {
+  let d = 0, p = nd;
+  while (p && p.__parent) { d++; p = p.__parent; }
+  return d;
+}
+
+
+/* 左栏入口点击时自动展开右栏 */
+(function () {
+  if (window.__PG_RAIL_AUTO_RIGHT__) return;
+  window.__PG_RAIL_AUTO_RIGHT__ = 1;
+  document.addEventListener('click', (ev) => {
+    const rail = document.querySelector('.rail') || document.getElementById('rail');
+    if (!rail || !rail.contains(ev.target)) return;
+    if (ev.target.closest('.tab, [data-proj], .rail-head')) return;
+    const rp = document.getElementById('right');
+    if (rp) rp.classList.remove('hidden');
+  }, true);
 })();
