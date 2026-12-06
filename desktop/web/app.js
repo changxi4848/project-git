@@ -6168,16 +6168,8 @@ async function renderFiles() {
         try {
           const isMsgPage = tabList.some(function (t) { return t.key === activeTab && t.kind === 'page' && t.page === 'messages'; });
           if (isMsgPage) {
-            const inp = window.__PG_CHAT_INPUT__ || document.getElementById('msg-body');
-            if (inp) {
-              const token = '[[file:' + f.id + '|' + String(f.name || '文件') + ']] ';
-              const start = inp.selectionStart != null ? inp.selectionStart : inp.value.length;
-              const end = inp.selectionEnd != null ? inp.selectionEnd : inp.value.length;
-              inp.value = inp.value.slice(0, start) + token + inp.value.slice(end);
-              const pos = start + token.length;
-              try { inp.setSelectionRange(pos, pos); } catch (e) {}
-              inp.dispatchEvent(new Event('input'));
-              inp.focus();
+            if (window.__PG_MSG_ADD_REF__) {
+              window.__PG_MSG_ADD_REF__(f);
               toast('已 @ 文件：' + f.name + '，发送后对方点击可跳转');
             }
           }
@@ -8375,7 +8367,7 @@ async function paintMsgThread(box, wrap) {
   const ta = bar.querySelector('#msg-body');
   window.__PG_CHAT_INPUT__ = ta;
   let pending = [];
-  const paintPending = () => {
+  let paintPending = () => {
     const box = bar.querySelector('#msg-pending');
     if (!box) return;
     box.innerHTML = pending.map((p, i) => {
@@ -8393,15 +8385,56 @@ async function paintMsgThread(box, wrap) {
     paintPending();
   };
   window.__PG_MSG_ADD_FILES__ = addLocalFiles;
+  const addMsgFileRef = (f) => {
+    if (!window.__PG_MSG_REFS__) window.__PG_MSG_REFS__ = [];
+    const name = String(f.name || '文件');
+    if (!window.__PG_MSG_REFS__.some((x) => x.id === f.id)) window.__PG_MSG_REFS__.push({ id: f.id, name: name });
+    const token = '@' + name + ' ';
+    const start = ta.selectionStart != null ? ta.selectionStart : ta.value.length;
+    const end = ta.selectionEnd != null ? ta.selectionEnd : ta.value.length;
+    ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
+    const pos = start + token.length;
+    try { ta.setSelectionRange(pos, pos); } catch (e) {}
+    ta.dispatchEvent(new Event('input'));
+    ta.focus();
+    paintPending();
+  };
+  window.__PG_MSG_ADD_REF__ = addMsgFileRef;
+  const origPaintPending = paintPending;
+  paintPending = function () {
+    origPaintPending();
+    const box = bar.querySelector('#msg-pending');
+    if (!box) return;
+    const refs = window.__PG_MSG_REFS__ || [];
+    refs.forEach(function (r, i) {
+      const el2 = document.createElement('span');
+      el2.className = 'msg-pend ref';
+      el2.innerHTML = '<b>@' + esc2(r.name) + '</b><button data-rx="' + i + '">×</button>';
+      el2.querySelector('[data-rx]').onclick = function () {
+        refs.splice(i, 1);
+        const tk = '@' + r.name + ' ';
+        ta.value = ta.value.split(tk).join('');
+        paintPending();
+      };
+      box.appendChild(el2);
+    });
+  };
   bar.querySelector('#msg-attach').onclick = () => bar.querySelector('#msg-file').click();
   bar.querySelector('#msg-file').onchange = (e) => { addLocalFiles(e.target.files); e.target.value = ''; };
   bar.querySelector('.msg-sendrow').addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); });
-  bar.querySelector('.msg-sendrow').addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); addLocalFiles(e.dataTransfer.files); });
+  bar.querySelector('.msg-sendrow').addEventListener('drop', async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const fs2 = await filesFromDrop(e.dataTransfer);
+    if (fs2.length) addLocalFiles(fs2);
+    else toast('没有可发送的文件');
+  });
   const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(132, Math.max(34, ta.scrollHeight)) + 'px'; };
   ta.addEventListener('input', grow); setTimeout(grow, 30);
   const send = async () => {
     const body = ta.value.trim();
     const has = pending.length > 0;
+    const refs2 = window.__PG_MSG_REFS__ || [];
+    refs2.forEach(function (r) { body = body.split('@' + r.name).join('[[file:' + r.id + '|' + r.name + ']]'); });
     if (!body && !has) return;
     const btn = bar.querySelector('#msg-send'); btn.disabled = true; btn.textContent = '发送中…';
     try {
@@ -8419,7 +8452,7 @@ async function paintMsgThread(box, wrap) {
         credentials: 'same-origin', body: JSON.stringify({ to: other.id, body, attachments: ids }),
       }).then((x) => x.json());
       if (rr.error) { toast(rr.error); return; }
-      pending = []; paintPending();
+      pending = []; window.__PG_MSG_REFS__ = []; paintPending();
       await renderMessagesPage(box);
       setTimeout(() => { const t2 = document.getElementById('msg-body'); if (t2) { t2.focus(); } }, 60);
     } finally { btn.disabled = false; btn.textContent = '发送'; }
@@ -8639,6 +8672,47 @@ async function showProjectHistory() {
   });
 }
 
+
+/* 把拖入的文件夹递归展开成文件列表 */
+async function filesFromDrop(dt, maxFiles) {
+  const limit = maxFiles || 200;
+  const out = [];
+  function readEntries(reader) {
+    return new Promise((resolve) => {
+      reader.readEntries((ents) => resolve(Array.from(ents || [])), () => resolve([]));
+    });
+  }
+  async function walk(entry, depth) {
+    if (!entry || out.length >= limit || depth > 6) return;
+    if (entry.isFile) {
+      await new Promise((resolve) => {
+        entry.file((f) => { out.push(f); resolve(); }, () => resolve());
+      });
+      return;
+    }
+    if (entry.isDirectory) {
+      const reader = entry.createReader();
+      let batch = [];
+      do {
+        batch = await readEntries(reader);
+        for (const it of batch) await walk(it, depth + 1);
+      } while (batch.length && out.length < limit);
+    }
+  }
+  const items = dt && dt.items ? Array.from(dt.items) : [];
+  const entries = [];
+  for (const it of items) {
+    if (it.kind === 'file' && it.webkitGetAsEntry) {
+      const en = it.webkitGetAsEntry();
+      if (en) entries.push(en);
+    }
+  }
+  if (entries.some((x) => x.isDirectory)) {
+    for (const en of entries) await walk(en, 0);
+    if (out.length) return out.slice(0, limit);
+  }
+  return Array.prototype.slice.call((dt && dt.files) || []).slice(0, limit);
+}
 
 /* ================= 全局拖拽落点矩阵 ================= */
 function pgUploadOne(project, dir, file) {

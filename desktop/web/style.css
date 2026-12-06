@@ -2892,3 +2892,11 @@ aside.left.hidden,#right.hidden{display:none !important}
 .gh-diff-g b.del{background:#FDECEC;color:#B5372F}
 .gh-diff-p{display:block;color:#3A4654;padding:1px 0 1px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gh-diff-host{display:block}
+
+
+/* 聊天 @引用/文件队列 样式 v107 */
+.at-link{display:inline-flex;align-items:center;gap:2px;color:#1A5FC4;background:#EAF3FF;border:1px solid #CFE2FB;border-radius:6px;padding:0 6px;margin:0 2px;font-size:12.5px;cursor:pointer;white-space:nowrap;line-height:20px}
+.at-link::before{content:"📄";font-size:11px}
+.at-link:hover{background:#D8E9FF}
+.msg-pend.ref{border-color:#CFE2FB;background:#F3F8FF}
+.msg-pend.ref b{color:#1A5FC4;font-weight:600}
