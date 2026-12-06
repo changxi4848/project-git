@@ -16,6 +16,18 @@ const GENERIC_RULES = [
   [/(交付|终版|素材|deliverable)/i, '交付'],
   [/(运营|活动|投放|媒介|渠道|marketing)/i, '运营'],
 ];
+const EXTRA_RULES = [
+  [/(品牌|竞品|人群|信息屋|定位|营销目标|策略|brief)/i, '策略'],
+  [/(kv|脚本|文案|创意|物料|海报|主图|视觉|设计稿)/i, '创意'],
+  [/(达人|投放|媒介|渠道|小红书|抖音|kol)/i, '媒介'],
+  [/(排期|执行|上线|落地)/, '执行'],
+  [/(合同|付款|财务|报价|预算)/, '财务'],
+  [/(周报|数据|结案|复盘|看板)/, '数据'],
+  [/(会议|纪要|评审|例会)/, '会议'],
+  [/(交付|验收|终版|素材清单)/, '交付'],
+  [/(需求|prd|用户故事)/i, '需求'],
+  [/(归档|历史)/, '归档'],
+];
 const DOMAINS = [
   { re: /(法律|律所|诉讼|法务|合规|合同审查)/, cats: [[/(合同|协议|contract)/i, '合同'], [/(诉讼|起诉|应诉|判决|litigation)/i, '诉讼'], [/(证据|材料|evidence)/i, '证据'], [/(合规|监管|compliance)/i, '合规'], [/(客户|委托)/, '客户资料']] },
   { re: /(医疗|医院|临床|病历|诊疗|随访|健康)/, cats: [[/(病历|病程|检查)/, '病历'], [/(诊疗|处方|治疗)/, '诊疗'], [/(随访|复查)/, '随访'], [/(药品|用药)/, '药品'], [/(研究|论文|试验)/, '研究']] },
@@ -63,7 +75,7 @@ function start(opts) {
   }
 
   function canonFolderFor(project, raw, name) {
-    const rules = domainRulesOf(project).concat(GENERIC_RULES);
+    const rules = domainRulesOf(project).concat(EXTRA_RULES).concat(GENERIC_RULES);
     const s2 = (String(raw || '') + ' ' + String(name || '')).toLowerCase();
     for (const r of rules) { if (r[0].test(s2)) return r[1]; }
     const t = String(raw || '').trim().replace(/^[\/]+|[\/]+$/g, '');
