@@ -449,17 +449,15 @@ async function main() {
     const j = loadRepos();
     const repos = j.repos.filter((r) => !r.deletedAt);
     await printRepoList(repos);
-    console.log('  1) 选择已打开的仓库   2) 新建仓库   0) 退出');
-    const a = await ask(rl, '  选择', '0');
+    const hint = repos.length ? '  输入仓库编号直接进入，N 新建仓库，0 退出' : '  N) 新建仓库   0) 退出';
+    console.log(hint);
+    const a = await ask(rl, repos.length ? '  编号 / N / 0' : '  选择', '0');
     if (a === '0' || /^q$/i.test(a)) break;
-    if (a === '2') { await createRepo(rl); continue; }
-    if (a === '1') {
-      if (!repos.length) { console.log(yellow('  还没有仓库，选 2 新建一个')); continue; }
-      const n = Number(await ask(rl, '  第几个（' + repos.map((r, i) => (i + 1) + '=' + (r.name || r.id)).join('，') + '）', '1'));
-      const repo = repos[n - 1];
-      if (repo) await repoMenu(rl, repo);
-      else console.log(yellow('  无效编号'));
-    }
+    if (/^n$/i.test(a)) { await createRepo(rl); continue; }
+    const idx = Number(a) - 1;
+    if (Number.isInteger(idx) && idx >= 0 && idx < repos.length) { await repoMenu(rl, repos[idx]); continue; }
+    if (!repos.length) { console.log(yellow('  没有仓库，输入 N 新建')); continue; }
+    console.log(yellow('  无效编号'));
   }
   rl.close();
   console.log('');
