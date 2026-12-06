@@ -3153,3 +3153,10 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 .ft3-row.branch .ft3-name{font-weight:700}
 .rail.hidden,#rail.hidden{display:none !important}
 #right.hidden{display:none !important}
+
+
+/* 面板内收起按钮 v89 */
+.pg-collapse-btn{width:22px;height:22px;border:1px solid #D8E1EB;background:#fff;border-radius:6px;color:#526175;
+  cursor:pointer;font-size:12px;line-height:1;padding:0;margin-left:auto}
+.pg-collapse-btn:hover{color:#1A6BD1;border-color:#A9C4E4}
+.rtabs{display:flex;align-items:center;gap:10px}

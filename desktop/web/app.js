@@ -9018,6 +9018,8 @@ async function renderFolderTree(force) {
       __ftPanY = saved.panY || 0;
       __ftSavedScrolls = saved.scrolls || {};
       __ftFitOnce = false;
+      __ftSelected = saved.selected || '';
+      __ftPicked = saved.picked || [];
     } else __ftFitOnce = true;
   } catch (e) { __ftFitOnce = true; }
   (function mark(n) { (n.children || []).forEach((c) => { c.__parent = n; mark(c); }); })(data.tree);
@@ -9102,7 +9104,7 @@ function ftPaint3Inner() {
   const firstVis = Math.min(firstTotal, BOX.MAXROWS);
   const boxH = firstVis * BOX.ROW + BOX.PAD * 2;
   const firstBoxY = 40;
-  const rootY = firstBoxY + boxH / 2 - 22;
+  let rootY = firstBoxY + boxH / 2 - 22;
   root.__renderExpanded = true;
   const boxX = rootX + rootW + BOX.GAPX;
   boxes.push({ id: 'box:root', x: boxX, y: firstBoxY, w: BOX.W, h: boxH, scroll: firstTotal > BOX.MAXROWS, key: 'col:root' });
@@ -9161,7 +9163,7 @@ function ftPaint3Inner() {
     const node = r.node;
     const hasKids = (node.children || []).length > 0;
     const exp = node.__renderExpanded;
-    return '<div class="ft3-row' + (__ftSelected === node.id ? ' on' : '') + (r.branch ? ' branch' : '') + '" data-id="' + ftEsc(node.id) + '" style="left:0;top:' + (r.y - boxTop) + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
+    return '<div class="ft3-row' + (__ftSelected === node.id ? ' on' : '') + (r.branch && __ftSelected !== node.id ? ' branch' : '') + '" data-id="' + ftEsc(node.id) + '" style="left:0;top:' + (r.y - boxTop) + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
       + '<span class="ft3-chev' + (hasKids ? '' : ' empty') + '" data-nav="1">' + (hasKids ? (exp ? '▾' : '▸') : '') + '</span>'
       + '<span class="ft3-folder"></span><span class="ft3-name" title="' + ftEsc(node.title) + '">' + ftEsc(node.title) + '</span>'
       + '<span class="ft3-cnt">' + (node.counts ? node.counts.total : '') + '</span>'
@@ -9341,7 +9343,7 @@ function ftSaveState() {
   try {
     const scrolls = {};
     document.querySelectorAll('.ft3-box.scroll').forEach((b) => { const k = b.getAttribute('data-key'); if (k) scrolls[k] = b.scrollTop; });
-    localStorage.setItem('pg.struct.' + curProject, JSON.stringify({ collapsed: __ftCollapsed, scale: __ftScale, panX: __ftPanX, panY: __ftPanY, scrolls }));
+    localStorage.setItem('pg.struct.' + curProject, JSON.stringify({ collapsed: __ftCollapsed, scale: __ftScale, panX: __ftPanX, panY: __ftPanY, scrolls, selected: __ftSelected, picked: __ftPicked }));
   } catch (e) {}
 }
 function ftApply3() {
@@ -9418,29 +9420,26 @@ function ftRedrawEdges() {
 }
 
 
-/* 左右栏收起按钮 */
+/* 左右栏收起按钮（放在面板标题栏内） */
 (function () {
   if (window.__PG_RAIL_BTN__) return;
   window.__PG_RAIL_BTN__ = 1;
-  function mk(id, txt, side) {
+  function btn(txt, title) {
     const b = document.createElement('button');
-    b.id = id; b.textContent = txt;
-    b.style.cssText = 'position:fixed;top:50%;' + side + ':0;transform:translateY(-50%);z-index:200;width:18px;height:46px;'
-      + 'border:1px solid #D8E1EB;background:#fff;color:#526175;cursor:pointer;font-size:12px;padding:0;border-radius:' + (side === 'left' ? '0 8px 8px 0' : '8px 0 0 8px');
-    document.body.appendChild(b);
+    b.className = 'pg-collapse-btn'; b.textContent = txt; b.title = title;
     return b;
   }
-  const left = mk('pg-rail-toggle', '⟨', 'left');
-  const right = mk('pg-right-toggle', '⟩', 'right');
-  left.onclick = () => {
-    const rail = document.querySelector('.rail') || document.getElementById('rail');
-    if (!rail) return;
-    rail.classList.toggle('hidden');
-    left.style.left = rail.classList.contains('hidden') ? '0' : '';
-  };
-  right.onclick = () => {
-    const rp = document.getElementById('right');
-    if (!rp) return;
-    rp.classList.toggle('hidden');
-  };
+  const railHead = document.querySelector('.rail .rail-head') || document.querySelector('.rail h3') || document.querySelector('.rail .proj-head');
+  if (railHead) {
+    const b = btn('⟨', '收起项目栏');
+    b.onclick = () => { const rail = document.querySelector('.rail') || document.getElementById('rail'); if (rail) rail.classList.toggle('hidden'); };
+    railHead.appendChild(b);
+  }
+  const rtabs = document.querySelector('.rtabs');
+  if (rtabs) {
+    const b = btn('⟩', '收起右侧栏');
+    b.style.marginLeft = 'auto';
+    b.onclick = () => { const rp = document.getElementById('right'); if (rp) rp.classList.toggle('hidden'); };
+    rtabs.appendChild(b);
+  }
 })();
