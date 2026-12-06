@@ -2965,7 +2965,8 @@ async function handleApi(req, res, url, user) {
   /* AI 会话历史 / 手动压缩 */
   if (p === '/api/ai/inbox' && req.method === 'GET') {
     const st = inboxWorker && inboxWorker.state ? inboxWorker.state : { pending: 0, moved: 0, decisions: [] };
-    return sendJson(res, 200, { ok: true, running: !!st.running, pending: st.pending || 0, moved: st.moved || 0, lastMoved: st.lastMoved, lastAt: st.lastAt, decisions: st.decisions || [] });
+    const items = st.items || [];
+    return sendJson(res, 200, { ok: true, running: !!st.running, pending: st.pending || 0, moved: st.moved || 0, manual: items.filter((x) => x.state === 'manual').length, items: items.slice(0, 20), lastMoved: st.lastMoved, lastAt: st.lastAt, decisions: st.decisions || [] });
   }
   if (p === '/api/ai/history' && req.method === 'GET') {
     if (!user) return sendJson(res, 401, { error: '未登录' });

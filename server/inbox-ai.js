@@ -7,7 +7,7 @@ const INBOX = '00_收件箱';
 function start(opts) {
   const { db, DB, FILES, qa } = opts || {};
   if (!db || !FILES || !qa || typeof qa.classifyFile !== 'function') return null;
-  const state = { running: false, moved: 0, pending: 0, lastMoved: null, lastAt: null, decisions: [] };
+  const state = { running: false, moved: 0, pending: 0, lastMoved: null, lastAt: null, decisions: [], items: [] };
 
   function foldersOf(projectId) {
     const set = new Set();
@@ -48,10 +48,49 @@ function start(opts) {
         state.pending = (state.pending || 0) + inboxFiles.length;
         for (const f of inboxFiles) {
           const text = readText(f);
-          if (!text || text.length < 20) continue;
+          const mark = (st2, note) => {
+            const it = { id: f.id, name: f.name, state: st2, note: note || '', at: new Date().toISOString() };
+            state.items = state.items.filter((x) => x.id !== f.id);
+            state.items.unshift(it);
+            state.items = state.items.slice(0, 20);
+          };
+          if (!text || text.length < 20) {
+            /* 图片/二进制：按文件名做一次保守判断，判断不了就明确标记“需人工”，不再无限等待 */
+            const nm = String(f.name || '').toLowerCase();
+            const guess = [
+              [/设计|海报|kv|视觉|banner|主图|logo/, '02-创意'],
+              [/截图|screenshot|数据|报表|周报|chart|图表/, '04-数据'],
+              [/合同|报价|付款|发票|invoice/, '07-财务'],
+              [/会议|纪要|评审/, '03-会议'],
+            ];
+            let target = null;
+            for (const g of guess) {
+              if (g[0].test(nm) && folders.indexOf(g[1]) >= 0) { target = g[1]; break; }
+            }
+            if (target) {
+              const tr = FILES.moveFile(db, f.id, target + '/' + f.name, null);
+              if (tr && !tr.error) {
+                state.moved++;
+                state.lastMoved = { name: f.name, folder: target, reason: '根据文件名判断（无法读取图片内容）' };
+                state.lastAt = new Date().toISOString();
+                state.decisions.unshift(state.lastMoved);
+                state.decisions = state.decisions.slice(0, 10);
+                mark('moved', state.lastMoved.reason);
+                try { if (DB && DB.writeAudit) DB.writeAudit(db, { user: null, action: 'ai.file_classified', projectId: p.id, after: { path: target + '/' + f.name, reason: 'filename' } }); } catch (e) {}
+                continue;
+              }
+            }
+            mark('manual', '无法读取内容（图片/二进制），需要人工归类');
+            try { if (DB && DB.writeAudit) DB.writeAudit(db, { user: null, action: 'ai.file_manual_needed', projectId: p.id, after: { path: f.path } }); } catch (e) {}
+            continue;
+          }
+          mark('reading', 'AI 正在阅读内容');
           let decision = null;
           try { decision = await qa.classifyFile({ name: f.name, text: text, folders: folders }); } catch (e) {}
-          if (!decision || !decision.folder || decision.folder === INBOX || folders.indexOf(decision.folder) < 0) continue;
+          if (!decision || !decision.folder || decision.folder === INBOX || folders.indexOf(decision.folder) < 0) {
+            mark('manual', decision && decision.reason ? decision.reason : 'AI 无法确定归属，需要人工归类');
+            continue;
+          }
           const target = decision.folder + '/' + f.name;
           const r = FILES.moveFile(db, f.id, target, null);
           if (r && !r.error) {
@@ -60,6 +99,7 @@ function start(opts) {
             state.lastAt = new Date().toISOString();
             state.decisions.unshift(state.lastMoved);
             state.decisions = state.decisions.slice(0, 10);
+            mark('moved', decision.reason || '');
             try {
               if (DB && DB.writeAudit) {
                 DB.writeAudit(db, { user: null, action: 'ai.file_classified', projectId: p.id, after: { path: target, reason: decision.reason || '' } });

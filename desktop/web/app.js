@@ -10195,7 +10195,7 @@ async function loadCommitDiff(hash, host) {
     if (typeof activeTab === 'undefined' || activeTab !== 'structure') return;
     fetch('/api/ai/inbox', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
       if (!d || !d.ok) return;
-      try { if (window.__PG_INBOX_STATUS__) window.__PG_INBOX_STATUS__(d.pending || 0, !!d.running, null); } catch (e) {}
+      try { if (window.__PG_INBOX_STATUS__) window.__PG_INBOX_STATUS__(d.pending || 0, !!d.running, null, d.manual || 0); } catch (e) {}
       if (lastMoved < 0) { lastMoved = d.moved || 0; return; }
       if ((d.moved || 0) !== lastMoved) {
         lastMoved = d.moved || 0;
@@ -10232,13 +10232,21 @@ function refreshAfterAi() {
     document.body.appendChild(el);
     return el;
   }
-  window.__PG_INBOX_STATUS__ = function (pending, running, lastMoved) {
+  window.__PG_INBOX_STATUS__ = function (pending, running, lastMoved, manual) {
     const box = ensure();
     const txt = box.querySelector('.pg-inbox-txt');
+    box.onclick = function () {
+      try {
+        switchRight('files');
+        filesState.dir = '00_收件箱';
+        renderFiles();
+        box.classList.add('hidden');
+      } catch (e) {}
+    };
     if (pending > 0 || running) {
       box.classList.remove('hidden');
       box.classList.remove('done');
-      txt.textContent = 'AI 正在读取收件箱内容并分类' + (pending > 0 ? '（' + pending + ' 个待处理）' : '') + '…';
+      txt.textContent = 'AI 正在处理收件箱（' + (pending || 1) + ' 个文件）' + (manual ? ' · ' + manual + ' 个图片/文件需人工归类' : '') + ' · 点击查看收件箱';
       return;
     }
     if (lastMoved) {
