@@ -8697,6 +8697,11 @@ function initDragMatrix() {
     const isMessagesOpen = tabList.some((t) => t.key === activeTab && t.kind === 'page' && t.page === 'messages');
     try {
       if (localFiles.length) {
+        if (isMessagesOpen && window.__PG_MSG_ADD_FILES__) {
+          window.__PG_MSG_ADD_FILES__(localFiles);
+          toast('已加入聊天发送队列：' + localFiles.length + ' 个文件');
+          return;
+        }
         if (!curProject) {
           try {
             const pr = await fetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ name: '默认项目' }) }).then((x) => x.json());
@@ -8726,9 +8731,12 @@ function initDragMatrix() {
           renderFiles();
           try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
         } else if (graphZone) {
-          let ok = 0;
-          for (const f of localFiles) { const r = await pgAutoUpload(curProject, f); if (!r.error) ok++; }
-          toast('已交给 AI 落位并建卡：' + ok + ' 个文件');
+          let ok = 0; let lastInfo = '';
+          for (const f of localFiles) {
+            const r = await pgAutoUpload(curProject, f);
+            if (!r.error) { ok++; lastInfo = '「' + (r.folder || '00_收件箱') + '」' + (r.reason ? '（' + r.reason + '）' : ''); }
+          }
+          toast('已读取内容并落位：' + ok + ' 个文件' + (lastInfo ? ' → ' + lastInfo : ''), 3200);
           try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
           try { if (typeof refreshCanvasState === 'function') refreshCanvasState(); } catch (e) {}
           if (isMessagesOpen) { /* noop */ }

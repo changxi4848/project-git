@@ -2621,14 +2621,23 @@ async function handleApi(req, res, url, user) {
     FILES.storeBlob(db, up.tmp, up.sha256, up.size, FILES.mimeOf(name));
     const r = FILES.upsertFile(db, { projectId: pid, path: '00_收件箱/' + name, sha256: up.sha256, size: up.size, mime: FILES.mimeOf(name), user, ip: clientIp, origin: 'drop' });
     if (r.error) return sendJson(res, 400, r);
+    // 读取文件内容与现有目录/文件名做匹配，决定放进哪个文件夹
+    let decision = { folder: '00_收件箱', reason: '未解析' };
+    try { decision = AI.chooseFolderByContent({ DB, db, FILES }, r.file); } catch (e) {}
+    try {
+      if (decision.folder && decision.folder !== '00_收件箱') {
+        const mv = FILES.moveFile(db, r.file.id, decision.folder + '/' + r.file.name, user);
+        if (mv && !mv.error) r.file = FILES.getFile(db, r.file.id) || r.file;
+      }
+    } catch (e) {}
     const batchId = String(req.headers['x-batch-id'] || '').trim();
     let ensured = null;
     if (batchId) ensured = AI.placeFile({ DB, db, FILES }, { fileId: r.file.id, user });
     else ensured = AI.ensureCardForFile({ DB, db, FILES }, { fileId: r.file.id, user });
-    if (batchId) return sendJson(res, 200, { ok: true, file: r.file.id, path: (ensured && ensured.path) || r.file.path, cardId: null, pendingBatch: batchId });
-    DB.writeAudit(db, { user, action: 'file.drop_ai', projectId: pid, after: { path: (ensured && ensured.path) || r.file.path } });
+    if (batchId) return sendJson(res, 200, { ok: true, file: r.file.id, path: (ensured && ensured.path) || r.file.path, folder: decision.folder, reason: decision.reason, cardId: null, pendingBatch: batchId });
+    DB.writeAudit(db, { user, action: 'file.drop_ai', projectId: pid, after: { path: (ensured && ensured.path) || r.file.path, folder: decision.folder, reason: decision.reason } });
     try { gitSnapshot(pid, '拖入文件 ' + name, user); } catch (e) {}
-    return sendJson(res, 200, { ok: true, file: (ensured && ensured.fileId) ? ensured.fileId : r.file.id, path: (ensured && ensured.path) || r.file.path, cardId: (ensured && ensured.card && ensured.card.id) || null });
+    return sendJson(res, 200, { ok: true, file: (ensured && ensured.fileId) ? ensured.fileId : r.file.id, path: (ensured && ensured.path) || r.file.path, folder: decision.folder, reason: decision.reason, cardId: (ensured && ensured.card && ensured.card.id) || null });
   }
   /* 聊天附件 → 项目文件（从聊天拖到文件夹） */
   if (p === '/api/files/from-chat' && req.method === 'POST') {
@@ -3642,10 +3651,22 @@ async function handleApi(req, res, url, user) {
     put(p1, '00-客户简报/02_竞品扫描.md', '# 竞品扫描\n\n竞品 A 主打 0 糖，竞品 B 主打真果肉。\n');
     put(p1, '01-策略/01_核心策略.md', '# 核心策略\n\n用“真果肉”做差异化，通过小红书+抖音完成声量与转化。\n');
     put(p1, '02-执行/01_排期.md', '# 执行排期\n\n5/20 首波上线，6/01 大促爆发。\n');
+    put(p1, '01-策略/02_核心信息屋.md', '# 核心信息屋\n\n主张：真果肉，才叫白桃气泡。\n支撑：看得见、喝得爽、拍得美。\n');
+    put(p1, '02-创意/01_KV方向.md', '# KV 创意方向\n\nA：果肉特写；B：夏日野餐场景。\n');
+    put(p1, '03-媒介/01_媒介计划.csv', '平台,形式,预算万元\n小红书,KOC,180\n抖音,挑战赛,400\n');
+    put(p1, '04-数据/01_周报_W1.md', '# 第 1 周数据周报\n\n曝光 8600 万，互动率 3.6%，CPM 偏高需优化定向。\n');
+    put(p1, '04-数据/02_结案报告.md', '# 结案报告\n\n总曝光 8.6 亿，GMV 4680 万，新客占比 58%。\n');
+    put(p1, '05-会议/01_启动会纪要.md', '# 启动会纪要\n\n结论：围绕“真果肉”传播，6 月大促为硬节点。\n');
+    put(p1, '05-会议/02_复盘会纪要.md', '# 复盘会纪要\n\n做对了：拧开动作适合短视频；待改进：库存预警不及时。\n');
+    put(p1, '06-交付/01_验收清单.md', '# 验收清单\n\n- 素材终版确认\n- 大促价格校验\n- 客服话术同步\n');
     const p2 = ensureProject('示例项目 · 内部系统改造', '示例项目：演示会议纪要、需求与迭代');
     put(p2, '01-需求/01_需求说明.md', '# 需求说明\n\n登录改造：支持手机号+验证码，兼容旧账号。\n');
     put(p2, '02-迭代/01_迭代计划.md', '# 迭代计划\n\n迭代 1：登录接口；迭代 2：权限迁移。\n');
+    put(p2, '01-需求/02_验收标准.md', '# 验收标准\n\n登录成功率 ≥ 99.5%，旧账号兼容率 100%。\n');
+    put(p2, '02-迭代/02_发布说明.md', '# 发布说明\n\n首期灰度 10%，观察 3 天后全量。\n');
     put(p2, '03-会议/01_评审纪要.md', '# 评审纪要\n\n结论：登录改造分两期上线，先灰度 10%。\n');
+    put(p2, '03-会议/02_风险评审.md', '# 风险评审\n\n风险：旧系统账号数据迁移；预案：双写 + 对账。\n');
+    put(p2, '04-质量/01_测试报告.md', '# 测试报告\n\n用例 120 个，通过 118，2 个兼容性问题已修复。\n');
     return sendJson(res, 200, { ok: true, projects: ['示例项目 · 新品上市', '示例项目 · 内部系统改造'] });
   }
 

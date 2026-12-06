@@ -127,6 +127,72 @@ function attachFileToCard(ctx, opts) {
 }
 
 /* ---------- 文件落位 ---------- */
+/* 读取文件正文，按内容和现有目录/文件名相似度决定放哪个文件夹 */
+function chooseFolderByContent(ctx, file) {
+  const { db, FILES } = ctx;
+  let text = '';
+  try {
+    const ext = String(file.name || '').split('.').pop().toLowerCase();
+    const TEXT = ['md', 'markdown', 'txt', 'csv', 'json', 'yml', 'yaml', 'html', 'js', 'ts', 'py', 'go', 'java', 'sql'];
+    if (TEXT.indexOf(ext) >= 0 && file.sha256) {
+      const bp = FILES.blobPath(file.sha256);
+      if (fs.existsSync(bp)) text = fs.readFileSync(bp).slice(0, 20000).toString('utf8');
+    }
+  } catch (e) {}
+  const src = (String(file.name || '') + '\n' + text).toLowerCase();
+  if (!src.trim()) return { folder: '00_收件箱', reason: '空文件或二进制，先放收件箱' };
+
+  // 现有文件夹
+  const folderSet = new Set();
+  try {
+    db.prepare('SELECT path FROM folders WHERE project_id = ? AND deleted_at IS NULL').all(file.project).forEach((r) => folderSet.add(String(r.path || '')));
+    db.prepare('SELECT dir FROM files WHERE project_id = ? AND deleted_at IS NULL').all(file.project).forEach((r) => {
+      let d = String(r.dir || '');
+      while (d) { folderSet.add(d); const i = d.lastIndexOf('/'); d = i >= 0 ? d.slice(0, i) : ''; }
+    });
+  } catch (e) {}
+  folderSet.delete('');
+  const folders = Array.from(folderSet).filter((p) => p !== '00_收件箱');
+  // 每个文件夹里已有文件的文件名
+  const namesByFolder = new Map();
+  try {
+    db.prepare('SELECT dir, name FROM files WHERE project_id = ? AND deleted_at IS NULL').all(file.project).forEach((r) => {
+      const d = String(r.dir || '');
+      if (!namesByFolder.has(d)) namesByFolder.set(d, []);
+      namesByFolder.get(d).push(String(r.name || '').toLowerCase());
+    });
+  } catch (e) {}
+  const tokensOf = (s2) => {
+    const out = new Set();
+    String(s2).replace(/[a-z0-9]+/g, (m) => { if (m.length >= 2) out.add(m); return ' '; });
+    const zh = String(s2).match(/[\u4e00-\u9fa5]{2,8}/g) || [];
+    zh.forEach((x) => out.add(x));
+    return out;
+  };
+  const titleTokens = tokensOf(String(file.name || ''));
+  let best = { folder: '00_收件箱', score: 0, reason: '没有找到匹配的文件夹，先放收件箱', matched: '' };
+  folders.forEach((folder) => {
+    const segs = folder.split('/').filter(Boolean);
+    let score = 0;
+    const matched = [];
+    segs.forEach((seg) => {
+      const t = String(seg).toLowerCase().replace(/^\d+[-_]/, '');
+      if (t.length >= 2 && src.indexOf(t) >= 0) { score += 4; matched.push(seg); }
+      const segTokens = tokensOf(t);
+      segTokens.forEach((tok) => { if (src.indexOf(tok) >= 0 && tok.length >= 2) { score += 2; matched.push(seg); } });
+    });
+    (namesByFolder.get(folder) || []).forEach((nm) => {
+      const toks = tokensOf(nm);
+      let hit = 0;
+      toks.forEach((tok) => { if (tok.length >= 2 && titleTokens.has(tok)) hit++; });
+      if (hit) score += hit;
+    });
+    if (score > best.score) best = { folder: folder, score: score, reason: matched.length ? ('内容匹配「' + Array.from(new Set(matched)).join('、') + '」') : '与已有文件相近', matched: Array.from(new Set(matched)).join('、') };
+  });
+  if (best.score < 4) best = { folder: '00_收件箱', score: best.score, reason: '内容特征不足，先放收件箱待整理', matched: '' };
+  return best;
+}
+
 function placeFile(ctx, opts) {
   const { db, FILES } = ctx;
   const o = opts || {};
@@ -306,6 +372,7 @@ function overview(ctx, projectId) {
 }
 
 module.exports = {
+  chooseFolderByContent,
   TYPE_TEMPLATES, folderByType, typeByRole, createCard, attachFileToCard,
   placeFile, ensureCardForFile, ensureCardForLink, repairUnlinked, readFileText, listFiles, unlinkedFiles, overview, flattenTree,
 };
