@@ -4,6 +4,32 @@ const path = require('path');
 
 const INBOX = '00_收件箱';
 
+const GENERIC_RULES = [
+  [/(会议|纪要|评审|例会|周会|meeting|minutes)/i, '会议'],
+  [/(需求|验收|prd|用户故事|requirement)/i, '需求'],
+  [/(设计|交互|视觉|原型|ui|ux|design)/i, '设计'],
+  [/(测试|用例|质量|缺陷|bug|qa|test)/i, '测试'],
+  [/(数据|周报|月报|报表|指标|复盘|看板|data|report)/i, '数据'],
+  [/(合同|报价|付款|发票|财务|预算|invoice|finance)/i, '财务'],
+  [/(交付|终版|素材|deliverable)/i, '交付'],
+  [/(运营|活动|投放|媒介|渠道|marketing)/i, '运营'],
+];
+const DOMAINS = [
+  { re: /(法律|律所|诉讼|法务|合规|合同审查)/, cats: [[/(合同|协议|contract)/i, '合同'], [/(诉讼|起诉|应诉|判决|litigation)/i, '诉讼'], [/(证据|材料|evidence)/i, '证据'], [/(合规|监管|compliance)/i, '合规'], [/(客户|委托)/, '客户资料']] },
+  { re: /(医疗|医院|临床|病历|诊疗|随访|健康)/, cats: [[/(病历|病程|检查)/, '病历'], [/(诊疗|处方|治疗)/, '诊疗'], [/(随访|复查)/, '随访'], [/(药品|用药)/, '药品'], [/(研究|论文|试验)/, '研究']] },
+  { re: /(教育|课程|培训|教学|学校|教务)/, cats: [[/(课程|大纲|课件)/, '课程'], [/(教案|讲义)/, '教案'], [/(学员|学生|名单)/, '学员'], [/(评估|成绩|考试)/, '评估']] },
+  { re: /(建筑|工程|施工|装修|图纸)/, cats: [[/(图纸|施工图|cad)/i, '图纸'], [/(施工|工序)/, '施工'], [/(验收|竣工)/, '验收'], [/(安全|巡检)/, '安全']] },
+  { re: /(活动|展会|发布会|策划|落地)/, cats: [[/(策划|方案)/, '策划'], [/(物料|设计|海报)/, '物料'], [/(执行|排期|现场)/, '执行'], [/(复盘|总结)/, '复盘']] },
+  { re: /(研发|软件|产品|系统|app|技术|开发)/i, cats: [[/(需求|验收|prd)/i, '需求'], [/(设计|交互|视觉)/, '设计'], [/(开发|接口|代码)/, '开发'], [/(测试|质量|bug)/i, '测试'], [/(发布|上线|版本)/, '发布']] },
+  { re: /(营销|品牌|市场|广告|投放|传播)/, cats: [[/(策略|定位|信息屋)/, '策略'], [/(创意|文案|kv|视频)/i, '创意'], [/(媒介|投放|渠道)/, '媒介'], [/(数据|周报|复盘)/, '数据'], [/(财务|合同|报价)/, '财务']] },
+];
+
+function domainRulesOf(project) {
+  const txt = String((project && project.name) || '') + ' ' + String((project && project.description) || '');
+  for (const d of DOMAINS) if (d.re.test(txt)) return d.cats;
+  return GENERIC_RULES;
+}
+
 function start(opts) {
   const { db, DB, FILES, qa } = opts || {};
   if (!db || !FILES || !qa || typeof qa.classifyFile !== 'function') return null;
@@ -34,6 +60,16 @@ function start(opts) {
     } catch (e) { return ''; }
   }
 
+  function canonFolderFor(project, raw, name) {
+    const rules = domainRulesOf(project).concat(GENERIC_RULES);
+    const s2 = (String(raw || '') + ' ' + String(name || '')).toLowerCase();
+    for (const r of rules) { if (r[0].test(s2)) return r[1]; }
+    const t = String(raw || '').trim().replace(/^[\/]+|[\/]+$/g, '');
+    /* 领域项目允许模型提出自己的目录名（限制长度、不能像文件名） */
+    if (t && t.length <= 16 && t.indexOf('/') < 0 && !/\.[a-z0-9]{2,5}$/i.test(t)) return t;
+    return '';
+  }
+
   function canonFolder(raw, name) {
     const s2 = (String(raw || '') + ' ' + String(name || '')).toLowerCase();
     const rules = [
@@ -57,7 +93,7 @@ function start(opts) {
     state.running = true;
     state.pending = 0;
     try {
-      const projects = db.prepare('SELECT id FROM projects').all();
+      const projects = db.prepare('SELECT id, name, description FROM projects').all();
       for (const p of projects) {
         const folders = foldersOf(p.id);
         const inboxFiles = db.prepare("SELECT * FROM files WHERE project_id = ? AND deleted_at IS NULL AND path LIKE ? ORDER BY created_at LIMIT 6")
@@ -133,15 +169,7 @@ function start(opts) {
           if (!decision || !decision.folder || decision.folder === INBOX) {
             /* 模型没给出结果时，按文件名兜底归类，最后才进 99_其他 */
             const nm = String(f.name || '');
-            const rules = [
-              [/(会议|纪要|评审|例会|周会|meeting)/i, '会议'],
-              [/(测试|用例|质量|缺陷|bug)/i, '测试'],
-              [/(需求|验收|prd|用户故事)/i, '需求'],
-              [/(设计|交互|视觉|原型)/, '设计'],
-              [/(数据|周报|月报|报表|指标|复盘)/, '数据'],
-              [/(合同|报价|付款|发票|财务|预算)/, '财务'],
-              [/(交付|终版|素材)/, '交付'],
-            ];
+            const rules = domainRulesOf(p);
             let fb = '';
             for (const r of rules) { if (r[0].test(nm)) { fb = r[1]; break; } }
             if (!fb) {
@@ -150,11 +178,17 @@ function start(opts) {
             }
             decision = { folder: fb, reason: 'AI 未返回结果，按文件名暂归「' + fb + '」' };
           }
-          let targetFolder = canonFolder(decision.folder, f.name);
-          if (!targetFolder || targetFolder.indexOf('..') >= 0) targetFolder = '';
+          let targetFolder = canonFolderFor(p, decision.folder, f.name);
+          if (!targetFolder || targetFolder.indexOf('..') >= 0 || targetFolder.indexOf('/') >= 0) targetFolder = '';
+          if (!targetFolder) {
+            mark('skipped', 'AI 未给出可用目录，保留收件箱等待人工/AI 再处理');
+            continue;
+          }
           if (targetFolder && folders.indexOf(targetFolder) < 0) {
-            /* AI 认为需要新文件夹：创建后再放进去 */
-            try { FILES.createFolder(db, p.id, targetFolder, null); } catch (e) {}
+            /* 已有同类文件夹就复用，避免 会议 / 会议纪要 并存 */
+            const sameCat = folders.find(function (x) { return canonFolderFor(p, x, '') === targetFolder || canonFolderFor(p, targetFolder, '') === canonFolderFor(p, x, ''); });
+            if (sameCat) targetFolder = sameCat;
+            else { try { FILES.createFolder(db, p.id, targetFolder, null); } catch (e) {} }
           }
           const target = targetFolder + '/' + f.name;
           const r = FILES.moveFile(db, f.id, target, null);
