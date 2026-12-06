@@ -178,7 +178,7 @@ function build(db, projectId) {
     parseable: files.filter((f) => f.parseable).length,
     binary: files.filter((f) => !f.parseable).length,
   };
-  return { project: proj, stats, tree: root };
+  return { project: proj, stats, tree: root, relations: [] };
 }
 
 function signature(db, projectId) {
@@ -221,7 +221,7 @@ function evidence(db, projectId, ids, question) {
       id: n.id, title: n.title, folder: n.folder, summary: n.summary,
       keyPoints: n.keyPoints, counts: n.counts,
       files: n.files.slice(0, 80).map((f) => ({ name: f.name, path: f.path, parseable: f.parseable, excerpt: f.excerpt })),
-      related: data.relations.filter((r) => r.from === n.id || r.to === n.id).slice(0, 6),
+      related: (data.relations || []).filter((r) => r.from === n.id || r.to === n.id).slice(0, 6),
     })),
   };
   // 关键词命中的正文片段（每个节点最多 6 段）
