@@ -72,7 +72,7 @@ function start(opts) {
             state.items.unshift(it);
             state.items = state.items.slice(0, 20);
           };
-          if (!text || text.length < 20) {
+          if (!text || String(text).trim().length < 4) {
             /* 图片/二进制：先让视觉模型看图和文件名；都失败也由 AI 落到 99_其他，不甩给用户 */
             const nm = String(f.name || '').toLowerCase();
             let target = null;
@@ -134,7 +134,7 @@ function start(opts) {
             /* 模型没给出结果时，按文件名兜底归类，最后才进 99_其他 */
             const nm = String(f.name || '');
             const rules = [
-              [/(会议|纪要|评审|例会|周会)/, '会议'],
+              [/(会议|纪要|评审|例会|周会|meeting)/i, '会议'],
               [/(测试|用例|质量|缺陷|bug)/i, '测试'],
               [/(需求|验收|prd|用户故事)/i, '需求'],
               [/(设计|交互|视觉|原型)/, '设计'],
