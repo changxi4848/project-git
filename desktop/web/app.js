@@ -4467,7 +4467,8 @@ function showOffline(msg) {
     el.className = 'pg-offline';
     el.innerHTML = '<span></span><button>重试</button>';
     el.querySelector('button').onclick = function () { refreshState().then(hideOffline).catch(function () {}); };
-    document.body.appendChild(el);
+    const hostEl = document.querySelector('.stage') || document.body;
+    hostEl.appendChild(el);
   }
   el.querySelector('span').textContent = '连不上服务器：' + (msg || '请检查服务是否在运行');
   el.style.display = 'flex';
