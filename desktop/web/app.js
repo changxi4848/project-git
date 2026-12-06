@@ -8968,6 +8968,42 @@ function initDragMatrix() {
           renderFiles();
           try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
         } else if (graphZone) {
+          /* 拖进来的是整个文件夹：询问新建项目还是导入当前项目 */
+          const rels = localFiles.map(function (f) { return f._relPath || ''; }).filter(Boolean);
+          const roots = Array.from(new Set(rels.map(function (r) { return r.split('/')[0]; }).filter(Boolean)));
+          const isFolderDrop = rels.some(function (r) { return r.indexOf('/') >= 0; });
+          if (isFolderDrop) {
+            const top = roots.length === 1 ? roots[0] : '';
+            const mkNew = await pgConfirm('检测到文件夹导入。\n\n点「确定」= 新建项目「' + (top || '导入项目') + '」并保留目录结构；\n点「取消」= 导入当前项目，由 AI 分类。', false);
+            if (mkNew) {
+              const pr = await fetch('/api/projects', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+                body: JSON.stringify({ name: top || '导入项目', desc: '拖拽文件夹导入' }),
+              }).then(function (r) { return r.json(); }).catch(function () { return null; });
+              if (pr && pr.id) {
+                let ok = 0;
+                try { if (window.__PG_UPLOAD_UI__) window.__PG_UPLOAD_UI__.start(localFiles.length); } catch (e) {}
+                for (const f of localFiles) {
+                  const rel = f._relPath || f.name;
+                  const parts = rel.split('/');
+                  const sub = (top && parts[0] === top) ? parts.slice(1).join('/') : rel;
+                  try {
+                    const r = await fetch('/api/files/upload?project=' + encodeURIComponent(pr.id) + '&path=' + encodeURIComponent(sub || f.name), {
+                      method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-File-Name': encodeURIComponent(f.name) },
+                      credentials: 'same-origin', body: f,
+                    }).then(function (x) { return x.json(); });
+                    if (!r.error) ok++;
+                  } catch (e) {}
+                  try { if (window.__PG_UPLOAD_UI__) window.__PG_UPLOAD_UI__.update(ok, localFiles.length, f.name); } catch (e) {}
+                }
+                try { if (window.__PG_UPLOAD_UI__) window.__PG_UPLOAD_UI__.finish(ok, localFiles.length - ok); } catch (e) {}
+                toast('已新建项目「' + (top || '导入项目') + '」：' + ok + ' 个文件，目录结构已保留', 3000);
+                try { S = await window.api.state(); renderTabs(); } catch (e) {}
+                setProject(pr.id);
+                return;
+              }
+            }
+          }
           let ok = 0; let lastInfo = '';
           try { if (window.__PG_UPLOAD_UI__) window.__PG_UPLOAD_UI__.start(localFiles.length); } catch (e) {}
           for (const f of localFiles) {

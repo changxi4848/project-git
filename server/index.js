@@ -1698,7 +1698,13 @@ async function handleApi(req, res, url, user) {
           const rawTitle = String(mf.taskTitle || '').replace(/^(上传|同步|历史导入)[：:]\s*/, '').trim();
           const autoName = (rawTitle || '本地 Agent 上传').slice(0, 40);
           const autoDesc = String(mf.instruction || mf.summary || '').slice(0, 300);
-          proj = findOrCreateProject(autoName, autoDesc || ('本地 Agent 上传：' + autoName));
+          {
+            const existsById = null;
+            const pid2 = 'p_' + crypto.randomBytes(8).toString('hex');
+            db.prepare('INSERT INTO projects (id, name, description, created_at, updated_at) VALUES (?,?,?,?,?)')
+              .run(pid2, autoName, autoDesc || ('本地 Agent 上传：' + autoName), new Date().toISOString(), new Date().toISOString());
+            proj = { id: pid2, name: autoName };
+          }
           DB.writeAudit(db, { user: su, action: 'skill.project_created', projectId: proj.id, after: { taskId: task.id, name: autoName } });
         }
         buckets.set('', { project: proj, entries: [] });
