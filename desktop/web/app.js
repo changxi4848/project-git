@@ -9273,7 +9273,7 @@ function ftBindRows() {
     const nd = hitOf(row.getAttribute('data-id'));
     if (!nd) return;
     // 文件夹：单击收起/展开，同时把 @ 设为这一级
-    const opening = __ftCollapsed[nd.id] !== false;
+    const opening = nd.__renderExpanded !== true; // 以实际渲染状态为准，避免状态错位导致点一下没反应
     if (opening) {
       const sibs = nd.__parent && nd.__parent.children ? nd.__parent.children : [];
       sibs.forEach((s) => { if (s.id !== nd.id) __ftCollapsed[s.id] = true; });

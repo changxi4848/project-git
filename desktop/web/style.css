@@ -3142,3 +3142,7 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 
 /* 有下一级展开时锁定滚动 v78 */
 .ft3-box.locked{overflow-y:hidden !important}
+
+
+/* 展开/横向移动过渡 v86 */
+#ft-stage3{transition:transform .18s ease}
