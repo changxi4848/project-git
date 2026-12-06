@@ -37,6 +37,7 @@ function start(opts) {
   async function tick() {
     if (state.running) return;
     state.running = true;
+    state.pending = 0;
     try {
       const projects = db.prepare('SELECT id FROM projects').all();
       for (const p of projects) {

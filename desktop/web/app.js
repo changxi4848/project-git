@@ -10195,11 +10195,13 @@ async function loadCommitDiff(hash, host) {
     if (typeof activeTab === 'undefined' || activeTab !== 'structure') return;
     fetch('/api/ai/inbox', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
       if (!d || !d.ok) return;
+      try { if (window.__PG_INBOX_STATUS__) window.__PG_INBOX_STATUS__(d.pending || 0, !!d.running, null); } catch (e) {}
       if (lastMoved < 0) { lastMoved = d.moved || 0; return; }
       if ((d.moved || 0) !== lastMoved) {
         lastMoved = d.moved || 0;
         if (d.lastMoved) {
           toast('AI 已从收件箱分类：' + d.lastMoved.name + ' → ' + d.lastMoved.folder + (d.lastMoved.reason ? '（' + d.lastMoved.reason + '）' : ''), 3000);
+          try { if (window.__PG_INBOX_STATUS__) window.__PG_INBOX_STATUS__(d.pending || 0, !!d.running, d.lastMoved); } catch (e) {}
         }
         try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
         try { if (typeof renderFiles === 'function' && rightTab() === 'files') renderFiles(); } catch (e) {}
@@ -10216,3 +10218,36 @@ function refreshAfterAi() {
     if (typeof renderFiles === 'function' && typeof rightTab === 'function' && rightTab() === 'files' && curProject) renderFiles();
   } catch (e) {}
 }
+
+
+/* 收件箱 AI 分类动画状态条 */
+(function () {
+  let el = null;
+  function ensure() {
+    if (el && document.body.contains(el)) return el;
+    el = document.createElement('div');
+    el.id = 'pg-inbox-status';
+    el.className = 'pg-inbox-status hidden';
+    el.innerHTML = '<span class="pg-inbox-spin"></span><span class="pg-inbox-txt"></span>';
+    document.body.appendChild(el);
+    return el;
+  }
+  window.__PG_INBOX_STATUS__ = function (pending, running, lastMoved) {
+    const box = ensure();
+    const txt = box.querySelector('.pg-inbox-txt');
+    if (pending > 0 || running) {
+      box.classList.remove('hidden');
+      box.classList.remove('done');
+      txt.textContent = 'AI 正在读取收件箱内容并分类' + (pending > 0 ? '（' + pending + ' 个待处理）' : '') + '…';
+      return;
+    }
+    if (lastMoved) {
+      box.classList.remove('hidden');
+      box.classList.add('done');
+      txt.textContent = '分类完成：' + lastMoved.name + ' → ' + lastMoved.folder;
+      setTimeout(function () { box.classList.add('hidden'); }, 2600);
+      return;
+    }
+    box.classList.add('hidden');
+  };
+})();
