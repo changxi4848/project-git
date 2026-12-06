@@ -315,7 +315,7 @@ async function repoMenu(rl, repo) {
       const r = backupRepo(repo);
       console.log(r.error ? red('  备份失败：' + r.error) : green('  ✔ 已备份：' + r.file + '（' + r.kb + ' KB）'));
     } else if (a === '6') {
-      const pw = await ask(rl, '  新密码（至少 8 位，明文显示）');
+      const pw = await ask(rl, '  新密码（至少 8 位）');
       if (String(pw).length < 8) { console.log(red('  密码至少 8 位')); continue; }
       const wasRunning = isRunning(repo);
       if (wasRunning) stopRepo(repo);
@@ -379,12 +379,13 @@ async function deletedMenu(rl) {
 
 async function createRepo(rl) {
   console.log('');
-  const name = await ask(rl, '  仓库名称', '我的仓库');
+  const rawName = await ask(rl, '  仓库名称');
+  const name = String(rawName || '').trim() || '我的仓库';
   const port = await pickPort();
-  if (!(await portFree(port))) { console.log(red('  端口 ' + port + ' 被占用，请重试')); return; }
-  console.log('  端口自动分配：' + port);
-  const account = await ask(rl, '  管理员账号', '0');
-  const pw = await ask(rl, '  管理员密码（至少 8 位，明文显示）');
+  if (!(await portFree(port))) { console.log(red('  端口被占用，请重试')); return; }
+  const rawAccount = await ask(rl, '  管理员账号');
+  const account = String(rawAccount || '').trim() || '0';
+  const pw = await ask(rl, '  管理员密码（至少 8 位）');
   if (String(pw).length < 8) { console.log(red('  密码至少 8 位')); return; }
   const j = loadRepos();
   const id = 'r' + Date.now().toString(36);
