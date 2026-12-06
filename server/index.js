@@ -217,13 +217,18 @@ button:disabled{opacity:.6;cursor:default}
   .notice{display:none; margin:0 0 14px; padding:8px 10px; border-radius:8px;
     background:#FFF7E6; border:1px solid #F3DFB6; color:#8A5A00; font-size:12px}
   .notice.on{display:block}
+.pwdwrap{display:flex;gap:8px;align-items:center}
+.pwdwrap input{flex:1}
+.eye{flex:0 0 auto;border:1px solid #CBD5E1;background:#F8FAFC;color:#334155;border-radius:8px;padding:10px 10px;font-size:12px;cursor:pointer}
+.eye:hover{background:#EEF2F7}
 </style></head><body>
 <form class="card" id="f">
   <h1>项目共知 · 团队版</h1>
   <p class="s">用账号登录；没有账号可以<a href="/register" id="reg-link">申请一个</a><span id="reg-off" style="display:none">（当前不开放注册，请联系管理员）</span></p>
   <div class="notice" id="hint"></div>
   <label>账号</label><input id="email" type="text" autocomplete="username" required>
-  <label>密码</label><input id="pwd" type="password" autocomplete="current-password" required>
+  <label>密码</label>
+  <div class="pwdwrap"><input id="pwd" type="password" autocomplete="current-password" required><button type="button" class="eye" id="pwd-eye" title="显示/隐藏密码">显示</button></div>
   <button id="go">登录</button>
   <div class="err" id="err"></div>
 </form>
@@ -239,17 +244,18 @@ if (new URLSearchParams(location.search).get('expired')) {
     h2.textContent = '登录已过期，请重新登录。';
     h2.classList.add('on');
   }
-var regOpen = true;
-fetch('/api/config/public', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
-  if (d && d.registrationOpen === false) {
-    regOpen = false;
-    var c = document.getElementById('reg-closed'); if (c) c.style.display = '';
-    var g = document.getElementById('go'); if (g) { g.disabled = true; g.textContent = '暂不开放注册'; }
-  }
-}).catch(function () {});
+(function () {
+  var eye = document.getElementById('pwd-eye');
+  if (eye) eye.onclick = function () {
+    var p = document.getElementById('pwd');
+    if (!p) return;
+    var show = p.type === 'password';
+    p.type = show ? 'text' : 'password';
+    eye.textContent = show ? '隐藏' : '显示';
+  };
+})();
 document.getElementById('f').onsubmit = async (e) => {
   e.preventDefault();
-  if (!regOpen) return;
   const err = document.getElementById('err'); err.textContent = '';
   const go = document.getElementById('go'); go.disabled = true;
   try {
