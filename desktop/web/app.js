@@ -9006,6 +9006,8 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
     panX: PAN0_X,
     panY: PAN0_Y,
     multi: false,
+    singleRef: null,
+    multiRefs: [],
     token: 0,
     layout: null,
     childY: {},
@@ -9093,15 +9095,31 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
     return { id: node.id, title: node.name == null ? '' : node.name, type: 'file', path: node.path || '' };
   }
 
+  function syncPicked() {
+    pickedArr.length = 0;
+    if (st.singleRef) pickedArr.push(st.singleRef);
+    (st.multiRefs || []).forEach(function (x) {
+      if (!st.singleRef || x.id !== st.singleRef.id) pickedArr.push(x);
+    });
+  }
+
+  function snapshotRef(x) {
+    if (!x) return null;
+    return {
+      id: String(x.id), title: String(x.title == null ? '' : x.title),
+      type: x.type === 'file' ? 'file' : 'folder', path: String(x.path == null ? '' : x.path),
+    };
+  }
+
   function setPicked(item, multi) {
     if (multi) {
-      const i = pickedArr.findIndex(function (x) { return x && x.id === item.id; });
-      if (i >= 0) pickedArr.splice(i, 1);
-      else pickedArr.push(item);
+      const i = (st.multiRefs || []).findIndex(function (x) { return x && x.id === item.id; });
+      if (i >= 0) st.multiRefs.splice(i, 1);
+      else st.multiRefs.push(item);
     } else {
-      pickedArr.length = 0;
-      pickedArr.push(item);
+      st.singleRef = item;
     }
+    syncPicked();
   }
 
   function isPickedId(id) {
@@ -9144,6 +9162,8 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
       panY: st.panY,
       scrolls: scrolls,
       multi: !!st.multi,
+      pickedSingle: snapshotRef(st.singleRef),
+      pickedMulti: (st.multiRefs || []).map(snapshotRef).filter(Boolean),
     };
   }
 
@@ -9242,7 +9262,15 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
     st.panX = Number.isFinite(px) ? px : PAN0_X;
     st.panY = Number.isFinite(py) ? py : PAN0_Y;
     st.multi = !!saved.multi;
-    validatePicked(saved.picked, idx).forEach(function (x) { pickedArr.push(x); });
+    var savedMulti = validatePicked(saved.pickedMulti || [], idx);
+    var savedSingle = saved.pickedSingle ? validatePicked([saved.pickedSingle], idx)[0] || null : null;
+    if (!savedMulti.length && !savedSingle) {
+      // 兼容旧状态：旧 picked 视为多选集合
+      savedMulti = validatePicked(saved.picked || [], idx);
+    }
+    st.singleRef = savedSingle;
+    st.multiRefs = savedMulti;
+    syncPicked();
   }
 
   function revalidate() {
@@ -9250,8 +9278,9 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
     st.index = idx;
     st.focus = validateFocusChain(st.focus);
     const keep = validatePicked(pickedArr, idx);
-    pickedArr.length = 0;
-    keep.forEach(function (x) { pickedArr.push(x); });
+    st.singleRef = st.singleRef ? (keep.find(function (x) { return x.id === st.singleRef.id; }) || null) : null;
+    st.multiRefs = keep.filter(function (x) { return !st.singleRef || x.id !== st.singleRef.id; });
+    syncPicked();
     Object.keys(st.scrolls).forEach(function (key) {
       if (!(key === ROOT_BOX || idx.folders.has(key))) delete st.scrolls[key];
     });
@@ -9696,6 +9725,8 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
   window.__PG_STRUCT_REFRESH__ = function () {
     try {
       if (!st.tree || st.project !== curProject) return;
+      if (st.singleRef && !pickedArr.some(function (x) { return x.id === st.singleRef.id; })) st.singleRef = null;
+      st.multiRefs = pickedArr.filter(function (x) { return !st.singleRef || x.id !== st.singleRef.id; });
       saveState();
       paint();
     } catch (e) {}
