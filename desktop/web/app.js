@@ -9032,7 +9032,7 @@ function ftPaint3() {
   stage.querySelectorAll('.ft3-box.scroll').forEach((b) => { oldScroll[b.getAttribute('data-key')] = b.scrollTop; });
   (function markOpen(n) { n.__openFiles = !!__ftOpenFiles[n.id]; (n.children || []).forEach(markOpen); })(__ftData.tree);
   const boxes = [], rows = [], edges = [], frows = [];
-  let maxRight = 0, maxBottom = 0;
+  let maxRight = 0, maxBottom = 0, minTop = 1e9;
   const root = __ftData.tree;
   const rootX = 24;
   let boxY = 40;
@@ -9070,6 +9070,7 @@ function ftPaint3() {
   root.__renderExpanded = true;
   const boxX = rootX + rootW + BOX.GAPX;
   boxes.push({ id: 'box:root', x: boxX, y: firstBoxY, w: BOX.W, h: boxH, scroll: firstTotal > BOX.MAXROWS, key: 'col:root' });
+  minTop = Math.min(minTop, firstBoxY);
   edges.push({ x1: rootX + rootW, y1: rootY + 22, x2: boxX, y2: firstBoxY + boxH / 2, from: null, toBox: 'box:root' });
   let cur = firstBoxY + BOX.PAD;
   kids.forEach((c) => {
@@ -9089,9 +9090,10 @@ function ftPaint3() {
     const vis = Math.min(total, BOX.MAXROWS);
     const h = vis * BOX.ROW + BOX.PAD * 2;
     const bx = anchorX + BOX.GAPX;
-    const by = Math.max(8, anchorY - h / 2);
+    const by = anchorY - h / 2;
     const bid = 'box:' + parent.id;
     boxes.push({ id: bid, x: bx, y: by, w: BOX.W, h, scroll: total > BOX.MAXROWS, key: 'col:' + parent.id });
+    minTop = Math.min(minTop, by);
     edges.push({ x1: anchorX, y1: anchorY, x2: bx, y2: by + h / 2, from: parent.id, toBox: bid });
     maxRight = Math.max(maxRight, bx + BOX.W); maxBottom = Math.max(maxBottom, by + h);
     let cur = by + BOX.PAD;
@@ -9103,6 +9105,14 @@ function ftPaint3() {
       if (c.__renderExpanded) placeBoxFrom(c, bx + BOX.W, ry - (oldScroll[bid] || 0) + BOX.ROW / 2, depth + 1);
     });
     fs0.forEach((f) => { frows.push({ file: f, x: bx, y: cur, w: BOX.W, h: BOX.ROW, visible: true, box: bid }); cur += BOX.ROW; });
+  }
+  minTop = Math.min(minTop, rootY);
+  const shift = minTop < 24 ? (24 - minTop) : 0;
+  if (shift) {
+    boxes.forEach((b) => { b.y += shift; });
+    edges.forEach((e) => { e.y1 += shift; e.y2 += shift; });
+    rootY += shift;
+    maxBottom += shift;
   }
   const W = maxRight + 40, H = maxBottom + 40;
   let svg = '<svg class="ft-edges3" width="' + W + '" height="' + H + '">';
@@ -9239,11 +9249,20 @@ function ftBindRows() {
     };
   });
   stage.querySelectorAll('.ft3-filerow').forEach((el) => {
+    const fid = el.getAttribute('data-file');
+    const findHit = (n) => { if ((n.files || []).some((f) => f.id === fid)) return (n.files || []).find((f) => f.id === fid); for (const c of n.children || []) { const r = findHit(c); if (r) return r; } return null; };
     el.onclick = (ev) => {
       ev.stopPropagation();
-      const fid = el.getAttribute('data-file');
-      const hit = (function find(n){ if((n.files||[]).some(f=>f.id===fid)) return (n.files||[]).find(f=>f.id===fid); for(const c of n.children||[]){const r=find(c); if(r) return r;} return null; })(__ftData.tree);
-      try { if (hit && (hit.kind === 'link' || hit.url) && hit.url) { window.open(hit.url, '_blank'); return; } openFileById(fid); } catch (e) {}
+      const hit = findHit(__ftData.tree);
+      if (!hit) return;
+      stage.querySelectorAll('.ft3-filerow').forEach((x) => x.classList.remove('on'));
+      el.classList.add('on');
+      try { mentionFilesIntoAsk([hit]); } catch (e) {}
+    };
+    el.ondblclick = () => {
+      const hit = findHit(__ftData.tree);
+      if (!hit) return;
+      try { if ((hit.kind === 'link' || hit.url) && hit.url) window.open(hit.url, '_blank'); else openFileById(hit); } catch (e) {}
     };
   });
 }
