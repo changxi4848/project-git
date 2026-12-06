@@ -12,13 +12,13 @@ if (Test-Path $buildRoot) { Remove-Item $buildRoot -Recurse -Force -ErrorAction 
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 
 # 只做提醒：发布目录里可能有人直接解压运行过，不要在那里面长期用
-$runtimeDirs = @(Get-ChildItem $outRoot -Directory -Filter '项目Git-团队版-*' -ErrorAction SilentlyContinue)
+$runtimeDirs = @(Get-ChildItem $outRoot -Directory -Filter '项目共知-团队版-*' -ErrorAction SilentlyContinue)
 foreach ($d in $runtimeDirs) {
   $hasData = (Test-Path (Join-Path $d.FullName 'repos.json')) -or (Test-Path (Join-Path $d.FullName 'repos'))
   if ($hasData) {
     Write-Host ''
     Write-Host ('  ⚠ 发布目录里还有运行中的数据：' + $d.FullName) -ForegroundColor Yellow
-    Write-Host '    本次打包不会删除它；但建议把整个目录复制到固定位置（如 D:\项目Git-服务端）再用。' -ForegroundColor Yellow
+    Write-Host '    本次打包不会删除它；但建议把整个目录复制到固定位置（如 D:\项目共知-服务端）再用。' -ForegroundColor Yellow
   }
 }
 
@@ -74,7 +74,7 @@ Get-ChildItem $stage -Recurse -Filter *.sh -File -ErrorAction SilentlyContinue |
 }
 
 # ---------- 5) 压缩：内网版（Windows） ----------
-$zip = Join-Path $outRoot ('项目Git-团队版-' + $stamp + '.zip')
+$zip = Join-Path $outRoot ('项目共知-团队版-' + $stamp + '.zip')
 if (Test-Path $zip) { Remove-Item $zip -Force -ErrorAction SilentlyContinue }
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
 $mb = [math]::Round((Get-Item $zip).Length / 1MB, 2)
@@ -112,7 +112,7 @@ Get-ChildItem $stagePub -Recurse -Filter *.sh -File -ErrorAction SilentlyContinu
   $txt = [IO.File]::ReadAllText($_.FullName, [Text.Encoding]::UTF8) -replace "`r`n", "`n"
   [IO.File]::WriteAllText($_.FullName, $txt, (New-Object Text.UTF8Encoding($false)))
 }
-$zipPub = Join-Path $outRoot ('项目Git-公网版-Linux-' + $stamp + '.zip')
+$zipPub = Join-Path $outRoot ('项目共知-公网版-Linux-' + $stamp + '.zip')
 if (Test-Path $zipPub) { Remove-Item $zipPub -Force -ErrorAction SilentlyContinue }
 Compress-Archive -Path (Join-Path $stagePub '*') -DestinationPath $zipPub -CompressionLevel Optimal
 $mbPub = [math]::Round((Get-Item $zipPub).Length / 1MB, 2)

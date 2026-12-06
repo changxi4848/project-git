@@ -1,6 +1,6 @@
 window.__err=null;window.onerror=function(m,src,l,c,e){window.__err=(m+' @'+l+':'+c);};
 'use strict';
-/* 项目Git · 卡片式提交图（固定布局）+ 详情 + 预览 + AI 指令总线 */
+/* 项目共知 · 卡片式提交图（固定布局）+ 详情 + 预览 + AI 指令总线 */
 
 const $ = (s) => document.querySelector(s);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -7116,7 +7116,7 @@ function renderProfilePage(box) {
   const skillCopy = ag.querySelector('#pg-skill-copy');
   if (skillCopy) skillCopy.onclick = async () => {
     const txt = '帮我把这个 skill 安装到全局：https://github.com/changxi4848/project-git-skill\n'
-      + '装好后告诉我，我会再给你项目Git 的服务器地址和令牌。';
+      + '装好后告诉我，我会再给你项目共知 的服务器地址和令牌。';
     const ok = await pgCopyText(txt);
     const tp = ag.querySelector('#pg-skill-copytip');
     if (tp) tp.textContent = ok ? '已复制' : '复制失败，请手动选中地址';
@@ -8914,10 +8914,10 @@ function renderAccessSection(box) {
 /* 关于（所有账号可见） */
 function renderAboutSection(box) {
   const ab = pageSection(box, '关于', '这个程序是什么');
-  ab.innerHTML += '<div class="pg-page-row"><label>项目</label><span>项目Git 团队版</span></div>'
+  ab.innerHTML += '<div class="pg-page-row"><label>项目</label><span>项目共知 团队版</span></div>'
     + '<div class="pg-page-row"><label>作者</label><span>卢长希（changxi4848）</span></div>'
     + '<div class="pg-page-row"><label>GitHub</label><span><a href="https://github.com/changxi4848" target="_blank" rel="noopener">github.com/changxi4848</a></span></div>'
-    + '<div class="pg-tip" style="margin-top:6px">项目Git 是给团队用的项目知识库：每个项目一棵卡片树，记录决策、方案、产出、复盘的来龙去脉；文件夹里放全部资料，每份文件都能通过卡片找到。'
+    + '<div class="pg-tip" style="margin-top:6px">项目共知 是给团队用的项目知识库：每个项目一棵卡片树，记录决策、方案、产出、复盘的来龙去脉；文件夹里放全部资料，每份文件都能通过卡片找到。'
     + '内置 AI 问答、站内消息、成员与权限管理、文件版本历史与整库备份，也支持本地 agent 通过 skill 上传产出、拉取资料。</div>';
 }
 

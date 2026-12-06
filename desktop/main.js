@@ -1,5 +1,5 @@
 'use strict';
-/* 项目Git 桌面版 · 主进程
+/* 项目共知 桌面版 · 主进程
    - 真正的应用窗口（无浏览器、无本地端口）
    - 数据与判定全在本进程，渲染进程只做画面
    - 支持 --screenshot 自动截图（开发用）
@@ -277,7 +277,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: SHOT ? 1600 : 1440, height: SHOT ? 1000 : 900, minWidth: 960, minHeight: 640,
     backgroundColor: '#141519',
-    title: '项目Git',
+    title: '项目共知',
     icon: path.join(__dirname, 'assets', 'icon.png'),
     show: false,
     autoHideMenuBar: false,
@@ -434,9 +434,9 @@ function buildMenu() {
       label: '帮助',
       submenu: [
         {
-          label: '关于项目Git', click: () => dialog.showMessageBox(win, {
-            type: 'info', title: '项目Git',
-            message: '项目Git · 团队知识的时间轴',
+          label: '关于项目共知', click: () => dialog.showMessageBox(win, {
+            type: 'info', title: '项目共知',
+            message: '项目共知 · 团队知识的时间轴',
             detail: '代码有 git，项目也该有。\n\n任何输入丢进来，自己判断属于哪个项目、挂到哪个节点；\n想找什么，一句话，镜头推过去。',
           }),
         },
@@ -802,7 +802,7 @@ function registerIpc() {
   }));
 }
 
-try { app.setAppUserModelId('com.projectgit.app'); } catch (e) {}
+try { app.setAppUserModelId('com.gongzhi.app'); } catch (e) {}
 
 app.whenReady().then(() => {
   dataDir = resolveDataDir();

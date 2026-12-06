@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-/* 项目Git · 启动器（Windows / Linux / macOS 通用）
+/* 项目共知 · 启动器（Windows / Linux / macOS 通用）
    管理本机多个仓库：新建、启动/停止/重启、访问信息、备份、重置密码、软删除、开机自启。
    用法：node launcher.js           交互菜单
         node launcher.js --start-all  启动所有未删除仓库（开机自启用）
@@ -227,13 +227,13 @@ function resetPassword(repo, pw) {
 }
 
 /* ---------- 开机自启 ---------- */
-const TASK_NAME = 'ProjectGitLauncher';
+const TASK_NAME = 'ProjectCommonLauncher';
 function autoStartQuery() {
   if (IS_WIN) {
     const r = spawnSync('schtasks', ['/Query', '/TN', TASK_NAME], { encoding: 'utf8', windowsHide: true });
     return r.status === 0;
   }
-  if (IS_LINUX) return fs.existsSync('/etc/systemd/system/projectgit-launcher.service');
+  if (IS_LINUX) return fs.existsSync('/etc/systemd/system/gongzhi-launcher.service');
   return false;
 }
 function autoStartSet(on) {
@@ -244,19 +244,19 @@ function autoStartSet(on) {
     return { ok: r.status === 0, out: (r.stdout || '') + (r.stderr || '') };
   }
   if (IS_LINUX) {
-    const file = '/etc/systemd/system/projectgit-launcher.service';
+    const file = '/etc/systemd/system/gongzhi-launcher.service';
     if (!on) {
-      spawnSync('systemctl', ['disable', '--now', 'projectgit-launcher']);
+      spawnSync('systemctl', ['disable', '--now', 'gongzhi-launcher']);
       try { fs.unlinkSync(file); } catch (e) {}
       spawnSync('systemctl', ['daemon-reload']);
       return { ok: true };
     }
     if (process.getuid && process.getuid() !== 0) return { ok: false, out: '需要 sudo 运行启动器才能设置开机自启' };
-    const unit = '[Unit]\nDescription=ProjectGit Launcher (start all repos)\nAfter=network.target\n\n[Service]\nType=simple\nExecStart="' +
+    const unit = '[Unit]\nDescription=ProjectCommon Launcher (start all repos)\nAfter=network.target\n\n[Service]\nType=simple\nExecStart="' +
       process.execPath + '" "' + path.join(ROOT, 'launcher.js') + '" --start-all\nRestart=no\n\n[Install]\nWantedBy=multi-user.target\n';
     fs.writeFileSync(file, unit);
     spawnSync('systemctl', ['daemon-reload']);
-    const r = spawnSync('systemctl', ['enable', 'projectgit-launcher'], { encoding: 'utf8' });
+    const r = spawnSync('systemctl', ['enable', 'gongzhi-launcher'], { encoding: 'utf8' });
     return { ok: r.status === 0, out: (r.stdout || '') + (r.stderr || '') };
   }
   return { ok: false, out: '当前系统暂不支持一键开机自启' };
@@ -269,7 +269,7 @@ function statusText(repo) {
 }
 async function printRepoList(repos) {
   console.log('');
-  console.log(bold('  项目Git 仓库'));
+  console.log(bold('  项目共知 仓库'));
   console.log('  ' + '-'.repeat(64));
   if (!repos.length) { console.log('  还没有仓库，选 2 新建一个。'); console.log(''); return; }
   repos.forEach((r, i) => {
@@ -436,7 +436,7 @@ async function main() {
   }
   console.log('');
   console.log(bold('  ============================================'));
-  console.log(bold('   项目Git · 启动器  v' + VERSION));
+  console.log(bold('   项目共知 · 启动器  v' + VERSION));
   console.log(bold('   Windows / Linux / macOS 通用'));
   console.log(bold('  ============================================'));
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });

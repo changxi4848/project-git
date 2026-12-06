@@ -1,4 +1,4 @@
-# 项目Git · 团队版（Web）
+# 项目共知 · 团队版（Web）
 
 零外部依赖：Node 自带 `node:sqlite` 与 `http`，`node server/index.js` 直接跑。
 

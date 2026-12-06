@@ -13,7 +13,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
   exit 0
 }
 
-$name = "项目Git 团队版 $Port"
+$name = "项目共知 团队版 $Port"
 if (Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue) {
   Write-Host ("防火墙规则已存在：{0}" -f $name) -ForegroundColor Green
 } else {

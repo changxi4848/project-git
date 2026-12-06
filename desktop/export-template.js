@@ -46,7 +46,7 @@ const DEFAULT_TEMPLATE = {
       optional: ['locator', 'type'],
     },
   ],
-  footer: '> 由「项目Git」按固定模板生成，随项目内容更新。人工编辑请改应用内条目，不要直接改本文件。',
+  footer: '> 由「项目共知」按固定模板生成，随项目内容更新。人工编辑请改应用内条目，不要直接改本文件。',
 };
 
 const SECTION_KEYS = DEFAULT_TEMPLATE.sections.map((s) => s.key);

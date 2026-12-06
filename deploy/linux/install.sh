@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# 项目Git · 公网版（Linux）一键部署脚本
+# 项目共知 · 公网版（Linux）一键部署脚本
 # 用法：把公网版 zip 解压后，在该目录执行  sudo bash deploy/linux/install.sh
 set -euo pipefail
 
-APP_DIR="${APP_DIR:-/opt/projectgit}"
+APP_DIR="${APP_DIR:-/opt/gongzhi}"
 PORT="${PG_WEB_PORT:-21793}"
-SERVICE_FILE="/etc/systemd/system/projectgit.service"
-ENV_FILE="/etc/projectgit.env"
+SERVICE_FILE="/etc/systemd/system/gongzhi.service"
+ENV_FILE="/etc/gongzhi.env"
 SRC_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 
 say()  { printf '\033[32m%s\033[0m\n' "$*"; }
@@ -16,7 +16,7 @@ die()  { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 [ "$(id -u)" = "0" ] || die "请用 root 运行：sudo bash deploy/linux/install.sh"
 
 echo "=============================================="
-echo "  项目Git 公网版 · Linux 部署"
+echo "  项目共知 公网版 · Linux 部署"
 echo "  安装目录：$APP_DIR   端口：$PORT"
 echo "=============================================="
 
@@ -70,7 +70,7 @@ fi
 say "注册开机自启服务 ..."
 cat > "$SERVICE_FILE" <<EOF
 [Unit]
-Description=ProjectGit Team Server
+Description=ProjectCommon Team Server
 After=network.target
 
 [Service]
@@ -86,8 +86,8 @@ LimitNOFILE=65535
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-systemctl enable projectgit >/dev/null 2>&1 || true
-systemctl restart projectgit
+systemctl enable gongzhi >/dev/null 2>&1 || true
+systemctl restart gongzhi
 
 # ---------- 5) 防火墙 ----------
 if command -v ufw >/dev/null 2>&1; then

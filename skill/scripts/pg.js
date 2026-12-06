@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 'use strict';
-/* 项目Git 本地 Agent 接入 CLI（零依赖，Node 18+）
-   配置：~/.projectgit/config.json
+/* 项目共知 本地 Agent 接入 CLI（零依赖，Node 18+）
+   配置：~/.gongzhi/config.json
    用法：见 SKILL.md */
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const CONF_DIR = path.join(os.homedir(), '.projectgit');
+const CONF_DIR = path.join(os.homedir(), '.gongzhi');
 const CONF = path.join(CONF_DIR, 'config.json');
 const VERSION = '1.0.0';
 
@@ -55,7 +55,7 @@ function api(cfg, p, o = {}) {
 }
 function sha256(buf) { return crypto.createHash('sha256').update(buf).digest('hex'); }
 
-const SKIP_DIR = new Set(['.git', 'node_modules', '.projectgit', '__pycache__', '.idea', '.vscode']);
+const SKIP_DIR = new Set(['.git', 'node_modules', '.gongzhi', '__pycache__', '.idea', '.vscode']);
 const SKIP_FILE = [/^\.env/i, /\.key$/i, /\.pem$/i, /^id_rsa/i, /\.pyc$/i, /\.DS_Store$/i];
 const MAX_FILE = 50 * 1024 * 1024;
 

@@ -1,5 +1,5 @@
 'use strict';
-/* 项目Git · 团队版服务端（零外部依赖）
+/* 项目共知 · 团队版服务端（零外部依赖）
    能力：登录与三角色、节点增删改（版本号冲突检测）、审计、资源上传与下载、导出、静态托管。
    启动：node server/index.js   → http://127.0.0.1:8787
 */
@@ -195,7 +195,7 @@ function readRaw(req, limit) {
 
 /* ---------- 登录页 ---------- */
 const LOGIN_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
-<title>登录 · 项目Git</title><style>
+<title>登录 · 项目共知</title><style>
 *{box-sizing:border-box}body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
 background:#EDF1F7;font:14px/1.6 "Microsoft YaHei",sans-serif;color:#172033}
 .card{width:360px;background:#fff;border:1px solid #E3E9F0;border-radius:14px;padding:26px 24px;
@@ -217,7 +217,7 @@ button:disabled{opacity:.6;cursor:default}
   .notice.on{display:block}
 </style></head><body>
 <form class="card" id="f">
-  <h1>项目Git · 团队版</h1>
+  <h1>项目共知 · 团队版</h1>
   <p class="s">用账号登录；没有账号可以<a href="/register" id="reg-link">申请一个</a><span id="reg-off" style="display:none">（当前不开放注册，请联系管理员）</span></p>
   <div class="notice" id="hint"></div>
   <label>账号</label><input id="email" type="text" autocomplete="username" required>
@@ -262,7 +262,7 @@ document.getElementById('f').onsubmit = async (e) => {
 
 /* ---------- 注册页 ---------- */
 const REGISTER_HTML = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
-<title>申请账号 · 项目Git</title><style>
+<title>申请账号 · 项目共知</title><style>
 *{box-sizing:border-box}body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
 background:#EDF1F7;font:14px/1.6 "Microsoft YaHei",sans-serif;color:#172033}
 .card{width:380px;background:#fff;border:1px solid #E3E9F0;border-radius:14px;padding:26px 24px;
@@ -2840,7 +2840,7 @@ async function handleApi(req, res, url, user) {
       port, lan,
       local: 'http://127.0.0.1:' + port,
       hostHeader: req.headers.host || '',
-      publicHint: '公网访问：在服务器上运行「项目Git-控制台.bat → W) 公网访问」开启 Cloudflare Tunnel，会得到一个公网网址',
+      publicHint: '公网访问：在服务器上运行「项目共知-控制台.bat → W) 公网访问」开启 Cloudflare Tunnel，会得到一个公网网址',
     });
   }
   if (p === '/api/config/public') {
@@ -3892,7 +3892,7 @@ process.on('exit', removePid);
 
 server.listen(PORT, HOST, () => {
   writePid();
-  console.log('[项目Git 团队版] http://' + HOST + ':' + PORT + '  (PID ' + process.pid + ')');
+  console.log('[项目共知 团队版] http://' + HOST + ':' + PORT + '  (PID ' + process.pid + ')');
   console.log('  数据库：' + DB.DB_FILE);
   console.log('  导入：项目 ' + imported.projects + ' · 节点 ' + imported.nodes + ' · 关系 ' + imported.edges + ' · 资源 ' + imported.resources + ' · 引用 ' + imported.refs);
   if (seeded && seeded.promoted) console.log('  ⚠ 已把现有管理员升为 0 号账户：' + seeded.promoted);

@@ -1,5 +1,5 @@
-﻿# 项目Git 团队版 · 多仓库控制台
-# 双击「项目Git-控制台.bat」：一级选仓库，二级做操作。
+﻿# 项目共知 团队版 · 多仓库控制台
+# 双击「项目共知-控制台.bat」：一级选仓库，二级做操作。
 param(
   [switch]$StartAll,
   [switch]$Quiet,
@@ -159,7 +159,7 @@ function Write-RepoInfo($repo) {
   $remoteText = '（未检测到内网 IP）'
   if ($links.Remote) { $remoteText = $links.Remote }
   $txt = @"
-项目Git 团队版 · 仓库访问信息
+项目共知 团队版 · 仓库访问信息
 仓库名称：$($repo.name)
 生成时间：$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
 
@@ -269,7 +269,7 @@ function Show-Level1 {
   Clear-Host
   Say ''
   Say '  ============================================================' 'Cyan'
-  Say '   项目Git · 团队版 控制台' 'Cyan'
+  Say '   项目共知 · 团队版 控制台' 'Cyan'
   Say '  ============================================================' 'Cyan'
   $repos = Load-Repos
   $list = Get-LiveRepos $repos
@@ -458,7 +458,7 @@ function Show-Settings {
     Say '  ============================================================' 'Cyan'
     Say '   设置' 'Cyan'
     Say '  ============================================================' 'Cyan'
-    $task = schtasks /Query /TN 'ProjectGitServer' 2>$null
+    $task = schtasks /Query /TN 'ProjectCommonServer' 2>$null
     $auto = '未安装'
     if ($LASTEXITCODE -eq 0) { $auto = '已安装' }
     Say ("   开机自启（全部仓库）：{0}" -f $auto)
@@ -476,7 +476,7 @@ function Show-Settings {
     HR
     $c = Read-Host '   请选择'
     if ($c -eq '1') {
-      $cmd = "schtasks /Create /TN ProjectGitServer /TR `"powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File '$PSScriptRoot\console.ps1' -StartAll -Quiet`" /SC ONSTART /RU SYSTEM /RL HIGHEST /F"
+      $cmd = "schtasks /Create /TN ProjectCommonServer /TR `"powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File '$PSScriptRoot\console.ps1' -StartAll -Quiet`" /SC ONSTART /RU SYSTEM /RL HIGHEST /F"
       $ps = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
       if ($ps.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         powershell -NoProfile -Command $cmd | Out-Null
@@ -488,7 +488,7 @@ function Show-Settings {
       continue
     }
     if ($c -eq '2') {
-      schtasks /Delete /TN ProjectGitServer /F *> $null
+      schtasks /Delete /TN ProjectCommonServer /F *> $null
       if ($LASTEXITCODE -eq 0) { Say '  OK 已卸载' 'Green' } else { Say '  没有找到自启任务' 'Yellow' }
       Pause-Key
       continue

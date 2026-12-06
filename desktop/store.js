@@ -32,7 +32,7 @@ function load() {
         { id: 'version', name: '版本', color: '#8d9aa8', fields: [] },
       ],
       nodes: [], edges: [], queue: [], choices: [], edits: [],
-      meta: { name: '项目Git', version: 1 },
+      meta: { name: '项目共知', version: 1 },
     };
   }
   state.queue = state.queue || [];

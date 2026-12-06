@@ -1,12 +1,12 @@
-# 项目Git Skill（本地 Agent 接入）
+# 项目共知 Skill（本地 Agent 接入）
 
-把**项目Git 团队版**接到你日常用的本地 agent（WorkBuddy / 千问办公 / Codex / Claude Code 等）。
+把**项目共知 团队版**接到你日常用的本地 agent（WorkBuddy / 千问办公 / Codex / Claude Code 等）。
 装好之后，agent 就能：
 
-- **上传**：把任务产出的文件打包上传到团队的项目Git，由服务器端整理归档；
+- **上传**：把任务产出的文件打包上传到团队的项目共知，由服务器端整理归档；
 - **下载**：拉取仓库里的目录树、单个文件、整包资料。
 
-只开「上传 + 下载」两类接口，建卡、分类、归档由项目Git 服务器的 AI 完成。
+只开「上传 + 下载」两类接口，建卡、分类、归档由项目共知 服务器的 AI 完成。
 
 ## 安装（最简单的方式）
 
@@ -25,14 +25,14 @@ https://github.com/changxi4848/project-git-skill
 
 ## 配置（每个成员一次）
 
-在项目Git 网页「我的账号 → 衔接本地 Agent」生成令牌（可编辑/管理员才能上传；只读账号只能下载），
+在项目共知 网页「我的账号 → 衔接本地 Agent」生成令牌（可编辑/管理员才能上传；只读账号只能下载），
 把生成的一行命令在本地执行：
 
 ```bash
 node scripts/pg.js config set --server http://<服务器地址>:<端口> --token pg_xxx --agent codex
 ```
 
-令牌保存在 `~/.projectgit/config.json`，不会上传到任何地方。
+令牌保存在 `~/.gongzhi/config.json`，不会上传到任何地方。
 
 ## 命令
 
