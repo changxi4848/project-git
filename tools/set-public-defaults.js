@@ -18,7 +18,7 @@ function setSetting(k, v) {
     db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(k, String(v));
   } catch (e) { console.log('设置失败', k, e.message); }
 }
-setSetting('registration_open', '0');   // 公网默认关闭注册，只让管理员建号
+setSetting('registration_open', '1');   // 开放注册（提交后仍需管理员审核开通）
 setSetting('auto_backup', '1');         // 每天一份自动备份
 setSetting('auto_backup_keep', '30');   // 保留 30 天
-console.log('已设置公网默认值：关闭注册、每天自动备份、保留 30 天');
+console.log('已设置公网默认值：开放注册（需审核）、每天自动备份、保留 30 天');
