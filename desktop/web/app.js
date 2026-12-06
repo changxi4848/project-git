@@ -9435,6 +9435,73 @@ window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
     try { updateAskMentions(); } catch (e) {}
   }
 
+  function aiLocatePath(n, id, chain) {
+    var c = chain || [];
+    if (n.id === id) return c.concat([n]);
+    for (var i = 0; i < (n.children || []).length; i++) {
+      var r = aiLocatePath(n.children[i], id, c.concat([n]));
+      if (r) return r;
+    }
+    return null;
+  }
+
+  /* AI 指示位置：展开到目标、只高亮一个、动画居中；kind: 'folder'|'file' */
+  window.__PG_AI_LOCATE__ = function (kind, id) {
+    if (!st.tree || !id) return false;
+    var path = null, fileParent = null;
+    if (kind === 'folder') path = aiLocatePath(st.tree, id);
+    else {
+      (function walk(n) {
+        if (fileParent) return;
+        (n.files || []).forEach(function (f) { if (f.id === id) fileParent = n; });
+        (n.children || []).forEach(walk);
+      })(st.tree);
+      if (!fileParent) return false;
+      path = aiLocatePath(st.tree, fileParent.id);
+    }
+    if (!path) return false;
+    st.focus = {};
+    for (var i = 0; i < path.length - 1; i++) {
+      var parentBoxId = i === 0 ? ROOT_BOX : path[i - 1].id;
+      st.focus[parentBoxId] = { type: 'folder', id: path[i].id };
+    }
+    var last = path[path.length - 1];
+    if (kind === 'folder') {
+      var pb = path.length <= 1 ? ROOT_BOX : path[path.length - 2].id;
+      st.focus[pb] = { type: 'folder', id: last.id };
+    } else {
+      st.focus[last.id] = { type: 'file', id: id };
+    }
+    st.childY = {};
+    paint();
+    saveState();
+    setTimeout(function () {
+      try {
+        var rows = document.querySelectorAll('.pgst-row');
+        var target = null;
+        for (var j = 0; j < rows.length; j++) {
+          var bid = rows[j].dataset.box;
+          if (!bid) continue;
+          var box = findBox(bid);
+          if (!box) continue;
+          var rr = box.rows[Number(rows[j].dataset.row)];
+          if (rr && rr.node && rr.node.id === id) { target = rows[j]; break; }
+        }
+        if (!target) return;
+        var rect = target.getBoundingClientRect();
+        var vp = st.els.vp.getBoundingClientRect();
+        var world = st.els.world;
+        world.style.transition = 'transform .28s ease';
+        st.panX += (vp.left + vp.width / 2) - (rect.left + rect.width / 2);
+        st.panY += (vp.top + vp.height / 2) - (rect.top + rect.height / 2);
+        applyTransform();
+        saveSoon();
+        setTimeout(function () { world.style.transition = ''; }, 340);
+      } catch (e) {}
+    }, 40);
+    return true;
+  };
+
   window.renderFolderTree = renderFolderTree;
 
   window.addEventListener('pagehide', function () { saveState(); });
