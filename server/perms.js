@@ -18,13 +18,14 @@ const CAPS = {
     'trash.view.own', 'trash.view.any',
   ],
   editor: [
+    'member.view', 'member.message',
     'file.upload', 'file.rename', 'file.move', 'file.reuse', 'file.download',
     'file.delete.own', 'file.restore.own',
     'node.edit', 'node.rollback', 'node.delete.own',
     'project.create', 'project.rename',
     'data.export', 'audit.view.own', 'trash.view.own',
   ],
-  viewer: ['file.download', 'data.export', 'audit.view.own'],
+  viewer: ['member.view', 'member.message', 'file.download', 'data.export', 'audit.view.own'],
 };
 
 function isRoot(u) { return !!(u && Number(u.is_root) === 1); }

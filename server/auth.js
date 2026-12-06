@@ -47,14 +47,15 @@ function migrate(db) {
     id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, name TEXT NOT NULL,
     mime TEXT, size INTEGER NOT NULL DEFAULT 0, sha256 TEXT NOT NULL, created_at TEXT NOT NULL
   )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY, from_id TEXT NOT NULL, to_id TEXT NOT NULL,
+    body TEXT NOT NULL, at TEXT NOT NULL, read_at TEXT, attach_json TEXT
+  )`);
+  /* 老库迁移：先建表再补列，避免新库 PRAGMA 为空时 ALTER 失败导致没有 attach_json */
   try {
     const mcols = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
     if (mcols.indexOf('attach_json') < 0) db.exec('ALTER TABLE messages ADD COLUMN attach_json TEXT');
   } catch (e) {}
-  db.exec(`CREATE TABLE IF NOT EXISTS messages (
-    id TEXT PRIMARY KEY, from_id TEXT NOT NULL, to_id TEXT NOT NULL,
-    body TEXT NOT NULL, at TEXT NOT NULL, read_at TEXT
-  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS account_fields (
     id TEXT PRIMARY KEY, label TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'text',
     options TEXT, required INTEGER NOT NULL DEFAULT 0, length INTEGER,
