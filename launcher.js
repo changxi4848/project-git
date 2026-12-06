@@ -294,17 +294,19 @@ async function repoMenu(rl, repo) {
   while (true) {
     console.log('');
     console.log(bold('  ' + (repo.name || repo.id)) + '  ' + statusText(repo) + '  ' + gray('端口 ' + repo.port));
-    console.log('  1) 启动    2) 停止    3) 重启');
-    console.log('  4) 访问信息  5) 备份    6) 重置管理员密码');
-    console.log('  7) 软删除');
-    console.log('  8) 已删除仓库  9) 设置    0) 返回');
+    const items = [
+      '1) 启动', '2) 停止', '3) 重启',
+      '4) 访问信息', '5) 备份', '6) 重置管理员密码',
+      '7) 软删除', '8) 已删除仓库', '9) 设置', '0) 返回',
+    ];
+    items.forEach(function (s) { console.log('  ' + s); });
     const a = await ask(rl, '  选择', '0');
     if (a === '1') {
       const r = startRepo(repo);
-      if (r.ok) { const ok = await waitHealthy(repo); console.log(ok ? green('  ✔ 已启动') : yellow('  已启动，但健康检查还没通过，看日志：' + repoLog(repo))); }
-      else console.log(red('  启动失败'));
+      if (r.ok) { const ok = await waitHealthy(repo); console.log(ok ? green('  ✔ 已启动') : yellow('  已启动，但健康检查还没通过，看日志：' + repoLog(repo))); logAction('启动仓库', repo.name + ' port=' + repo.port); }
+      else { console.log(red('  启动失败')); logAction('启动仓库失败', repo.name); }
     } else if (a === '2') {
-      stopRepo(repo); console.log(green('  ✔ 已停止'));
+      stopRepo(repo); console.log(green('  ✔ 已停止')); logAction('停止仓库', repo.name);
     } else if (a === '3') {
       stopRepo(repo); startRepo(repo);
       const ok = await waitHealthy(repo);
@@ -314,6 +316,7 @@ async function repoMenu(rl, repo) {
     } else if (a === '5') {
       const r = backupRepo(repo);
       console.log(r.error ? red('  备份失败：' + r.error) : green('  ✔ 已备份：' + r.file + '（' + r.kb + ' KB）'));
+      logAction('备份仓库', repo.name + ' -> ' + (r.file || r.error));
     } else if (a === '6') {
       const pw = await ask(rl, '  新密码（至少 8 位）');
       if (String(pw).length < 8) { console.log(red('  密码至少 8 位')); continue; }
@@ -419,6 +422,14 @@ async function settingsMenu(rl) {
       console.log('  ' + path.join(ROOT, 'repos'));
     } else return;
   }
+}
+
+function logAction(action, extra) {
+  try {
+    const line = '[' + new Date().toISOString().replace('T', ' ').slice(0, 19) + '] ' + action + (extra ? (' ' + extra) : '') + '
+';
+    fs.appendFileSync(path.join(ROOT, 'launcher.log'), line, 'utf8');
+  } catch (e) {}
 }
 
 async function main() {

@@ -42,7 +42,7 @@ $dbg = Join-Path $desktopDst 'web\debug-panel.js'
 if (Test-Path $dbg) { Remove-Item $dbg -Force -ErrorAction SilentlyContinue }
 
 # ---------- 3) 启动脚本、说明、工具 ----------
-foreach ($item in @('skill', 'windows启动点这里.bat', 'linux启动点这里.sh', 'launcher.js', '部署说明.md', '运行说明-任意系统.md')) {
+foreach ($item in @('skill', 'windows启动点这里.bat', 'linux启动点这里.sh', 'launcher.js', '运行前说明-必看.md')) {
   $src = Join-Path $root $item
   if (-not (Test-Path $src)) { continue }
   if ((Get-Item $src).PSIsContainer) { Copy-Item $src -Destination $stage -Recurse -Force }
@@ -97,7 +97,7 @@ foreach ($item in @('skill', 'deploy')) {
   $src = Join-Path $root $item
   if (Test-Path $src) { Copy-Item $src -Destination $stagePub -Recurse -Force }
 }
-foreach ($doc in @('部署说明.md', '部署说明-公网版.md')) {
+foreach ($doc in @('运行前说明-必看.md')) {
   $src = Join-Path $root $doc
   if (Test-Path $src) { Copy-Item $src -Destination $stagePub -Force }
 }
