@@ -2939,6 +2939,10 @@ async function handleApi(req, res, url, user) {
       try {
         if (Array.isArray(b.structure) && b.structure.length && b.structureProject) {
           evidence = STRUCTURE.evidence(db, String(b.structureProject), b.structure.slice(0, 8), q);
+          if (Array.isArray(b.files) && b.files.length) {
+            evidence = evidence || { nodes: [], excerpts: [], coverage: {} };
+            evidence.fileRefs = b.files.slice(0, 20).map((f) => ({ name: String(f.name || ''), path: String(f.path || '') }));
+          }
         }
       } catch (e) {}
       const r = await qa.ask(q, (ev) => send(ev), { model: b.model ? String(b.model) : '', cards: Array.isArray(b.cards) ? b.cards.slice(0, 30) : [], evidence });
@@ -2957,6 +2961,7 @@ async function handleApi(req, res, url, user) {
     try {
       if (Array.isArray(b.structure) && b.structure.length && b.structureProject) {
         evidence2 = STRUCTURE.evidence(db, String(b.structureProject), b.structure.slice(0, 8), q);
+      if (evidence2 && Array.isArray(b.files) && b.files.length) evidence2.fileRefs = b.files.slice(0, 20).map((f) => ({ name: String(f.name || ''), path: String(f.path || '') }));
       }
     } catch (e) {}
     try { return sendJson(res, 200, await qa.ask(q, null, { model: b.model ? String(b.model) : '', cards: Array.isArray(b.cards) ? b.cards.slice(0, 30) : [], evidence: evidence2 })); }

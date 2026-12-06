@@ -566,6 +566,7 @@ async function askWithModel(cfg, question, onEvent, opts) {
       if (ev.excerpts && ev.excerpts.length) {
         ctx += '\n\n相关正文片段：\n' + ev.excerpts.slice(0, 12).map((e) => '- ' + e.file + '：' + e.text).join('\n');
       }
+      if (ev.fileRefs && ev.fileRefs.length) ctx += '\n\n用户选中的文件：\n' + ev.fileRefs.map((f) => '- ' + f.name + '（' + f.path + '）').join('\n');
       ctx += '\n\n文件清单：\n' + (ev.nodes || []).map((n) => n.title + '：' + (n.files || []).slice(0, 20).map((f) => f.path).join('、')).join('\n');
       messages.push({ role: 'system', content: ctx.slice(0, 12000) });
     }

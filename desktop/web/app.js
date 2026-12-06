@@ -4327,8 +4327,9 @@ async function askStream(q, onEvent) {
       q: q,
       model: ((document.getElementById('composer-model') || {}).value || ''),
       cards: Array.from(selectedSet),
-      structure: (window.__PG_STRUCT_PICKED__ || []).map((x) => x.id),
+      structure: (window.__PG_STRUCT_PICKED__ || []).filter((x) => x.type !== 'file').map((x) => x.id),
       structureProject: curProject,
+      files: (window.__PG_STRUCT_PICKED__ || []).filter((x) => x.type === 'file').map((x) => ({ id: x.id, name: x.title, path: x.path })),
     }),
   });
   if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
@@ -9254,7 +9255,9 @@ function ftBindRows() {
       if (!hit) return;
       stage.querySelectorAll('.ft3-filerow').forEach((x) => x.classList.remove('on'));
       fr.classList.add('on');
-      ftSetFileMention(hit);
+      __ftPicked.length = 0;
+      __ftPicked.push({ id: hit.id, title: hit.name, type: 'file', path: hit.path });
+      try { updateAskMentions(); } catch (e) {}
       return;
     }
     const row = ev.target.closest('.ft3-row');
@@ -9262,7 +9265,7 @@ function ftBindRows() {
     const nd = hitOf(row.getAttribute('data-id'));
     if (!nd) return;
     // 文件夹：单击收起/展开，同时把 @ 设为这一级
-    const opening = !nd.__renderExpanded;
+    const opening = __ftCollapsed[nd.id] !== false;
     if (opening) {
       const sibs = nd.__parent && nd.__parent.children ? nd.__parent.children : [];
       sibs.forEach((s) => { if (s.id !== nd.id) __ftCollapsed[s.id] = true; });
@@ -9270,8 +9273,7 @@ function ftBindRows() {
     __ftCollapsed[nd.id] = opening ? false : true;
     __ftSelected = nd.id;
     __ftPicked.length = 0;
-    if (nd.kind !== 'root') __ftPicked.push({ id: nd.id, title: nd.title });
-    ftSetFileMention(null);
+    if (nd.kind !== 'root') __ftPicked.push({ id: nd.id, title: nd.title, type: 'folder' });
     try { updateAskMentions(); } catch (e) {}
     ftPaint3();
   });
