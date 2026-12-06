@@ -1744,6 +1744,7 @@ function fileKind(f) {
   if (m === 'application/pdf' || /\.pdf$/.test(n)) return 'pdf';
   if (m.indexOf('video/') === 0) return 'video';
   if (m.indexOf('audio/') === 0) return 'audio';
+  if (/\.(docx|xlsx|pptx)$/.test(n)) return 'office';
   if (m === 'application/json' || /\.json$/.test(n)) return 'json';
   if (/\.(md|markdown)$/.test(n) || m === 'text/markdown') return 'markdown';
   if (/\.csv$/.test(n) || m === 'text/csv') return 'csv';
@@ -1808,6 +1809,21 @@ function renderFilePreview(f, box, nameEl) {
     return;
   }
 
+  if (kind === 'office') {
+    const tip = document.createElement('div');
+    tip.className = 'pg-tip';
+    tip.textContent = '以下是从 Office 文件提取的文字（不保留原排版），完整样式请下载查看。';
+    box.appendChild(tip);
+    const pre = document.createElement('pre');
+    pre.className = 'fp-pre';
+    pre.textContent = '正在提取…';
+    box.appendChild(pre);
+    fetch('/api/files/' + encodeURIComponent(f.id) + '/text', { credentials: 'same-origin' })
+      .then((r) => r.json())
+      .then((d) => { if (d.error) throw new Error(d.error); pre.textContent = d.text || '（空）'; })
+      .catch((e) => { pre.remove(); box.appendChild(fallbackCard(f, '提取失败：' + e.message)); });
+    return;
+  }
   if ((kind === 'text' || kind === 'markdown' || kind === 'json' || kind === 'csv') && sizeMb < 3) {
     const pre = document.createElement('div');
     pre.className = 'fp-loading';
@@ -5840,7 +5856,7 @@ async function renderFiles() {
         }
         filesState.anchor = f.id;
         onFileClick(f);
-        if (!f.kind || f.kind !== 'link') { try { openFileById(f); } catch (err) {} }
+        try { mentionFilesIntoAsk([f]); } catch (err) {}
       }
       document.querySelectorAll('.fb-row[data-file]').forEach((r) => {
         r.classList.toggle('sel', filesState.sel.has(r.dataset.file));

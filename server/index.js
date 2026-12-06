@@ -20,6 +20,7 @@ const AI = require('./ai-tools');
 const PROJECTGIT = require('./project-git');
 const TREE = require('./tree-logic');
 const STRUCTURE = require('./structure');
+const OFFICE = require('./office');
 const qa = require('../desktop/qa');
 const engine = require('../desktop/engine');
 const TPL = require('../desktop/export-template');
@@ -2460,6 +2461,21 @@ async function handleApi(req, res, url, user) {
     const r = STRUCTURE.get(db, pid, { force });
     if (r && r.error) return sendJson(res, 400, r);
     return sendJson(res, 200, r);
+  }
+  if (/^\/api\/files\/[^/]+\/text$/.test(p) && req.method === 'GET') {
+    if (!AUTH.can(user, 'file.download')) return sendJson(res, 403, { error: '没有权限' });
+    const fid = decodeURIComponent(p.split('/')[3]);
+    const f = FILES.getFile(db, fid);
+    if (!f || f.deleted_at) return sendJson(res, 404, { error: '文件不存在' });
+    if (user.role !== 'admin' && !user.is_root) {
+      const proj = db.prepare('SELECT id FROM projects WHERE id = ?').get(f.project_id);
+      if (!proj) return sendJson(res, 403, { error: '没有权限' });
+    }
+    try {
+      const r = OFFICE.extract(FILES.blobPath(f.sha256), f.name);
+      if (r && r.error) return sendJson(res, 400, r);
+      return sendJson(res, 200, r);
+    } catch (e) { return sendJson(res, 500, { error: String(e.message || e) }); }
   }
   if (p === '/api/files/tree') {
     const pid = String(url.searchParams.get('project') || '');
