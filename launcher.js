@@ -426,8 +426,7 @@ async function settingsMenu(rl) {
 
 function logAction(action, extra) {
   try {
-    const line = '[' + new Date().toISOString().replace('T', ' ').slice(0, 19) + '] ' + action + (extra ? (' ' + extra) : '') + '
-';
+    var line = '[' + new Date().toISOString().replace('T', ' ').slice(0, 19) + '] ' + action + (extra ? (' ' + extra) : '') + String.fromCharCode(10);
     fs.appendFileSync(path.join(ROOT, 'launcher.log'), line, 'utf8');
   } catch (e) {}
 }
