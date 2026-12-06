@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const http = require('http');
+const cp = require('child_process');
 const net = require('net');
 const readline = require('readline');
 const { spawn, spawnSync } = require('child_process');
@@ -289,19 +290,40 @@ function printAccess(repo) {
   console.log('');
 }
 
+function openBrowser(url) {
+  try {
+    if (process.platform === 'win32') {
+      cp.spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
+    } else if (process.platform === 'darwin') {
+      cp.spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
+    } else {
+      cp.spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+    }
+    return true;
+  } catch (e) { return false; }
+}
+
 /* ---------- 菜单 ---------- */
 async function repoMenu(rl, repo) {
   while (true) {
     console.log('');
     console.log(bold('  ' + (repo.name || repo.id)) + '  ' + statusText(repo) + '  ' + gray('端口 ' + repo.port));
+    const running = isRunning(repo);
     const items = [
-      '1) 启动', '2) 停止', '3) 重启',
+      running ? '1) 打开网页' : '1) 启动', '2) 停止', '3) 重启',
       '4) 访问信息', '5) 备份', '6) 重置管理员密码',
       '7) 软删除', '8) 已删除仓库', '9) 设置', '0) 返回',
     ];
     items.forEach(function (s) { console.log('  ' + s); });
     const a = await ask(rl, '  选择', '0');
     if (a === '1') {
+      if (isRunning(repo)) {
+        const url = 'http://127.0.0.1:' + repo.port;
+        const ok = openBrowser(url);
+        console.log(ok ? green('  ✔ 已在浏览器打开：' + url) : yellow('  请手动打开：' + url));
+        logAction('打开网页', repo.name + ' ' + url);
+        continue;
+      }
       const r = startRepo(repo);
       if (r.ok) { const ok = await waitHealthy(repo); console.log(ok ? green('  ✔ 已启动') : yellow('  已启动，但健康检查还没通过，看日志：' + repoLog(repo))); logAction('启动仓库', repo.name + ' port=' + repo.port); }
       else { console.log(red('  启动失败')); logAction('启动仓库失败', repo.name); }
