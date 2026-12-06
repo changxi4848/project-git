@@ -1691,7 +1691,7 @@ async function handleApi(req, res, url, user) {
           proj = findOrCreateProject(autoName, autoDesc || ('本地 Agent 上传：' + autoName));
           DB.writeAudit(db, { user: su, action: 'skill.project_created', projectId: proj.id, after: { taskId: task.id, name: autoName } });
         }
-        buckets.set('', { project: proj, entries: [] });
+        buckets.set('', { project: proj, entries: [], stripTop: !hint && tops.length === 1, top: tops[0] });
       }
 
       for (const item of parsed) {
@@ -1699,7 +1699,7 @@ async function handleApi(req, res, url, user) {
         const bucket = buckets.get(multi ? top : '');
         if (!bucket) continue;
         const proj = bucket.project;
-        const subRel = multi ? segs.slice(1).join('/') : rel;
+        const subRel = (multi || (bucket.stripTop && segs.length > 1)) ? segs.slice(1).join('/') : rel;
         const uploadedInfo = uploaded[rel] || {};
         const hasDirs = subRel.indexOf('/') >= 0;
         const target = hasDirs ? subRel : ('00_收件箱/' + subRel);
