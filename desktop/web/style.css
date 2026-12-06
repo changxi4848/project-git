@@ -2940,3 +2940,13 @@ aside.left.hidden,#right.hidden{display:none !important}
 /* 项目长按拖动 v21 */
 .tabs > *{touch-action:pan-y}
 .proj-dragging{opacity:.65;outline:2px dashed #1A6BD1;outline-offset:-2px;border-radius:8px;cursor:grabbing;pointer-events:none}
+
+
+/* 收件箱按钮动画 v26 */
+.rn-pending{position:relative;overflow:hidden}
+.rn-pending.inbox-busy{background:linear-gradient(90deg,rgba(79,163,255,.16),rgba(79,163,255,.34),rgba(79,163,255,.16))!important;background-size:200% 100%!important;animation:inboxBgMove 1.6s linear infinite;color:#fff!important}
+.rn-pending.inbox-busy i{display:inline-block;animation:inboxIconSpin .9s linear infinite;color:#BFE0FF}
+.rn-pending.inbox-busy #pending-n{background:#fff;color:#1A6BD1;font-weight:700;animation:inboxBadgePulse 1s ease-in-out infinite}
+@keyframes inboxBgMove{0%{background-position:0% 0}100%{background-position:200% 0}}
+@keyframes inboxIconSpin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
+@keyframes inboxBadgePulse{0%,100%{transform:scale(1);opacity:.85}50%{transform:scale(1.15);opacity:1}}

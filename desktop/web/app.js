@@ -7722,7 +7722,15 @@ async function refreshDock() {
       el.title = r && r.running ? 'AI 正在分类收件箱' : (n ? (n + ' 个文件等待 AI 分类') : '收件箱为空');
     }
     const dock = document.getElementById('rail-pending');
-    if (dock) dock.classList.toggle('inbox-busy', !!(r && r.running));
+    if (dock) {
+      const busy = !!(r && (r.running || n > 0));
+      dock.classList.toggle('inbox-busy', busy);
+      const ic = dock.querySelector('i');
+      if (ic) {
+        if (!ic.dataset.orig) ic.dataset.orig = ic.textContent;
+        ic.textContent = busy ? '◌' : ic.dataset.orig;
+      }
+    }
   } catch (e) {}
 }
 
