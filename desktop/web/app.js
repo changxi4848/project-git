@@ -913,8 +913,7 @@ function updateAskMentions() {
         const arr = window.__PG_STRUCT_PICKED__ || [];
         const i = arr.findIndex((x) => x.id === el.dataset.id);
         if (i >= 0) arr.splice(i, 1);
-        if (__structSelected === el.dataset.id) __structSelected = arr.length ? arr[arr.length - 1].id : 'root';
-        if (activeTab === 'structure' && __structData) { try { paintStructureMap(__structData); } catch (e) {} }
+        try { if (window.__PG_STRUCT_REFRESH__) window.__PG_STRUCT_REFRESH__(); } catch (e) {}
       }
       updateAskMentions(); updateSelStatus();
     };
@@ -1415,7 +1414,7 @@ async function submitAsk() {
   const empty = body.querySelector('.ask-empty');
   if (empty) empty.remove();
 
-  try { window.__PG_PENDING_REFS__ = (window.__PG_STRUCT_PICKED__ || []).slice(); __ftPicked.length = 0; updateAskMentions(); } catch (e) {}
+  try { window.__PG_PENDING_REFS__ = (window.__PG_STRUCT_PICKED__ || []).slice(); if (window.__PG_STRUCT_PICKED__) window.__PG_STRUCT_PICKED__.length = 0; updateAskMentions(); } catch (e) {}
   const qEl = document.createElement('div');
   qEl.className = 'ask-q';
   qEl.innerHTML = '<span class="ask-q-text">' + esc2(q) + '</span>'
@@ -1976,7 +1975,6 @@ function activateTab(key) {
   if (t.kind === 'structure') {
     if (cv) cv.style.visibility = 'hidden';
     if (pv) pv.classList.add('hidden');
-    try { if (window.__PG_STRUCT_PICKED__ && window.__PG_STRUCT_PICKED__.length) { window.__PG_STRUCT_PICKED__ = []; if (typeof updateAskMentions === 'function') updateAskMentions(); } } catch (e) {}
     try { renderFolderTree(); } catch (e) {}
     try { const rb=document.getElementById('btn-reset-view'); if (rb) rb.style.display='none'; } catch (e) {}
     try { const sb=document.querySelector('.statusbar'); if (sb) sb.style.display='none'; } catch (e) {}
@@ -5860,7 +5858,6 @@ async function renderFiles() {
         }
         filesState.anchor = f.id;
         onFileClick(f);
-        try { ftSetFileMention(f); } catch (err) {}
       }
       document.querySelectorAll('.fb-row[data-file]').forEach((r) => {
         r.classList.toggle('sel', filesState.sel.has(r.dataset.file));
@@ -8657,862 +8654,892 @@ const __pgFilesSync = (function () {
 })();
 window.__PG_FILES_SYNC_RESET__ = () => __pgFilesSync.reset();
 
+/* ================= 结构图 v2：严格文件夹树（分级盒子 + 水平连线） ================= */
+(function () {
+  'use strict';
 
-/* ================= 结构图（思维导图视图） ================= */
-let __structData = null;
-let __structProject = null;
-let __structSelected = '';
-let __structExpanded = {};
-let __structPicked = [];
-window.__PG_STRUCT_PICKED__ = __structPicked;
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const STORE_PREFIX = 'pg.structure.v2.';
+  const ROOT_BOX = 'root';
 
-function structEsc(s) { return String(s == null ? '' : s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+  const BOX_W = 280;
+  const ROW_H = 40;
+  const PAD = 6;
+  const BORDER = 1;
+  const MAX_ROWS = 8;
+  const GAP_X = 70;
+  const ROOT_W = 220;
+  const ROOT_H = 56;
+  const ROOT_X = 24;
+  const BOX_X0 = ROOT_X + ROOT_W + GAP_X;
+  const BOX_Y0 = 44;
+  const PAN0_X = 48;
+  const PAN0_Y = 48;
+  const ZOOM_MIN = 0.3;
+  const ZOOM_MAX = 2.5;
+  const SAVE_DELAY = 220;
 
-function structFilePanelH(files) { return files.length > 10 ? 240 : Math.max(54, 32 + files.length * 24); }
-function structDisplayChildren(m) {
-  const kids = m.children || [];
-  const CHUNK = 8;
-  const out = [];
-  if (kids.length <= CHUNK) { kids.forEach((c) => out.push({ n: c, cls: 'child' })); return out; }
-  for (let i = 0; i < kids.length; i += CHUNK) {
-    const chunk = kids.slice(i, i + CHUNK);
-    const key = m.id + '|g' + i;
-    if (__structChunk[key]) chunk.forEach((c) => out.push({ n: c, cls: 'child' }));
-    else out.push({ n: { id: key, title: chunk[0].title + ' – ' + chunk[chunk.length - 1].title, counts: { total: chunk.reduce((s, x) => s + ((x.counts && x.counts.total) || 0), 0) }, _group: true }, cls: 'group', key });
-  }
-  return out;
-}
-let __structChunk = {};
-function structLayout(data) {
-  const modules = data.tree.children || [];
-  const NODE_W = 210, NODE_H = 54, CH_W = 176, CH_H = 42, ROOT_W = 220, ROOT_H = 68, GAP = 16, CH_GAP = 8, X1 = 150, X2 = 150;
-  function sideH(arr) {
-    let h = 0;
-    arr.forEach((m) => {
-      const nk = (__structExpanded[m.id] && (m.children || []).length) ? structDisplayChildren(m).length : 0;
-      h += NODE_H + GAP;
-      if (nk) h += nk * (CH_H + CH_GAP) + 6;
-      if (__structExpanded[m.id] && (m.directFiles || []).length) h += structFilePanelH(m.directFiles) + 8;
-    });
-    return h;
-  }
-  const total = sideH(modules);
-  const totalH = Math.max(total, ROOT_H) + 60;
-  const rootX = 30, rootY = Math.round(totalH / 2 - ROOT_H / 2);
-  const modX = rootX + ROOT_W + X1;
-  const nodes = [{ n: data.tree, x: rootX, y: rootY, w: ROOT_W, h: ROOT_H, cls: 'root' }];
-  const lines = [];
-  let y = Math.round(totalH / 2 - total / 2);
-  modules.forEach((m) => {
-    nodes.push({ n: m, x: modX, y, w: NODE_W, h: NODE_H, cls: 'mod' });
-    lines.push({ x1: rootX + ROOT_W, y1: rootY + ROOT_H / 2, x2: modX, y2: y + NODE_H / 2 });
-    let fileY = null;
-    if (__structExpanded[m.id]) {
-      let cy = y + NODE_H + 6;
-      structDisplayChildren(m).forEach((it) => {
-        const cx = modX + NODE_W + X2;
-        nodes.push({ n: it.n, x: cx, y: cy, w: CH_W, h: CH_H, cls: it.cls });
-        lines.push({ x1: modX + NODE_W, y1: y + NODE_H / 2, x2: cx, y2: cy + CH_H / 2 });
-        cy += CH_H + CH_GAP;
-      });
-      fileY = cy;
-    }
-    const df = m.directFiles || [];
-    if (__structExpanded[m.id] && df.length) {
-      const fh = structFilePanelH(df);
-      const cx = modX + NODE_W + X2;
-      nodes.push({ n: { id: m.id + '|files', title: '文件 ' + df.length, files: df, _files: true }, x: cx, y: fileY, w: CH_W, h: fh, cls: 'files' });
-      lines.push({ x1: modX + NODE_W, y1: y + NODE_H / 2, x2: cx, y2: fileY + fh / 2 });
-    }
-    y += NODE_H + GAP
-      + (__structExpanded[m.id] && (m.children || []).length ? structDisplayChildren(m).length * (CH_H + CH_GAP) + 6 : 0)
-      + (__structExpanded[m.id] && (m.directFiles || []).length ? structFilePanelH(m.directFiles) + 8 : 0);
-  });
-  let maxX = 0, maxY = 0;
-  nodes.forEach((o) => { maxX = Math.max(maxX, o.x + o.w); maxY = Math.max(maxY, o.y + o.h); });
-  return { nodes, lines, w: maxX + 40, h: maxY + 40 };
-}
+  /* 引用列表：保持既有数组对象不变，只改内容 */
+  const pickedArr = Array.isArray(window.__PG_STRUCT_PICKED__)
+    ? window.__PG_STRUCT_PICKED__
+    : (window.__PG_STRUCT_PICKED__ = []);
 
-async function renderStructure(force) {
-  const host = document.getElementById('struct-view');
-  if (!host) return;
-  if (!curProject) {
-    host.innerHTML = '<div class="sv-empty">先在左侧选择一个项目</div>';
-    return;
-  }
-  host.innerHTML = '<div class="sv-empty">正在分析项目结构…</div>';
-  let data = null;
-  if (!force && __structData && __structProject === curProject) data = __structData;
-  if (!data) {
-    try {
-      data = await fetch('/api/projects/' + encodeURIComponent(curProject) + '/structure' + (force ? '?force=1' : ''), { credentials: 'same-origin' }).then((r) => r.json());
-    } catch (e) { data = { error: String(e.message || e) }; }
-    if (data && !data.error) { __structData = data; __structProject = curProject; }
-  }
-  if (!data || data.error) { host.innerHTML = '<div class="sv-empty">结构分析失败：' + structEsc(data && data.error || '未知错误') + '</div>'; return; }
-  try { window.api.state().then(function (s) { S = s; renderTabs(); }); } catch (e) {}
-  __structSelected = 'root';
-  __structExpanded = {};
-  __structPicked.length = 0;
-  try { updateAskMentions(); } catch (e) {}
-
-  host.innerHTML = '<div class="sv-body"><div class="sv-canvas" id="sv-canvas"><div id="sv-world"></div></div></div>';
-
-  paintStructureMap(data);
-}
-
-
-let __structScale = 1, __structPanX = 0, __structPanY = 0, __structLayout = null;
-function applyStructView() {
-  const world = document.querySelector('#sv-world');
-  if (!world) return;
-  world.style.transform = 'translate(' + __structPanX + 'px,' + __structPanY + 'px) scale(' + __structScale + ')';
-  world.style.transformOrigin = '0 0';
-}
-function fitStructView() {
-  const L = __structLayout;
-  const box = document.getElementById('sv-canvas');
-  if (!L || !box) return;
-  const availW = Math.max(200, box.clientWidth - 40), availH = Math.max(200, box.clientHeight - 40);
-  __structScale = Math.min(1.2, Math.max(0.35, Math.min(availW / L.w, availH / L.h)));
-  __structPanX = Math.max(10, (box.clientWidth - L.w * __structScale) / 2);
-  __structPanY = Math.max(10, (box.clientHeight - L.h * __structScale) / 2);
-  applyStructView();
-}
-/* 原有“复位”按钮在结构图模式下 = 适配 */
-if (!window.__PG_RESET_BIND__) {
-  window.__PG_RESET_BIND__ = 1;
-  const resetViewBtn = document.getElementById('btn-reset-view');
-  if (resetViewBtn) {
-    resetViewBtn.addEventListener('click', function (e) {
-      if (activeTab === 'structure') { e.stopImmediatePropagation(); try { fitStructView(); } catch (err) {} }
-    }, true);
-  }
-}
-/* F 键：复位视图 */
-if (!window.__PG_STRUCT_KEY__) {
-  window.__PG_STRUCT_KEY__ = 1;
-  document.addEventListener('keydown', function (e) {
-    if ((e.key === 'f' || e.key === 'F') && activeTab === 'structure') {
-      const tag = (e.target && e.target.tagName) || '';
-      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !(e.target && e.target.isContentEditable)) {
-        e.preventDefault();
-        try { fitStructView(); } catch (err) {}
-      }
-    }
-  });
-}
-
-function bindStructPanZoom(canvas) {
-  if (canvas.dataset.pz === '1') return;
-  canvas.dataset.pz = '1';
-  let drag = null;
-  canvas.addEventListener('mousedown', (e) => {
-    if (e.target.closest('.sv-node')) return;
-    drag = { x: e.clientX, y: e.clientY, px: __structPanX, py: __structPanY, moved: false };
-    canvas.style.cursor = 'grabbing';
-  });
-  window.addEventListener('mousemove', (e) => {
-    if (!drag) return;
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-    __structPanX = drag.px + dx;
-    __structPanY = drag.py + dy;
-    applyStructView();
-  });
-  window.addEventListener('mouseup', () => {
-    if (!drag) return;
-    drag = null;
-    canvas.style.cursor = '';
-  });
-  canvas.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    const rect = canvas.getBoundingClientRect();
-    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
-    const factor = Math.exp(-e.deltaY * 0.0012);
-    const next = Math.min(2.2, Math.max(0.35, __structScale * factor));
-    const wx = (mx - __structPanX) / __structScale, wy = (my - __structPanY) / __structScale;
-    __structScale = next;
-    __structPanX = mx - wx * next;
-    __structPanY = my - wy * next;
-    applyStructView();
-  }, { passive: false });
-}
-
-function structNodeHtml(o) {
-  const nd = o.n;
-  const count = (nd.counts && nd.counts.total != null) ? nd.counts.total : ((nd.files || []).length);
-  const kids = (nd.children || []).length;
-  const picked = __structPicked.some((x) => x.id === nd.id);
-  const sel = __structSelected === nd.id || picked;
-  const cls = 'sv-node ' + (o.cls === 'root' ? 'root' : (o.cls === 'child' ? 'child' : (o.cls === 'group' ? 'group' : (o.cls === 'files' ? 'files' : 'mod')))) + (sel ? ' on' : '');
-  const toggle = kids ? '<span class="sv-toggle">' + (__structExpanded[nd.id] ? '▾' : '▸') + kids + '</span>' : '';
-  return '<div class="' + cls + '" data-id="' + structEsc(nd.id) + '" title="' + structEsc(nd.summary || '') + '" style="left:0;top:0;width:' + o.w + 'px;height:' + o.h + 'px">'
-    + '<span class="sv-bar"></span><div class="sv-bd"><div class="sv-t">' + structEsc(nd.title) + '</div>'
-    + '<div class="sv-m">' + count + ' 个文件' + (kids ? ' · ' + kids + ' 个子项' : '') + '</div></div>' + toggle + '</div>';
-}
-
-function paintStructureMap(data) {
-  const canvas = document.getElementById('sv-canvas');
-  const drawer = document.getElementById('sv-drawer');
-  if (!canvas) return;
-  const L = structLayout(data);
-  __structLayout = L;
-  const world = canvas.querySelector('#sv-world');
-  if (!world) return;
-  world.style.width = L.w + 'px';
-  world.style.height = L.h + 'px';
-  let svg = '<svg width="' + L.w + '" height="' + L.h + '" style="position:absolute;left:0;top:0;overflow:visible">';
-  L.lines.forEach((l) => {
-    const mid = (l.x1 + l.x2) / 2;
-    svg += '<path d="M ' + l.x1 + ' ' + l.y1 + ' C ' + mid + ' ' + l.y1 + ', ' + mid + ' ' + l.y2 + ', ' + l.x2 + ' ' + l.y2 + '" fill="none" stroke="#C9D5E3" stroke-width="1.5"/>';
-  });
-  svg += '</svg>';
-  world.innerHTML = svg + '<div id="sv-nodes"></div>';
-  const holder = world.querySelector('#sv-nodes');
-  holder.innerHTML = L.nodes.map(structNodeHtml).join('');
-  L.nodes.forEach((o, i) => {
-    const el = holder.children[i];
-    if (!el) return;
-    el.style.left = o.x + 'px'; el.style.top = o.y + 'px';
-    if (o.cls === 'files') {
-      el.innerHTML = '<div class="sv-filehead">' + structEsc(o.n.title) + '</div><div class="sv-filelist">'
-        + (o.n.files || []).map((f) => '<span class="sv-chip" data-file="' + structEsc(f.id) + '" title="' + structEsc(f.path) + '">' + structEsc(f.name) + '</span>').join('')
-        + '</div>';
-      el.style.height = o.h + 'px';
-      Array.prototype.forEach.call(el.querySelectorAll('.sv-chip'), (ch) => {
-        ch.onclick = (ev) => { ev.stopPropagation(); try { openFileById(ch.getAttribute('data-file')); } catch (err) {} };
-      });
-      return;
-    }
-    el.onclick = (ev) => {
-      ev.stopPropagation();
-      const nd = o.n;
-      if (o.cls === 'group') {
-        __structChunk[nd.id] = !__structChunk[nd.id];
-        paintStructureMap(__structData);
-        return;
-      }
-      if (o.cls === 'mod' && ((nd.children || []).length || (nd.directFiles || []).length)) {
-        __structExpanded[nd.id] = !__structExpanded[nd.id];
-      }
-      selectStructNode(nd, ev.ctrlKey || ev.metaKey || ev.shiftKey);
-    };
-  });
-  applyStructView();
-  bindStructPanZoom(canvas);
-}
-
-function findStructNode(n, id) {
-  if (n.id === id) return n;
-  for (const c of n.children || []) { const r = findStructNode(c, id); if (r) return r; }
-  return null;
-}
-function selectStructNode(nd, multi) {
-  if (multi) {
-    const idx = __structPicked.findIndex((x) => x.id === nd.id);
-    if (idx >= 0) { __structPicked.splice(idx, 1); __structSelected = __structPicked.length ? __structPicked[__structPicked.length - 1].id : 'root'; }
-    else { __structPicked.push({ id: nd.id, title: nd.title }); __structSelected = nd.id; }
-  } else {
-    __structPicked.length = 0;
-    if (nd.id !== 'root') { __structPicked.push({ id: nd.id, title: nd.title }); __structSelected = nd.id; }
-    else __structSelected = 'root';
-  }
-  try { updateAskMentions(); } catch (e) {}
-  try { if (activeTab === 'structure') switchRight('chat'); } catch (e) {}
-  paintStructureMap(__structData);
-}
-
-function paintStructDrawer(data, nd) {
-  const drawer = document.getElementById('sv-drawer');
-  if (!drawer || !nd) return;
-  drawer.classList.remove('hidden');
-  const files = nd.files || [];
-  let h = '<div class="sv-dh"><span class="sv-close" id="sv-close">✕</span><b>' + structEsc(nd.title) + '</b>'
-    + '<span class="sv-hint">' + structEsc(nd.folder || '项目根') + ' · ' + files.length + ' 个文件</span></div><div class="sv-db">';
-  if (nd.summary) h += '<div class="sv-sum">' + structEsc(nd.summary) + '</div>';
-  (nd.keyPoints || []).slice(0, 4).forEach((k) => { h += '<div class="sv-kp">' + structEsc(k.text) + '<span class="sv-src">来源：' + structEsc(k.source) + '</span></div>'; });
-  h += '<input class="sv-q" id="sv-q" placeholder="搜索这 ' + files.length + ' 个文件…"><div class="sv-flist" id="sv-fl">';
-  files.forEach((f) => {
-    h += '<div class="sv-f" data-name="' + structEsc(f.name) + '"><span class="sv-fn" title="' + structEsc(f.path) + '">' + structEsc(f.name) + '</span>'
-      + '<span class="sv-fb ' + (f.parseable ? 'ok' : '') + '">' + (f.parseable ? '文本' : '二进制') + '</span>'
-      + (f.excerpt ? '<span class="sv-fx">' + structEsc(f.excerpt.slice(0, 90)) + '</span>' : '') + '</div>';
-  });
-  h += '</div></div>';
-  drawer.innerHTML = h;
-  const closeBtn = drawer.querySelector('#sv-close');
-  if (closeBtn) closeBtn.onclick = () => drawer.classList.add('hidden');
-  const q = drawer.querySelector('#sv-q');
-  if (q) q.oninput = (e) => {
-    const s = e.target.value.trim().toLowerCase();
-    drawer.querySelectorAll('.sv-f').forEach((el) => { el.style.display = (!s || String(el.dataset.name || '').toLowerCase().indexOf(s) >= 0) ? 'block' : 'none'; });
+  const st = {
+    project: null,
+    data: null,
+    tree: null,
+    index: null,
+    focus: {},
+    scrolls: {},
+    scale: 1,
+    panX: PAN0_X,
+    panY: PAN0_Y,
+    multi: false,
+    token: 0,
+    layout: null,
+    els: null,
+    boxEls: null,
+    drag: null,
+    saveTimer: 0,
+    ctrlHeld: false,
+    ctrlUsed: false,
+    ctrlOther: false,
   };
-}
 
-
-/* 结构节点 → 右侧「详情」面板 */
-function showStructSectionDetail(nd) {
-  if (!nd) return;
-  try { switchRight('detail'); } catch (e) {}
-  const title = document.getElementById('p-title');
-  const meta = document.getElementById('p-meta');
-  const body = document.getElementById('p-body');
-  if (!title || !body) return;
-  title.textContent = nd.title || '未命名部分';
-  const st = nd.counts || { total: (nd.files || []).length, parseable: 0 };
-  const proj = (S.projects || []).find((p) => p.id === curProject);
-  if (meta) meta.textContent = [proj ? proj.name : '', nd.folder || '项目根', st.total + ' 个文件', '可解析 ' + (st.parseable || 0)].filter(Boolean).join('　·　');
-  let h = '';
-  if (nd.summary) h += '<div class="sv-sum">' + structEsc(nd.summary) + '</div>';
-  (nd.keyPoints || []).forEach((k) => { h += '<div class="sv-kp">' + structEsc(k.text) + '<span class="sv-src">来源：' + structEsc(k.source) + '</span></div>'; });
-  h += '<div style="margin-top:10px"><input class="sv-q" id="p-struct-q" placeholder="搜索这 ' + st.total + ' 个文件…"></div>';
-  h += '<div class="sv-flist" id="p-struct-files">';
-  (nd.files || []).forEach((f) => {
-    h += '<div class="sv-f" data-name="' + structEsc(f.name) + '"><span class="sv-fn" title="' + structEsc(f.path) + '">' + structEsc(f.name) + '</span>'
-      + '<span class="sv-fb ' + (f.parseable ? 'ok' : '') + '">' + (f.parseable ? '文本' : '二进制') + '</span>'
-      + (f.excerpt ? '<span class="sv-fx">' + structEsc(f.excerpt.slice(0, 100)) + '</span>' : '') + '</div>';
-  });
-  h += '</div>';
-  body.innerHTML = h;
-  const q = body.querySelector('#p-struct-q');
-  if (q) q.oninput = (e) => {
-    const s = e.target.value.trim().toLowerCase();
-    body.querySelectorAll('.sv-f').forEach((el) => { el.style.display = (!s || String(el.dataset.name || '').toLowerCase().indexOf(s) >= 0) ? 'block' : 'none'; });
-  };
-}
-
-/* 结构选中 → 聊天框 @ 标签 */
-function updateStructMentions() {
-  try { updateAskMentions(); } catch (e) {}
-}
-
-
-/* ================= 文件夹结构图 v67：分级盒子 + 连线 ================= */
-let __ftData = null, __ftProject = null;
-let __ftCollapsed = {}, __ftSelected = '', __ftPicked = [], __ftOpenFiles = {};
-window.__PG_STRUCT_PICKED__ = __ftPicked;
-let __ftScale = 1, __ftPanX = 0, __ftPanY = 0;
-let __ftMulti = false;
-let __ftLevelFocus = {};
-let __ftFileFocus = '';
-const BOX = { W: 260, ROW: 44, PAD: 8, GAPX: 70, MAXROWS: 8, NODEW: 230 };
-
-function ftEsc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
-
-async function renderFolderTree(force) {
-  const host = document.getElementById('struct-view');
-  if (!host) return;
-  if (!curProject) { host.innerHTML = '<div class="sv-empty">先在左侧选择一个项目</div>'; return; }
-  host.innerHTML = '<div class="sv-empty">正在读取文件夹结构…</div>';
-  let data = null;
-  if (!force && __ftData && __ftProject === curProject) data = __ftData;
-  if (!data) {
-    try { data = await fetch('/api/projects/' + encodeURIComponent(curProject) + '/structure' + (force ? '?force=1' : ''), { credentials: 'same-origin' }).then((r) => r.json()); }
-    catch (e) { data = { error: String(e.message || e) }; }
-    if (data && !data.error) { __ftData = data; __ftProject = curProject; }
-  }
-  if (!data || data.error) { host.innerHTML = '<div class="sv-empty">读取失败：' + ftEsc(data && data.error || '未知错误') + '</div>'; return; }
-  __ftCollapsed = {}; __ftSelected = ''; __ftPicked.length = 0; __ftOpenFiles = {}; __ftScale = 1; __ftPanX = 0; __ftPanY = 0;
-  try {
-    const saved = JSON.parse(localStorage.getItem('pg.struct.' + curProject) || 'null');
-    if (saved) {
-      __ftCollapsed = saved.collapsed || {};
-      __ftScale = saved.scale || 1;
-      __ftPanX = saved.panX || 0;
-      __ftPanY = saved.panY || 0;
-      __ftSavedScrolls = saved.scrolls || {};
-      __ftFitOnce = false;
-      __ftSelected = saved.selected || '';
-      __ftPicked.length = 0;
-      (saved.picked || []).forEach((x) => __ftPicked.push(x));
-      __ftMulti = !!saved.multi;
-      __ftLevelFocus = saved.levelFocus || {};
-      __ftFileFocus = saved.fileFocus || '';
-    } else __ftFitOnce = true;
-  } catch (e) { __ftFitOnce = true; }
-  (function mark(n) { (n.children || []).forEach((c) => { c.__parent = n; mark(c); }); })(data.tree);
-  try { updateAskMentions(); } catch (e) {}
-  host.innerHTML = '<div class="ft-viewport" id="ft-viewport"><div class="ft-stage3" id="ft-stage3"></div>'
-    + '<div class="ft-zoom"><span id="ft-mode">单选</span><span id="ft-pct">100%</span></div></div>';
-  ftPaint3();
-  ftBindPanZoom3();
-  if (!window.__PG_CTRL_BIND__) {
-    window.__PG_CTRL_BIND__ = 1;
-    document.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Control' && !ev.repeat) {
-        __ftMulti = !__ftMulti;
-        const m = document.getElementById('ft-mode'); if (m) m.textContent = __ftMulti ? '多选' : '单选';
-      }
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
     });
   }
-  const m0 = document.getElementById('ft-mode'); if (m0) m0.textContent = __ftMulti ? '多选' : '单选';
-  try { ftSaveState(); } catch (e) {}
-}
 
-function ftExpanded(node, depth) {
-  if (__ftLevelFocus[depth] === node.id) return true; // 焦点必然展开（绑定）
-  if (__ftCollapsed[node.id] === true) return false;
-  if (__ftCollapsed[node.id] === false) return true;
-  return depth < 1;
-}
+  function el(tag, cls, text) {
+    const d = document.createElement(tag);
+    if (cls) d.className = cls;
+    if (text != null) d.textContent = String(text);
+    return d;
+  }
 
-let __ftFitOnce = false;
-let __ftSavedScrolls = {};
-function ftPaint3() {
-  const stage = document.getElementById('ft-stage3');
-  if (!stage) return;
-  try { ftPaint3Inner(); } catch (e) {
-    const host = document.getElementById('struct-view');
-    if (host) {
-      const box = document.createElement('div');
-      box.style.cssText = 'position:absolute;left:12px;bottom:12px;z-index:99;background:#FEF2F2;border:1px solid #FCA5A5;color:#991B1B;padding:8px 10px;border-radius:8px;font-size:12px;max-width:60%';
-      box.textContent = '结构图渲染出错：' + String(e && e.message || e);
-      host.appendChild(box);
+  /* ---------- 树索引 / 行模型 ---------- */
+  function indexTree(tree) {
+    const folders = new Map();
+    const files = new Map();
+    (function walk(n) {
+      folders.set(n.id, n);
+      (n.files || []).forEach(function (f) { files.set(f.id, f); });
+      (n.children || []).forEach(walk);
+    })(tree);
+    return { folders: folders, files: files };
+  }
+
+  function rowsOf(node) {
+    const rows = [];
+    (node.children || []).forEach(function (c) { rows.push({ kind: 'folder', node: c }); });
+    (node.files || []).forEach(function (f) { rows.push({ kind: 'file', node: f }); });
+    return rows;
+  }
+
+  function boxHeight(rowCount) {
+    return rowCount > 0 ? Math.min(rowCount, MAX_ROWS) * ROW_H + PAD * 2 + BORDER * 2 : 0;
+  }
+
+  function boxScrollMax(rowCount) {
+    return rowCount > MAX_ROWS ? (rowCount - MAX_ROWS) * ROW_H : 0;
+  }
+
+  function clampScroll(value, max) {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return Math.min(n, max);
+  }
+
+  function folderNode(id) {
+    return st.index ? st.index.folders.get(id) : null;
+  }
+
+  /* ---------- 焦点（每个盒子唯一） ---------- */
+  function isFocused(boxId, kind, id) {
+    const f = st.focus[boxId];
+    return !!f && f.type === kind && f.id === id;
+  }
+
+  function clearFocusSubtree(node) {
+    if (!node) return;
+    const kill = new Set([node.id]);
+    (function walk(n) {
+      (n.children || []).forEach(function (c) { kill.add(c.id); walk(c); });
+    })(node);
+    Object.keys(st.focus).forEach(function (key) {
+      if (kill.has(key)) delete st.focus[key];
+    });
+  }
+
+  /* ---------- 引用列表 ---------- */
+  function pickedItem(kind, node) {
+    if (kind === 'folder') {
+      return { id: node.id, title: node.title == null ? '' : node.title, type: 'folder', path: node.folder || '' };
     }
-    console.error('[structure] paint', e);
+    return { id: node.id, title: node.name == null ? '' : node.name, type: 'file', path: node.path || '' };
   }
-}
-function ftPaint3Inner() {
-  const stage = document.getElementById('ft-stage3');
-  if (!stage) return;
-  // 记录每个盒子当前滚动位置，重绘后还原，避免展开时跳回顶部
-  const oldScroll = {};
-  stage.querySelectorAll('.ft3-box.scroll').forEach((b) => { oldScroll[b.getAttribute('data-key')] = b.scrollTop; });
-  (function markOpen(n) { n.__openFiles = !!__ftOpenFiles[n.id]; (n.children || []).forEach(markOpen); })(__ftData.tree);
-  const boxes = [], rows = [], edges = [], frows = [];
-  let maxRight = 0, maxBottom = 0, minTop = 1e9;
-  const root = __ftData.tree;
-  const rootX = 24;
-  let boxY = 40;
-  // 先排第一层盒子，得到高度后再放根
-  function placeBox(parent, parentAnchor, depth, top) {
-    const kids = (parent.children || []);
-    if (!kids.length) return null;
-    const visible = kids.length > BOX.MAXROWS ? BOX.MAXROWS : kids.length;
-    const boxH = visible * BOX.ROW + BOX.PAD * 2;
-    const x = parentX(parent) + parent.w + BOX.GAPX;
-    const y = top;
-    boxes.push({ id: 'box:' + parent.id, x, y, w: BOX.W, h: boxH, scroll: kids.length > BOX.MAXROWS, key: 'col:' + parent.id });
-    edges.push({ x1: parentAnchor.x, y1: parentAnchor.y, x2: x, y2: y + boxH / 2 });
-    maxRight = Math.max(maxRight, x + BOX.W); maxBottom = Math.max(maxBottom, y + boxH);
-    kids.forEach((c, i) => {
-      const rowY = y + BOX.PAD + i * BOX.ROW;
-      rows.push({ node: c, x, y: rowY, w: BOX.W, h: BOX.ROW, depth: depth, visible: i < visible });
-      if (ftExpanded(c, depth + 1)) {
-        c.__renderExpanded = true;
-        const anchor = { x: x + BOX.W, y: rowY + BOX.ROW / 2 };
-        placeBox(c, anchor, depth + 1, rowY + BOX.ROW / 2 - BOX.ROW);
-      }
-    });
-    return { x, y, h: boxH };
-  }
-  function parentX(parent) { return parent.kind === 'root' ? rootX : (parent.__boxX || 0); }
-  const rootW = BOX.NODEW;
-  const kids = root.children || [];
-  const rootFiles = root.files || [];
-  const firstTotal = kids.length + rootFiles.length;
-  const firstVis = Math.min(firstTotal, BOX.MAXROWS);
-  const boxH = firstVis * BOX.ROW + BOX.PAD * 2;
-  const firstBoxY = 40;
-  let rootY = firstBoxY + boxH / 2 - 22;
-  root.__renderExpanded = true;
-  const boxX = rootX + rootW + BOX.GAPX;
-  boxes.push({ id: 'box:root', x: boxX, y: firstBoxY, w: BOX.W, h: boxH, scroll: firstTotal > BOX.MAXROWS, key: 'col:root' });
-  minTop = Math.min(minTop, firstBoxY);
-  edges.push({ x1: rootX + rootW, y1: rootY + 22, x2: boxX, y2: firstBoxY + boxH / 2, from: null, toBox: 'box:root' });
-  let cur = firstBoxY + BOX.PAD;
-  kids.forEach((c) => {
-    const rowY = cur;
-    rows.push({ node: c, x: boxX, y: rowY, w: BOX.W, h: BOX.ROW, depth: 1, visible: true, box: 'box:root', branch: c.__renderExpanded });
-    cur += BOX.ROW;
-    c.__renderExpanded = ftExpanded(c, 1);
-    if (c.__renderExpanded) placeBoxFrom(c, boxX + BOX.W, rowY - (oldScroll['box:root'] || 0) + BOX.ROW / 2, 2);
-  });
-  rootFiles.forEach((f) => { frows.push({ file: f, x: boxX, y: cur, w: BOX.W, h: BOX.ROW, visible: true, box: 'box:root' }); cur += BOX.ROW; });
-  maxRight = Math.max(maxRight, boxX + BOX.W); maxBottom = Math.max(maxBottom, firstBoxY + boxH);
-  function placeBoxFrom(parent, anchorX, anchorY, depth) {
-    const ks = parent.children || [];
-    const fs0 = parent.files || [];
-    if (!ks.length && !fs0.length) return;
-    const total = ks.length + fs0.length;
-    const vis = Math.min(total, BOX.MAXROWS);
-    const h = vis * BOX.ROW + BOX.PAD * 2;
-    const bx = anchorX + BOX.GAPX;
-    const by = anchorY - h / 2;
-    const bid = 'box:' + parent.id;
-    boxes.push({ id: bid, x: bx, y: by, w: BOX.W, h, scroll: total > BOX.MAXROWS, key: 'col:' + parent.id });
-    minTop = Math.min(minTop, by);
-    edges.push({ x1: anchorX, y1: anchorY, x2: bx, y2: by + h / 2, from: parent.id, toBox: bid });
-    maxRight = Math.max(maxRight, bx + BOX.W); maxBottom = Math.max(maxBottom, by + h);
-    let cur = by + BOX.PAD;
-    ks.forEach((c) => {
-      const ry = cur;
-      rows.push({ node: c, x: bx, y: ry, w: BOX.W, h: BOX.ROW, depth: depth, visible: true, box: bid, branch: c.__renderExpanded });
-      cur += BOX.ROW;
-      c.__renderExpanded = ftExpanded(c, depth);
-      if (c.__renderExpanded) placeBoxFrom(c, bx + BOX.W, ry - (oldScroll[bid] || 0) + BOX.ROW / 2, depth + 1);
-    });
-    fs0.forEach((f) => { frows.push({ file: f, x: bx, y: cur, w: BOX.W, h: BOX.ROW, visible: true, box: bid, depth: depth }); cur += BOX.ROW; });
-  }
-  minTop = Math.min(minTop, rootY);
-  const shift = minTop < 24 ? (24 - minTop) : 0;
-  if (shift) {
-    boxes.forEach((b) => { b.y += shift; });
-    edges.forEach((e) => { e.y1 += shift; e.y2 += shift; });
-    rootY += shift;
-    maxBottom += shift;
-  }
-  const W = maxRight + 40, H = maxBottom + 40;
-  let svg = '<svg class="ft-edges3" width="' + W + '" height="' + H + '">';
-  edges.forEach((e) => {
-    const midX = (e.x1 + e.x2) / 2;
-    svg += '<path d="M ' + e.x1 + ' ' + e.y1 + ' C ' + midX + ' ' + e.y1 + ', ' + midX + ' ' + e.y2 + ', ' + e.x2 + ' ' + e.y2 + '"/>';
-  });
-  svg += '</svg>';
-  function rowHtml(r, boxTop, padTop) {
-    const node = r.node;
-    const hasKids = (node.children || []).length > 0;
-    const exp = node.__renderExpanded;
-    const focus = __ftLevelFocus[r.depth] === node.id;
-    return '<div class="ft3-row' + (focus ? ' focus' : '') + (r.branch && !focus ? ' branch' : '') + '" data-id="' + ftEsc(node.id) + '" style="left:0;top:' + (r.y - boxTop) + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
-      + '<span class="ft3-chev' + (hasKids ? '' : ' empty') + '" data-nav="1">' + (hasKids ? (exp ? '▾' : '▸') : '') + '</span>'
-      + '<span class="ft3-folder"></span><span class="ft3-name" title="' + ftEsc(node.title) + '">' + ftEsc(node.title) + '</span>'
-      + '<span class="ft3-cnt">' + (node.counts ? node.counts.total : '') + '</span>'
-      + '<span class="ft3-at" data-at="1">@</span></div>';
-  }
-  function fileHtml(r, boxTop) {
-    const isLink = r.file.kind === 'link' || !!r.file.url;
-    const ext = (r.file.name.split('.').pop() || '').toLowerCase();
-    const cls = /^(md|markdown)$/.test(ext) ? 'md' : /^(csv|xlsx|xls)$/.test(ext) ? 'csv' : /^(json|xml|yml|yaml)$/.test(ext) ? 'json'
-      : /^(png|jpg|jpeg|gif|webp|svg)$/.test(ext) ? 'img' : /^(pdf)$/.test(ext) ? 'pdf' : /^(doc|docx)$/.test(ext) ? 'doc' : /^(js|ts|py|go|java|sh|ps1|sql)$/.test(ext) ? 'code' : 'txt';
-    return '<div class="ft3-row ft3-filerow' + (__ftFileFocus === r.file.id ? ' on' : '') + '" data-file="' + ftEsc(r.file.id) + '" data-depth="' + (r.depth || 1) + '" title="' + ftEsc(r.file.path) + '" style="left:0;top:' + (r.y - boxTop) + 'px;width:' + r.w + 'px;height:' + r.h + 'px">'
-      + '<span class="ft3-chev empty"></span><span class="ft3-ficon ' + (isLink ? 'link' : cls) + '">' + (isLink ? '🔗' : ftEsc(ext.slice(0, 4))) + '</span><span class="ft3-name">' + ftEsc(r.file.name) + '</span><span class="ft3-dot' + (r.file.parseable ? ' ok' : '') + '"></span></div>';
-  }
-  let boxesHtml = boxes.map((b) => {
-    const inRows = rows.filter((r) => r.box === b.id).sort((x, y) => x.y - y.y);
-    const inFiles = frows.filter((r) => r.box === b.id).sort((x, y) => x.y - y.y);
-    return '<div class="ft3-box' + (b.scroll ? ' scroll' : '') + '" data-key="' + b.key + '" data-boxid="' + b.id + '" style="left:' + b.x + 'px;top:' + b.y + 'px;width:' + b.w + 'px;height:' + b.h + 'px">'
-      + inRows.map((r) => rowHtml(r, b.y)).join('') + inFiles.map((r) => fileHtml(r, b.y)).join('') + '</div>';
-  }).join('');
-  const rootHtml = '<div class="ft3-root" style="left:' + rootX + 'px;top:' + rootY + 'px;width:' + rootW + 'px">'
-    + '<span class="ft3-rootico"></span><span class="ft3-rootname">' + ftEsc(root.title) + '</span><span class="ft3-rootcnt">' + (root.counts ? root.counts.total : '') + '</span></div>';
-  stage.innerHTML = svg + '<div class="ft3-boxes">' + boxesHtml + '</div><div class="ft3-rows">' + rootHtml + '</div>';
-  stage.style.width = W + 'px'; stage.style.height = H + 'px';
-  ftBindRows();
-  stage.querySelectorAll('.ft3-box.scroll').forEach((b) => {
-    const k = b.getAttribute('data-key');
-    const v = oldScroll[k] != null ? oldScroll[k] : __ftSavedScrolls[k];
-    if (v != null) b.scrollTop = v;
-  });
-  // 子盒与连线按父行"当前可见位置"重新对齐（滚动后也准确）
-  stage.querySelectorAll('.ft-edges3 path').forEach(() => {});
-  // 第一遍：把子盒摆到父行中心
-  edges.forEach((e) => {
-    if (!e.from) return;
-    const box = stage.querySelector('.ft3-box[data-boxid="' + e.toBox + '"]');
-    const row = stage.querySelector('.ft3-row[data-id="' + CSS.escape(e.from) + '"]');
-    if (!box || !row) return;
-    const pb = row.closest('.ft3-box');
-    if (!pb) return;
-    const center = pb.offsetTop + row.offsetTop + row.offsetHeight / 2 - pb.scrollTop;
-    box.style.top = Math.max(8, Math.round(center - box.offsetHeight / 2)) + 'px';
-  });
-  // 有下一级展开时锁定父盒滚动，避免对不上
 
-  // 第二遍：用真实屏幕坐标重建 SVG 连线
-  const srect = stage.getBoundingClientRect();
-  const sc = __ftScale || 1;
-  const ds = [];
-  edges.forEach((e) => {
-    const box = stage.querySelector('.ft3-box[data-boxid="' + e.toBox + '"]');
-    if (!box) return;
-    let ax = null, ay = null;
-    if (e.from) {
-      const row = stage.querySelector('.ft3-row[data-id="' + CSS.escape(e.from) + '"]');
-      if (row) { const rr = row.getBoundingClientRect(); ay = (rr.top - srect.top) / sc + rr.height / (2 * sc); ax = (rr.right - srect.left) / sc; }
+  function setPicked(item, multi) {
+    if (multi) {
+      const i = pickedArr.findIndex(function (x) { return x && x.id === item.id; });
+      if (i >= 0) pickedArr.splice(i, 1);
+      else pickedArr.push(item);
     } else {
-      const rr = document.querySelector('.ft3-root').getBoundingClientRect();
-      ay = (rr.top - srect.top) / sc + rr.height / (2 * sc); ax = (rr.right - srect.left) / sc;
+      pickedArr.length = 0;
+      pickedArr.push(item);
     }
-    if (ax == null) return;
-    const br = box.getBoundingClientRect();
-    const bx = (br.left - srect.left) / sc;
-    const by = (br.top - srect.top) / sc + br.height / (2 * sc);
-    const midX = (ax + bx) / 2;
-    ds.push('M ' + ax + ' ' + ay + ' C ' + midX + ' ' + ay + ', ' + midX + ' ' + by + ', ' + bx + ' ' + by);
-  });
-  const svgEl = stage.querySelector('.ft-edges3');
-  if (svgEl) svgEl.innerHTML = ds.map((d) => '<path d="' + d + '"/>').join('');
-  ftSaveState();
-  if (!stage.dataset.scrollBound) {
-    stage.dataset.scrollBound = '1';
-    stage.addEventListener('scroll', () => ftSaveState(), true);
   }
-  requestAnimationFrame(() => { try { ftRedrawEdges(); } catch (e) {} });
-  if (__ftFitOnce) {
-    __ftFitOnce = false;
+
+  function isPickedId(id) {
+    for (let i = 0; i < pickedArr.length; i++) {
+      if (pickedArr[i] && pickedArr[i].id === id) return true;
+    }
+    return false;
+  }
+
+  function pickedSnapshot() {
+    return pickedArr.map(function (x) {
+      return {
+        id: String(x && x.id != null ? x.id : ''),
+        title: String(x && x.title != null ? x.title : ''),
+        type: x && x.type === 'file' ? 'file' : 'folder',
+        path: String(x && x.path != null ? x.path : ''),
+      };
+    });
+  }
+
+  /* ---------- 持久化 ---------- */
+  function persistedState() {
+    const expanded = [];
+    Object.keys(st.focus).forEach(function (boxId) {
+      const f = st.focus[boxId];
+      if (f && f.type === 'folder') expanded.push(f.id);
+    });
+    const scrolls = {};
+    Object.keys(st.scrolls).forEach(function (key) {
+      const v = st.scrolls[key];
+      if (Number.isFinite(v) && v >= 0) scrolls[key] = v;
+    });
+    return {
+      version: 2,
+      expanded: expanded,
+      focus: st.focus,
+      picked: pickedSnapshot(),
+      scale: st.scale,
+      panX: st.panX,
+      panY: st.panY,
+      scrolls: scrolls,
+      multi: !!st.multi,
+    };
+  }
+
+  function saveState(projectId) {
+    const pid = projectId || st.project || curProject;
+    if (!pid || !st.tree) return;
     try {
-      const vp = document.getElementById('ft-viewport');
-      if (vp && vp.clientWidth && W > vp.clientWidth) {
-        __ftScale = Math.max(0.3, (vp.clientWidth - 24) / W);
-        __ftPanX = 0; __ftPanY = 16;
-        ftApply3();
-        const pct = document.getElementById('ft-pct'); if (pct) pct.textContent = Math.round(__ftScale * 100) + '%';
-      }
+      localStorage.setItem(STORE_PREFIX + pid, JSON.stringify(persistedState()));
     } catch (e) {}
   }
-  ftApply3();
-}
 
-function ftBindRows() {
-  const stage = document.getElementById('ft-stage3');
-  if (!stage) return;
-  if (stage.dataset.bound === '1') return;
-  stage.dataset.bound = '1';
-  function hitOf(id) {
-    const inside = (n) => {
-      const f = (n.files || []).find((x) => x.id === id);
-      if (f) return f;
-      for (const c of n.children || []) { const r = inside(c); if (r) return r; }
-      return null;
-    };
-    return ftFind(__ftData.tree, id) || inside(__ftData.tree);
+  function saveSoon() {
+    if (st.saveTimer) return;
+    st.saveTimer = setTimeout(function () { st.saveTimer = 0; saveState(); }, SAVE_DELAY);
   }
-  stage.addEventListener('click', (ev) => {
-    const multi = __ftMulti || ev.ctrlKey || ev.metaKey || ev.shiftKey;
-    const fr = ev.target.closest('.ft3-filerow');
-    if (fr) {
-      ev.stopPropagation();
-      const hit = hitOf(fr.getAttribute('data-file'));
-      if (!hit) return;
-      stage.querySelectorAll('.ft3-filerow').forEach((x) => x.classList.remove('on'));
-      fr.classList.add('on');
-      __ftFileFocus = hit.id;
-      const fd = parseInt(fr.getAttribute('data-depth') || '1', 10);
-      const oldFocusId = __ftLevelFocus[fd];
-      if (oldFocusId) {
-        __ftCollapsed[oldFocusId] = true;
-        delete __ftLevelFocus[fd];
+
+  function readSaved(pid) {
+    try {
+      const raw = localStorage.getItem(STORE_PREFIX + pid);
+      if (!raw) return null;
+      const v = JSON.parse(raw);
+      return v && typeof v === 'object' ? v : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function validateFocusChain(savedFocus) {
+    const out = {};
+    if (!st.tree || !savedFocus || typeof savedFocus !== 'object') return out;
+    let node = st.tree;
+    let boxId = ROOT_BOX;
+    while (node) {
+      const raw = savedFocus[boxId];
+      if (!raw || typeof raw !== 'object') break;
+      const rows = rowsOf(node);
+      let hit = null;
+      if (raw.type === 'folder') hit = rows.find(function (r) { return r.kind === 'folder' && r.node.id === raw.id; });
+      else if (raw.type === 'file') hit = rows.find(function (r) { return r.kind === 'file' && r.node.id === raw.id; });
+      if (!hit) break;
+      out[boxId] = { type: hit.kind, id: hit.node.id };
+      if (hit.kind !== 'folder') break;
+      const child = hit.node;
+      node = rowsOf(child).length ? child : null;
+      boxId = child.id;
+    }
+    return out;
+  }
+
+  function validatePicked(savedPicked, idx) {
+    const out = [];
+    const seen = new Set();
+    (Array.isArray(savedPicked) ? savedPicked : []).forEach(function (x) {
+      if (!x || !x.id) return;
+      const id = String(x.id);
+      if (seen.has(id)) return;
+      if (x.type === 'file') {
+        const f = idx.files.get(id);
+        if (!f) return;
+        seen.add(id);
+        out.push({ id: f.id, title: f.name == null ? '' : f.name, type: 'file', path: f.path || '' });
+      } else if (x.type === 'folder') {
+        const n = idx.folders.get(id);
+        if (!n || n.kind !== 'folder') return;
+        seen.add(id);
+        out.push({ id: n.id, title: n.title == null ? '' : n.title, type: 'folder', path: n.folder || '' });
       }
-      const ref = { id: hit.id, title: hit.name, type: 'file', path: hit.path };
-      if (multi) {
-        const i = __ftPicked.findIndex((x) => x.id === hit.id);
-        if (i >= 0) __ftPicked.splice(i, 1); else __ftPicked.push(ref);
+    });
+    return out;
+  }
+
+  function restoreState(pid) {
+    const idx = indexTree(st.tree);
+    st.index = idx;
+    st.focus = {};
+    st.scrolls = {};
+    st.scale = 1;
+    st.panX = PAN0_X;
+    st.panY = PAN0_Y;
+    st.multi = false;
+    pickedArr.length = 0;
+    const saved = readSaved(pid);
+    if (!saved) return;
+    st.focus = validateFocusChain(saved.focus);
+    if (saved.scrolls && typeof saved.scrolls === 'object') {
+      Object.keys(saved.scrolls).forEach(function (key) {
+        if (!(key === ROOT_BOX || idx.folders.has(key))) return;
+        const v = Number(saved.scrolls[key]);
+        if (Number.isFinite(v) && v >= 0) st.scrolls[key] = v;
+      });
+    }
+    const sc = Number(saved.scale);
+    st.scale = Number.isFinite(sc) ? Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, sc)) : 1;
+    const px = Number(saved.panX);
+    const py = Number(saved.panY);
+    st.panX = Number.isFinite(px) ? px : PAN0_X;
+    st.panY = Number.isFinite(py) ? py : PAN0_Y;
+    st.multi = !!saved.multi;
+    validatePicked(saved.picked, idx).forEach(function (x) { pickedArr.push(x); });
+  }
+
+  function revalidate() {
+    const idx = indexTree(st.tree);
+    st.index = idx;
+    st.focus = validateFocusChain(st.focus);
+    const keep = validatePicked(pickedArr, idx);
+    pickedArr.length = 0;
+    keep.forEach(function (x) { pickedArr.push(x); });
+    Object.keys(st.scrolls).forEach(function (key) {
+      if (!(key === ROOT_BOX || idx.folders.has(key))) delete st.scrolls[key];
+    });
+  }
+
+  function clearModule() {
+    st.project = null;
+    st.data = null;
+    st.tree = null;
+    st.index = null;
+    st.focus = {};
+    st.scrolls = {};
+    st.scale = 1;
+    st.panX = PAN0_X;
+    st.panY = PAN0_Y;
+    st.multi = false;
+    st.layout = null;
+    st.els = null;
+    st.boxEls = null;
+    pickedArr.length = 0;
+  }
+
+  /* ---------- 视图骨架 ---------- */
+  function ensureView(host) {
+    let vp = host.querySelector('.pgst-viewport');
+    if (!vp) {
+      host.innerHTML = '';
+      vp = document.createElement('div');
+      vp.className = 'pgst-viewport';
+      const world = document.createElement('div');
+      world.className = 'pgst-world';
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('class', 'pgst-edges');
+      const boxes = document.createElement('div');
+      boxes.className = 'pgst-boxes';
+      world.appendChild(svg);
+      world.appendChild(boxes);
+      const zoom = document.createElement('div');
+      zoom.className = 'pgst-zoom';
+      zoom.textContent = '100%';
+      vp.appendChild(world);
+      vp.appendChild(zoom);
+      host.appendChild(vp);
+      bindViewport(vp);
+    }
+    st.els = {
+      host: host,
+      vp: vp,
+      world: vp.querySelector('.pgst-world'),
+      svg: vp.querySelector('.pgst-edges'),
+      boxes: vp.querySelector('.pgst-boxes'),
+      zoom: vp.querySelector('.pgst-zoom'),
+    };
+  }
+
+  function applyTransform() {
+    if (!st.els || !st.els.world) return;
+    st.els.world.style.transformOrigin = '0 0';
+    st.els.world.style.transform = 'translate(' + st.panX + 'px,' + st.panY + 'px) scale(' + st.scale + ')';
+    if (st.els.zoom) st.els.zoom.textContent = Math.round(st.scale * 100) + '%';
+  }
+
+  /* ---------- 布局：父行右缘中点 → 子盒左缘中点（同一 y） ---------- */
+  function computeLayout() {
+    const tree = st.tree;
+    const rootRows = rowsOf(tree);
+    const rootBoxH = boxHeight(rootRows.length);
+    const rootCard = { x: ROOT_X, y: BOX_Y0 + rootBoxH / 2 - ROOT_H / 2, w: ROOT_W, h: ROOT_H };
+    const boxes = [];
+    const lines = [];
+    if (rootRows.length) {
+      placeBox(rootRows, ROOT_BOX, tree, BOX_X0, BOX_Y0, boxes, lines);
+      const rootCenterY = rootCard.y + ROOT_H / 2;
+      lines.unshift({ x1: rootCard.x + ROOT_W, y1: rootCenterY, x2: BOX_X0, y2: rootCenterY });
+    }
+    return { rootCard: rootCard, boxes: boxes, lines: lines, empty: rootRows.length === 0 };
+  }
+
+  function placeBox(rows, boxId, node, x, y, boxes, lines) {
+    const maxScroll = boxScrollMax(rows.length);
+    const scrollTop = clampScroll(st.scrolls[boxId], maxScroll);
+    const box = {
+      boxId: boxId,
+      node: node,
+      x: x,
+      y: y,
+      w: BOX_W,
+      h: boxHeight(rows.length),
+      rows: rows,
+      scroll: rows.length > MAX_ROWS,
+      scrollTop: scrollTop,
+      maxScroll: maxScroll,
+    };
+    boxes.push(box);
+    const focus = st.focus[boxId];
+    if (!focus || focus.type !== 'folder') return;
+    const rowIndex = rows.findIndex(function (r) { return r.kind === 'folder' && r.node.id === focus.id; });
+    if (rowIndex < 0) return;
+    const child = rows[rowIndex].node;
+    const childRows = rowsOf(child);
+    if (!childRows.length) return;
+    const centerY = Math.round(y + BORDER + PAD + rowIndex * ROW_H - scrollTop + ROW_H / 2);
+    const childH = boxHeight(childRows.length);
+    const childX = x + BOX_W + GAP_X;
+    lines.push({ x1: x + BOX_W, y1: centerY, x2: childX, y2: centerY });
+    placeBox(childRows, child.id, child, childX, centerY - childH / 2, boxes, lines);
+  }
+
+  function findBox(boxId) {
+    if (!st.layout) return null;
+    for (let i = 0; i < st.layout.boxes.length; i++) {
+      if (st.layout.boxes[i].boxId === boxId) return st.layout.boxes[i];
+    }
+    return null;
+  }
+
+  /* ---------- DOM ---------- */
+  function buildRootCard(card) {
+    const box = el('div', 'pgst-box pgst-rootcard');
+    box.style.left = card.x + 'px';
+    box.style.top = card.y + 'px';
+    box.style.width = card.w + 'px';
+    box.style.height = card.h + 'px';
+    box.title = st.tree && st.tree.title ? String(st.tree.title) : '';
+    box.appendChild(el('span', 'pgst-rootico'));
+    box.appendChild(el('span', 'pgst-rootname', st.tree && st.tree.title ? st.tree.title : '项目根'));
+    const total = st.tree && st.tree.counts && st.tree.counts.total != null ? st.tree.counts.total : 0;
+    box.appendChild(el('span', 'pgst-rootcnt', total + ' 个文件'));
+    return box;
+  }
+
+  function buildRow(box, rowIndex, row) {
+    const node = row.node;
+    const isFolder = row.kind === 'folder';
+    const rowEl = el('div', 'pgst-row');
+    rowEl.dataset.box = box.boxId;
+    rowEl.dataset.row = String(rowIndex);
+    rowEl.dataset.kind = row.kind;
+    if (isFolder) {
+      const focused = isFocused(box.boxId, 'folder', node.id);
+      rowEl.appendChild(el('span', 'pgst-chev', focused ? '▾' : '▸'));
+      rowEl.appendChild(el('span', 'pgst-folder'));
+      rowEl.appendChild(el('span', 'pgst-name', node.title == null ? '' : node.title));
+      const total = node.counts && node.counts.total != null ? node.counts.total : '';
+      rowEl.appendChild(el('span', 'pgst-count', total === '' ? '' : String(total)));
+      if (focused) rowEl.classList.add('pgst-focus');
+      rowEl.title = String(node.folder || '');
+    } else {
+      rowEl.appendChild(el('span', 'pgst-chev'));
+      const ext = String(node.ext || (String(node.name || '').indexOf('.') >= 0 ? String(node.name).split('.').pop() : '') || '').toLowerCase();
+      const iconText = node.url ? '↗' : (ext ? ext.slice(0, 4).toUpperCase() : 'TXT');
+      rowEl.appendChild(el('span', 'pgst-ficon', iconText));
+      rowEl.appendChild(el('span', 'pgst-name', node.name == null ? '' : node.name));
+      const dot = el('span', 'pgst-dot');
+      if (node.parseable) dot.classList.add('pgst-ok');
+      rowEl.appendChild(dot);
+      if (isFocused(box.boxId, 'file', node.id)) rowEl.classList.add('pgst-focus');
+      rowEl.title = String(node.path || '');
+    }
+    if (isPickedId(node.id)) rowEl.classList.add('pgst-picked');
+    rowEl.appendChild(el('span', 'pgst-pick', '@'));
+    return rowEl;
+  }
+
+  function buildBox(box) {
+    const boxEl = el('div', 'pgst-box' + (box.scroll ? ' pgst-scroll' : ''));
+    boxEl.dataset.boxid = box.boxId;
+    boxEl.style.left = box.x + 'px';
+    boxEl.style.top = box.y + 'px';
+    boxEl.style.width = box.w + 'px';
+    boxEl.style.height = box.h + 'px';
+    box.rows.forEach(function (r, i) { boxEl.appendChild(buildRow(box, i, r)); });
+    if (box.scroll) boxEl.addEventListener('scroll', onBoxScroll);
+    return boxEl;
+  }
+
+  function drawLines(lines) {
+    const svg = st.els && st.els.svg;
+    if (!svg) return;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    if (!lines || !lines.length) {
+      svg.style.display = 'none';
+      return;
+    }
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    lines.forEach(function (l) {
+      minX = Math.min(minX, l.x1, l.x2);
+      maxX = Math.max(maxX, l.x1, l.x2);
+      minY = Math.min(minY, l.y1, l.y2);
+      maxY = Math.max(maxY, l.y1, l.y2);
+    });
+    const pad = 24;
+    const ox = Math.floor(minX - pad);
+    const oy = Math.floor(minY - pad);
+    const w = Math.max(1, Math.ceil(maxX - minX + pad * 2));
+    const h = Math.max(1, Math.ceil(maxY - minY + pad * 2));
+    svg.style.display = '';
+    svg.style.left = ox + 'px';
+    svg.style.top = oy + 'px';
+    svg.setAttribute('width', String(w));
+    svg.setAttribute('height', String(h));
+    lines.forEach(function (l) {
+      const line = document.createElementNS(SVG_NS, 'line');
+      line.setAttribute('x1', String(l.x1 - ox));
+      line.setAttribute('y1', String(l.y1 - oy));
+      line.setAttribute('x2', String(l.x2 - ox));
+      line.setAttribute('y2', String(l.y1 - oy)); // 水平线：y1 === y2
+      svg.appendChild(line);
+    });
+  }
+
+  function paint() {
+    if (!st.els || !st.tree) return;
+    const layout = computeLayout();
+    st.layout = layout;
+    const boxesHost = st.els.boxes;
+    boxesHost.innerHTML = '';
+    boxesHost.appendChild(buildRootCard(layout.rootCard));
+    st.boxEls = new Map();
+    layout.boxes.forEach(function (box) {
+      const boxEl = buildBox(box);
+      boxesHost.appendChild(boxEl);
+      st.boxEls.set(box.boxId, boxEl);
+    });
+    if (layout.empty) {
+      const hint = el('div', 'pgst-hint', '这个项目还没有文件');
+      hint.style.left = (ROOT_X + ROOT_W + 16) + 'px';
+      hint.style.top = (layout.rootCard.y + layout.rootCard.h / 2 - 10) + 'px';
+      boxesHost.appendChild(hint);
+    }
+    layout.boxes.forEach(function (box) {
+      const boxEl = st.boxEls.get(box.boxId);
+      if (!boxEl) return;
+      if (box.scrollTop > 0) boxEl.scrollTop = box.scrollTop;
+      if (boxEl.clientHeight > 0) st.scrolls[box.boxId] = boxEl.scrollTop;
+    });
+    drawLines(layout.lines);
+    applyTransform();
+  }
+
+  function updateGeometry() {
+    if (!st.els || !st.tree) return;
+    const layout = computeLayout();
+    st.layout = layout;
+    layout.boxes.forEach(function (box) {
+      const boxEl = st.boxEls && st.boxEls.get(box.boxId);
+      if (!boxEl) return;
+      boxEl.style.top = box.y + 'px';
+      if (box.scrollTop > 0) boxEl.scrollTop = box.scrollTop;
+    });
+    drawLines(layout.lines);
+  }
+
+  /* ---------- 交互 ---------- */
+  function bindViewport(vp) {
+    if (vp.dataset.bound === '1') return;
+    vp.dataset.bound = '1';
+    vp.addEventListener('mousedown', onViewportDown);
+    vp.addEventListener('wheel', onViewportWheel, { passive: false });
+    vp.addEventListener('click', onViewportClick);
+    vp.addEventListener('dblclick', onViewportDblClick);
+  }
+
+  function onViewportDown(ev) {
+    if (ev.button !== 0) return;
+    const target = ev.target;
+    if (target && target.closest && target.closest('.pgst-box')) return;
+    st.drag = { x: ev.clientX, y: ev.clientY, px: st.panX, py: st.panY, moved: false };
+    if (st.els && st.els.vp) st.els.vp.classList.add('pgst-dragging');
+    ev.preventDefault();
+  }
+
+  function onWindowMove(ev) {
+    if (!st.drag) return;
+    const dx = ev.clientX - st.drag.x;
+    const dy = ev.clientY - st.drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 2) st.drag.moved = true;
+    st.panX = st.drag.px + dx;
+    st.panY = st.drag.py + dy;
+    applyTransform();
+  }
+
+  function onWindowUp() {
+    if (!st.drag) return;
+    const moved = st.drag.moved;
+    st.drag = null;
+    if (st.els && st.els.vp) st.els.vp.classList.remove('pgst-dragging');
+    if (moved) saveState();
+  }
+
+  function onViewportWheel(ev) {
+    const target = ev.target;
+    if (target && target.closest && target.closest('.pgst-box')) return; // 盒内滚轮只滚盒子
+    ev.preventDefault();
+    if (!st.els || !st.els.vp) return;
+    const rect = st.els.vp.getBoundingClientRect();
+    const mx = ev.clientX - rect.left;
+    const my = ev.clientY - rect.top;
+    const old = st.scale || 1;
+    const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, old * Math.exp(-ev.deltaY * 0.0012)));
+    if (next === old) return;
+    st.panX = mx - (mx - st.panX) * (next / old);
+    st.panY = my - (my - st.panY) * (next / old);
+    st.scale = next;
+    applyTransform();
+    saveSoon();
+  }
+
+  function onBoxScroll(ev) {
+    const boxEl = ev.target;
+    if (!boxEl || !st.els || boxEl === st.els.vp) return;
+    const boxId = boxEl.dataset ? boxEl.dataset.boxid : null;
+    if (!boxId) return;
+    st.scrolls[boxId] = boxEl.scrollTop;
+    updateGeometry();
+    saveSoon();
+  }
+
+  function onViewportClick(ev) {
+    if (ev.detail > 1) return; // 双击的第二次 click 不再切换引用
+    const rowEl = ev.target && ev.target.closest ? ev.target.closest('.pgst-row') : null;
+    if (!rowEl) return;
+    const box = findBox(rowEl.dataset.box);
+    const row = box && box.rows[Number(rowEl.dataset.row)];
+    if (!box || !row) return;
+    st.ctrlUsed = true;
+    handleRowClick(box, row, !!(ev.ctrlKey || ev.metaKey || ev.shiftKey || st.multi));
+    ev.stopPropagation();
+  }
+
+  function onViewportDblClick(ev) {
+    const rowEl = ev.target && ev.target.closest ? ev.target.closest('.pgst-row') : null;
+    if (!rowEl || rowEl.dataset.kind !== 'file') return;
+    const box = findBox(rowEl.dataset.box);
+    const row = box && box.rows[Number(rowEl.dataset.row)];
+    if (!row || row.kind !== 'file') return;
+    const file = row.node;
+    try {
+      if ((file.kind === 'link' || file.url) && file.url) window.open(file.url, '_blank');
+      else openFileById(file);
+    } catch (e) {}
+    ev.stopPropagation();
+  }
+
+  function handleRowClick(box, row, multi) {
+    const node = row.node;
+    if (row.kind === 'folder') {
+      const cur = st.focus[box.boxId];
+      const same = cur && cur.type === 'folder' && cur.id === node.id;
+      if (same) {
+        delete st.focus[box.boxId];
+        clearFocusSubtree(node);
       } else {
-        __ftPicked.length = 0;
-        __ftPicked.push(ref);
+        if (cur && cur.type === 'folder') clearFocusSubtree(folderNode(cur.id));
+        st.focus[box.boxId] = { type: 'folder', id: node.id };
       }
+      setPicked(pickedItem('folder', node), multi);
+      saveState();
       try { updateAskMentions(); } catch (e) {}
-      try { ftSaveState(); } catch (e) {}
+      paint();
       try {
-        if (typeof filesState !== 'undefined' && filesState) {
-          const p = String(hit.path || '');
-          filesState.dir = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
-          filesState.sel = new Set([hit.id]);
-          if (rightTab() === 'files') renderFiles().then(() => highlightFileRows([hit.id]));
-        }
+        if (typeof filesState !== 'undefined' && filesState) filesState.dir = node.folder || '';
+        if (typeof renderFiles === 'function') renderFiles();
       } catch (e) {}
       return;
     }
-    const row = ev.target.closest('.ft3-row');
-    if (!row) return;
-    const nd = hitOf(row.getAttribute('data-id'));
-    if (!nd) return;
-    // 文件夹：单击收起/展开，同时把 @ 设为这一级
-    const opening = nd.__renderExpanded !== true; // 以实际渲染状态为准，避免状态错位导致点一下没反应
-    if (opening) {
-      const sibs = nd.__parent && nd.__parent.children ? nd.__parent.children : [];
-      sibs.forEach((s) => { if (s.id !== nd.id) __ftCollapsed[s.id] = true; });
-    }
-    __ftCollapsed[nd.id] = opening ? false : true;
-    __ftSelected = nd.id;
-    __ftFileFocus = '';
-    if (opening) __ftLevelFocus[depthOf(nd)] = nd.id;
-    else delete __ftLevelFocus[depthOf(nd)];
-    const ref = { id: nd.id, title: nd.title, type: 'folder' };
-    const exists = __ftPicked.findIndex((x) => x.id === nd.id);
-    if (exists >= 0 && !opening) __ftPicked.splice(exists, 1);
-    else if (exists < 0 && nd.kind !== 'root') __ftPicked.push(ref);
+    const cur = st.focus[box.boxId];
+    if (cur && cur.type === 'folder') clearFocusSubtree(folderNode(cur.id));
+    st.focus[box.boxId] = { type: 'file', id: node.id };
+    setPicked(pickedItem('file', node), multi);
+    saveState();
     try { updateAskMentions(); } catch (e) {}
-    try { ftSaveState(); } catch (e) {}
+    paint();
     try {
       if (typeof filesState !== 'undefined' && filesState) {
-        filesState.dir = nd.folder || '';
-        filesState.sel = new Set();
-        if (rightTab() === 'files') renderFiles();
+        const p = String(node.path || '');
+        filesState.dir = p.indexOf('/') >= 0 ? p.slice(0, p.lastIndexOf('/')) : '';
+      }
+      if (typeof renderFiles === 'function') {
+        const pr = renderFiles();
+        if (pr && typeof pr.then === 'function') {
+          pr.then(function () { try { highlightFileRows([node.id]); } catch (e) {} });
+        }
       }
     } catch (e) {}
-    ftPaint3();
-    setTimeout(() => {
-      try {
-        if (opening && !document.querySelector('.ft3-box[data-boxid="box:' + CSS.escape(nd.id) + '"]')) {
-          __ftCollapsed[nd.id] = false;
-          ftPaint3();
-        }
-      } catch (e) {}
-    }, 0);
-  });
-  stage.addEventListener('dblclick', (ev) => {
-    const fr = ev.target.closest('.ft3-filerow');
-    if (!fr) return;
-    const hit = hitOf(fr.getAttribute('data-file'));
-    if (!hit) return;
-    try { if ((hit.kind === 'link' || hit.url) && hit.url) window.open(hit.url, '_blank'); else openFileById(hit); } catch (e) {}
-  });
-}
-function ftSetFileMention(f) {
-  const inp = document.getElementById('ask-input');
-  if (!inp) return;
-  const prev = window.__PG_FILE_MENTION__ || '';
-  if (prev) inp.value = inp.value.replace(prev, '').replace(/\s{2,}/g, ' ').trim();
-  window.__PG_FILE_MENTION__ = '';
-  if (f) {
-    __ftPicked.length = 0;
+  }
+
+  /* ---------- Ctrl：按住 Ctrl 点击 = 追加/移除；轻点 Ctrl = 切换多选模式 ---------- */
+  function onDocKeyDown(ev) {
+    if (ev.key !== 'Control') {
+      if (st.ctrlHeld) st.ctrlOther = true;
+      return;
+    }
+    if (ev.repeat) return;
+    st.ctrlHeld = true;
+    st.ctrlUsed = false;
+    st.ctrlOther = false;
+  }
+
+  function onDocKeyUp(ev) {
+    if (ev.key !== 'Control') return;
+    if (!st.ctrlHeld) return;
+    const toggle = !st.ctrlUsed && !st.ctrlOther && typeof activeTab !== 'undefined' && activeTab === 'structure';
+    st.ctrlHeld = false;
+    if (toggle) {
+      st.multi = !st.multi;
+      saveState();
+    }
+  }
+
+  function onDocMouseDown() {
+    if (st.ctrlHeld) st.ctrlUsed = true;
+  }
+
+  document.addEventListener('keydown', onDocKeyDown, true);
+  document.addEventListener('keyup', onDocKeyUp, true);
+  document.addEventListener('mousedown', onDocMouseDown, true);
+  window.addEventListener('mousemove', onWindowMove);
+  window.addEventListener('mouseup', onWindowUp);
+
+  /* ---------- 对外刷新（引用列表被别处改动后重绘选中态） ---------- */
+  window.__PG_STRUCT_REFRESH__ = function () {
+    try {
+      if (!st.tree || st.project !== curProject) return;
+      saveState();
+      paint();
+    } catch (e) {}
+  };
+
+  /* ---------- 入口 ---------- */
+  async function renderFolderTree(force) {
+    const host = document.getElementById('struct-view');
+    if (!host) return;
+    if (!curProject) {
+      if (st.project) saveState(st.project);
+      clearModule();
+      host.innerHTML = '<div class="pgst-empty">先在左侧选择一个项目</div>';
+      return;
+    }
+    const pid = curProject;
+    const same = st.project === pid && st.data && st.tree;
+    if (same && !force) {
+      ensureView(host);
+      paint();
+      return;
+    }
+    if (st.project && st.project !== pid) saveState(st.project);
+    const token = ++st.token;
+    host.innerHTML = '<div class="pgst-empty">正在读取文件夹结构…</div>';
+    st.els = null;
+    st.boxEls = null;
+    let data = null;
+    try {
+      data = await fetch('/api/projects/' + encodeURIComponent(pid) + '/structure' + (force ? '?force=1' : ''), { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); });
+    } catch (e) {
+      data = { error: String(e && e.message || e) };
+    }
+    if (token !== st.token || curProject !== pid) return;
+    if (!data || data.error || !data.tree) {
+      host.innerHTML = '<div class="pgst-empty">读取失败：' + escHtml(data && data.error || '未知错误') + '</div>';
+      return;
+    }
+    const isNewProject = st.project !== pid;
+    st.project = pid;
+    st.data = data;
+    st.tree = data.tree;
+    if (isNewProject) restoreState(pid);
+    else revalidate();
+    ensureView(host);
+    paint();
     try { updateAskMentions(); } catch (e) {}
-    const t = '@' + f.name + ' ';
-    window.__PG_FILE_MENTION__ = t.trim();
-    if (inp.value.indexOf('@' + f.name) < 0) inp.value = (inp.value ? inp.value.replace(/\s+$/, '') + ' ' : '') + t;
-    inp.focus();
   }
-}
-function ftFind(n, id) { if (n.id === id) return n; for (const c of n.children || []) { const r = ftFind(c, id); if (r) return r; } return null; }
 
-function ftSaveState() {
-  try {
-    const scrolls = {};
-    document.querySelectorAll('.ft3-box.scroll').forEach((b) => { const k = b.getAttribute('data-key'); if (k) scrolls[k] = b.scrollTop; });
-    localStorage.setItem('pg.struct.' + curProject, JSON.stringify({ collapsed: __ftCollapsed, scale: __ftScale, panX: __ftPanX, panY: __ftPanY, scrolls, selected: __ftSelected, picked: __ftPicked, multi: __ftMulti, levelFocus: __ftLevelFocus, fileFocus: __ftFileFocus }));
-  } catch (e) {}
-}
-function ftApply3() {
-  const stage = document.getElementById('ft-stage3');
-  if (!stage) return;
-  stage.style.transformOrigin = '0 0';
-  stage.style.transform = 'translate(' + __ftPanX + 'px,' + __ftPanY + 'px) scale(' + __ftScale + ')';
-}
-function ftSetScale3(s) {
-  __ftScale = Math.max(0.3, Math.min(2.5, s));
-  const pct = document.getElementById('ft-pct'); if (pct) pct.textContent = Math.round(__ftScale * 100) + '%';
-  ftApply3();
-}
-function ftBindPanZoom3() {
-  const vp = document.getElementById('ft-viewport');
-  if (!vp || vp.dataset.pz === '1') return;
-  vp.dataset.pz = '1';
-  let drag = null;
-  vp.addEventListener('mousedown', (ev) => {
-    if (ev.target.closest('.ft3-row') || ev.target.closest('.ft3-box') || ev.target.closest('.ft-zoom')) return;
-    drag = { x: ev.clientX, y: ev.clientY, px: __ftPanX, py: __ftPanY };
-    vp.style.cursor = 'grabbing'; ev.preventDefault();
+  window.renderFolderTree = renderFolderTree;
+
+  window.addEventListener('pagehide', function () { saveState(); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') saveState();
   });
-  window.addEventListener('mousemove', (ev) => {
-    if (!drag) return;
-    __ftPanX = drag.px + (ev.clientX - drag.x); __ftPanY = drag.py + (ev.clientY - drag.y);
-    ftApply3();
-  });
-  window.addEventListener('mouseup', () => { if (drag) { drag = null; vp.style.cursor = ''; try { ftSaveState(); } catch (e) {} } });
-  vp.addEventListener('wheel', (ev) => {
-    if (ev.target.closest('.ft3-box.scroll')) return;
-    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-    ev.preventDefault();
-    const rect = vp.getBoundingClientRect();
-    const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
-    const old = __ftScale;
-    const next = Math.max(0.3, Math.min(2.5, old * Math.exp(-ev.deltaY * 0.0012)));
-    __ftPanX = mx - (mx - __ftPanX) * (next / old);
-    __ftPanY = my - (my - __ftPanY) * (next / old);
-    __ftScale = next; ftApply3();
-    const pct = document.getElementById('ft-pct'); if (pct) pct.textContent = Math.round(next * 100) + '%';
-  }, { passive: false });
-}
-
-
-/* 最终兜底：状态恢复/项目切换后按实际坐标重画连线 */
-function ftRedrawEdges() {
-  const stage = document.getElementById('ft-stage3');
-  if (!stage) return;
-  const svg = stage.querySelector('.ft-edges3');
-  if (!svg) return;
-  const srect = stage.getBoundingClientRect();
-  const sc = __ftScale || 1;
-  const ds = [];
-  document.querySelectorAll('#ft-stage3 .ft3-box').forEach((box) => {
-    const from = box.getAttribute('data-boxid');
-    const parentId = from && from.indexOf('box:') === 0 ? from.slice(4) : '';
-    let ax = null, ay = null;
-    if (parentId === 'root') {
-      const rr = document.querySelector('.ft3-root').getBoundingClientRect();
-      ax = (rr.right - srect.left) / sc; ay = (rr.top - srect.top) / sc + rr.height / (2 * sc);
-    } else if (parentId) {
-      const row = stage.querySelector('.ft3-row[data-id="' + CSS.escape(parentId) + '"]');
-      if (row) { const rr = row.getBoundingClientRect(); ax = (rr.right - srect.left) / sc; ay = (rr.top - srect.top) / sc + rr.height / (2 * sc); }
-    }
-    if (ax == null) return;
-    const br = box.getBoundingClientRect();
-    const bx = (br.left - srect.left) / sc;
-    const by = (br.top - srect.top) / sc + br.height / (2 * sc);
-    const midX = (ax + bx) / 2;
-    ds.push('M ' + ax + ' ' + ay + ' C ' + midX + ' ' + ay + ', ' + midX + ' ' + by + ', ' + bx + ' ' + by);
-  });
-  svg.innerHTML = ds.map((d) => '<path d="' + d + '"/>').join('');
-}
-
-
-/* 左右栏收起按钮：放在各自面板标题上，隐藏时显示边缘小按钮 */
-(function () {
-  if (window.__PG_LEFT_RIGHT_TOGGLE__) return;
-  window.__PG_LEFT_RIGHT_TOGGLE__ = 1;
-  function ensure() {
-    const left = document.querySelector('aside.left') || document.querySelector('.left');
-    const right = document.getElementById('right');
-    // 左栏标题行
-    if (left && !left.querySelector('.pg-left-toggle')) {
-      const head = document.querySelector('.brand') || left.querySelector('.rail-t') || left.querySelector('.rail-sec');
-      if (head) {
-        const b = document.createElement('button');
-        b.className = 'pg-collapse-btn pg-left-toggle'; b.textContent = '⟨'; b.title = '收起项目栏';
-        b.onclick = () => { left.classList.add('hidden'); updateFloats(); };
-        head.appendChild(b);
-      }
-    }
-    // 右栏标签行
-    if (right && !right.querySelector('.pg-right-toggle')) {
-      const tabs = right.querySelector('.rtabs');
-      if (tabs) {
-        const b = document.createElement('button');
-        b.className = 'pg-collapse-btn pg-right-toggle'; b.textContent = '⟩'; b.title = '收起对话栏';
-        b.onclick = () => { right.classList.add('hidden'); updateFloats(); };
-        tabs.appendChild(b);
-      }
-    }
-    updateFloats();
-  }
-  function updateFloats() {
-    const left = document.querySelector('aside.left') || document.querySelector('.left');
-    const right = document.getElementById('right');
-    let lf = document.getElementById('pg-float-left'), rf = document.getElementById('pg-float-right');
-    if (left && left.classList.contains('hidden')) {
-      if (!lf) { lf = document.createElement('button'); lf.id = 'pg-float-left'; lf.className = 'pg-float-collapse left'; lf.textContent = '⟩'; document.body.appendChild(lf); lf.onclick = () => { left.classList.remove('hidden'); updateFloats(); }; }
-      lf.style.display = 'block';
-    } else if (lf) lf.style.display = 'none';
-    if (right && right.classList.contains('hidden')) {
-      if (!rf) { rf = document.createElement('button'); rf.id = 'pg-float-right'; rf.className = 'pg-float-collapse right'; rf.textContent = '⟨'; document.body.appendChild(rf); rf.onclick = () => { right.classList.remove('hidden'); updateFloats(); }; }
-      rf.style.display = 'block';
-    } else if (rf) rf.style.display = 'none';
-  }
-  ensure();
-  setTimeout(ensure, 600);
-  new MutationObserver(() => updateFloats()).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 })();
-/* 左栏入口点击时自动展开右栏 */
+
+/* ================= 左右栏收起 + 边缘恢复条 ================= */
 (function () {
-  if (window.__PG_RAIL_AUTO_RIGHT__) return;
-  window.__PG_RAIL_AUTO_RIGHT__ = 1;
-  document.addEventListener('click', (ev) => {
-    const rail = document.querySelector('aside.left') || document.querySelector('.left');
-    if (!rail || !rail.contains(ev.target)) return;
-    if (ev.target.closest('.tab, [data-proj], .rail-head')) return;
-    const rp = document.getElementById('right');
-    if (rp) rp.classList.remove('hidden');
+  'use strict';
+
+  let edgeLeft = null;
+  let edgeRight = null;
+
+  function leftPanel() {
+    return document.querySelector('aside.left') || document.querySelector('.left');
+  }
+
+  function rightPanel() {
+    return document.getElementById('right');
+  }
+
+  function reflow() {
+    try { if (typeof resize === 'function') resize(); } catch (e) {}
+    try { if (typeof draw === 'function') draw(); } catch (e) {}
+  }
+
+  function ensureEdge(side) {
+    if (side === 'left' && edgeLeft) return edgeLeft;
+    if (side === 'right' && edgeRight) return edgeRight;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pgst-edge pgst-edge-' + side + ' pgst-hidden';
+    b.id = 'pgst-edge-' + side;
+    b.textContent = side === 'left' ? '›' : '‹';
+    b.title = side === 'left' ? '展开项目栏' : '展开对话栏';
+    b.onclick = function () { showPanel(side); };
+    document.body.appendChild(b);
+    if (side === 'left') edgeLeft = b;
+    else edgeRight = b;
+    return b;
+  }
+
+  function syncEdges() {
+    const l = leftPanel();
+    const r = rightPanel();
+    const el = ensureEdge('left');
+    const er = ensureEdge('right');
+    el.classList.toggle('pgst-hidden', !(l && l.classList.contains('hidden')));
+    er.classList.toggle('pgst-hidden', !(r && r.classList.contains('hidden')));
+  }
+
+  function splitterOf(side) {
+    return document.getElementById(side === 'left' ? 'sp-left' : 'sp-right');
+  }
+
+  function hidePanel(side) {
+    const p = side === 'left' ? leftPanel() : rightPanel();
+    if (!p) return;
+    p.classList.add('hidden');
+    p.classList.remove('collapsed');
+    const sp = splitterOf(side);
+    if (sp) sp.style.display = 'none';
+    syncEdges();
+    reflow();
+  }
+
+  function showPanel(side) {
+    const p = side === 'left' ? leftPanel() : rightPanel();
+    if (!p) return;
+    p.classList.remove('hidden');
+    p.classList.remove('collapsed');
+    const sp = splitterOf(side);
+    if (sp) sp.style.display = '';
+    syncEdges();
+    reflow();
+  }
+
+  function makeBtn(text, title, side) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pgst-collapse-btn pgst-collapse-' + side;
+    b.textContent = text;
+    b.title = title;
+    b.onclick = function (ev) {
+      ev.stopPropagation();
+      hidePanel(side);
+    };
+    return b;
+  }
+
+  function install() {
+    const l = leftPanel();
+    const r = rightPanel();
+    if (l) {
+      const brand = l.querySelector('.brand');
+      if (brand && !brand.querySelector('.pgst-collapse-left')) {
+        brand.appendChild(makeBtn('⟨', '收起项目栏', 'left'));
+      }
+    }
+    if (r) {
+      const tabs = r.querySelector('.rtabs');
+      if (tabs && !tabs.querySelector('.pgst-collapse-right')) {
+        tabs.appendChild(makeBtn('⟩', '收起对话栏', 'right'));
+      }
+    }
+    syncEdges();
+  }
+
+  window.__PG_INSTALL_COLLAPSE__ = install;
+
+  document.addEventListener('click', function (ev) {
+    const l = leftPanel();
+    if (!l || !l.contains(ev.target)) return;
+    if (!ev.target.closest || !ev.target.closest('.rn, .rail-search-btn')) return;
+    const r = rightPanel();
+    if (!r) return;
+    r.classList.remove('hidden');
+    r.classList.remove('collapsed');
+    const sp = splitterOf('right');
+    if (sp) sp.style.display = '';
+    syncEdges();
+    reflow();
   }, true);
+
+  install();
+  window.addEventListener('load', install);
 })();
