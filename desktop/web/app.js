@@ -9403,7 +9403,7 @@ function ftBindPanZoom3() {
     __ftPanX = drag.px + (ev.clientX - drag.x); __ftPanY = drag.py + (ev.clientY - drag.y);
     ftApply3();
   });
-  window.addEventListener('mouseup', () => { if (drag) { drag = null; vp.style.cursor = ''; } });
+  window.addEventListener('mouseup', () => { if (drag) { drag = null; vp.style.cursor = ''; try { ftSaveState(); } catch (e) {} } });
   vp.addEventListener('wheel', (ev) => {
     if (ev.target.closest('.ft3-box.scroll')) return;
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
