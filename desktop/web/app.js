@@ -7730,6 +7730,8 @@ async function refreshDock() {
         if (!ic.dataset.orig) ic.dataset.orig = ic.textContent;
         ic.textContent = busy ? '◌' : ic.dataset.orig;
       }
+      const lb = dock.querySelector('.inbox-label');
+      if (lb) lb.textContent = busy ? '正在处理中' : '收件箱';
     }
   } catch (e) {}
 }
