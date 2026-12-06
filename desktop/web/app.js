@@ -9222,15 +9222,18 @@ function ftPaint3() {
     stage.addEventListener('scroll', () => ftSaveState(), true);
   }
   requestAnimationFrame(() => { try { ftRedrawEdges(); } catch (e) {} });
-  try {
-    const vp = document.getElementById('ft-viewport');
-    if (vp && vp.clientWidth && W > vp.clientWidth / __ftScale) {
-      __ftScale = Math.max(0.3, (vp.clientWidth - 24) / W);
-      __ftPanX = 0; __ftPanY = 16;
-      ftApply3();
-      const pct = document.getElementById('ft-pct'); if (pct) pct.textContent = Math.round(__ftScale * 100) + '%';
-    }
-  } catch (e) {}
+  if (__ftFitOnce) {
+    __ftFitOnce = false;
+    try {
+      const vp = document.getElementById('ft-viewport');
+      if (vp && vp.clientWidth && W > vp.clientWidth) {
+        __ftScale = Math.max(0.3, (vp.clientWidth - 24) / W);
+        __ftPanX = 0; __ftPanY = 16;
+        ftApply3();
+        const pct = document.getElementById('ft-pct'); if (pct) pct.textContent = Math.round(__ftScale * 100) + '%';
+      }
+    } catch (e) {}
+  }
   ftApply3();
 }
 
@@ -9286,6 +9289,14 @@ function ftBindRows() {
     else if (exists < 0 && nd.kind !== 'root') __ftPicked.push(ref);
     try { updateAskMentions(); } catch (e) {}
     ftPaint3();
+    setTimeout(() => {
+      try {
+        if (opening && !document.querySelector('.ft3-box[data-boxid="box:' + CSS.escape(nd.id) + '"]')) {
+          __ftCollapsed[nd.id] = false;
+          ftPaint3();
+        }
+      } catch (e) {}
+    }, 0);
   });
   stage.addEventListener('dblclick', (ev) => {
     const fr = ev.target.closest('.ft3-filerow');

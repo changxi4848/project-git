@@ -3145,4 +3145,4 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 
 
 /* 展开/横向移动过渡 v86 */
-#ft-stage3{transition:transform .18s ease}
+#ft-stage3{transition:none !important}
