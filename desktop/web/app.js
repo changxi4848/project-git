@@ -6165,6 +6165,23 @@ async function renderFiles() {
         }
         filesState.anchor = f.id;
         onFileClick(f);
+        try {
+          const isMsgPage = tabList.some(function (t) { return t.key === activeTab && t.kind === 'page' && t.page === 'messages'; });
+          if (isMsgPage) {
+            const inp = window.__PG_CHAT_INPUT__ || document.getElementById('msg-body');
+            if (inp) {
+              const token = '[[file:' + f.id + '|' + String(f.name || '文件') + ']] ';
+              const start = inp.selectionStart != null ? inp.selectionStart : inp.value.length;
+              const end = inp.selectionEnd != null ? inp.selectionEnd : inp.value.length;
+              inp.value = inp.value.slice(0, start) + token + inp.value.slice(end);
+              const pos = start + token.length;
+              try { inp.setSelectionRange(pos, pos); } catch (e) {}
+              inp.dispatchEvent(new Event('input'));
+              inp.focus();
+              toast('已 @ 文件：' + f.name + '，发送后对方点击可跳转');
+            }
+          }
+        } catch (err) {}
       }
       document.querySelectorAll('.fb-row[data-file]').forEach((r) => {
         r.classList.toggle('sel', filesState.sel.has(r.dataset.file));
