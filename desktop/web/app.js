@@ -9005,7 +9005,18 @@ async function renderFolderTree(force) {
     if (data && !data.error) { __ftData = data; __ftProject = curProject; }
   }
   if (!data || data.error) { host.innerHTML = '<div class="sv-empty">读取失败：' + ftEsc(data && data.error || '未知错误') + '</div>'; return; }
-  __ftCollapsed = {}; __ftSelected = ''; __ftPicked.length = 0; __ftOpenFiles = {}; __ftScale = 1; __ftPanX = 0; __ftPanY = 0; __ftFitOnce = true;
+  __ftCollapsed = {}; __ftSelected = ''; __ftPicked.length = 0; __ftOpenFiles = {}; __ftScale = 1; __ftPanX = 0; __ftPanY = 0;
+  try {
+    const saved = JSON.parse(localStorage.getItem('pg.struct.' + curProject) || 'null');
+    if (saved) {
+      __ftCollapsed = saved.collapsed || {};
+      __ftScale = saved.scale || 1;
+      __ftPanX = saved.panX || 0;
+      __ftPanY = saved.panY || 0;
+      __ftSavedScrolls = saved.scrolls || {};
+      __ftFitOnce = false;
+    } else __ftFitOnce = true;
+  } catch (e) { __ftFitOnce = true; }
   (function mark(n) { (n.children || []).forEach((c) => { c.__parent = n; mark(c); }); })(data.tree);
   try { updateAskMentions(); } catch (e) {}
   host.innerHTML = '<div class="ft-viewport" id="ft-viewport"><div class="ft-stage3" id="ft-stage3"></div>'
@@ -9024,6 +9035,7 @@ function ftExpanded(node, depth) {
 }
 
 let __ftFitOnce = false;
+let __ftSavedScrolls = {};
 function ftPaint3() {
   const stage = document.getElementById('ft-stage3');
   if (!stage) return;
@@ -9152,7 +9164,8 @@ function ftPaint3() {
   ftBindRows();
   stage.querySelectorAll('.ft3-box.scroll').forEach((b) => {
     const k = b.getAttribute('data-key');
-    if (oldScroll[k] != null) b.scrollTop = oldScroll[k];
+    const v = oldScroll[k] != null ? oldScroll[k] : __ftSavedScrolls[k];
+    if (v != null) b.scrollTop = v;
   });
   // 子盒与连线按父行"当前可见位置"重新对齐（滚动后也准确）
   stage.querySelectorAll('.ft-edges3 path').forEach(() => {});
@@ -9172,7 +9185,7 @@ function ftPaint3() {
     const hasOpen = b.querySelector('.ft3-row [data-nav]');
     let openInside = false;
     b.querySelectorAll('.ft3-row').forEach((r) => { if (r.querySelector('.ft3-chev') && r.querySelector('.ft3-chev').textContent === '▾') openInside = true; });
-    if (openInside) { b.classList.add('locked'); b.scrollTop = 0; b.style.overflowY = 'hidden'; }
+    if (openInside) { b.classList.add('locked'); b.style.overflowY = 'hidden'; }
     else b.style.overflowY = '';
   });
   // 第二遍：用真实屏幕坐标重建 SVG 连线
@@ -9199,6 +9212,11 @@ function ftPaint3() {
   });
   const svgEl = stage.querySelector('.ft-edges3');
   if (svgEl) svgEl.innerHTML = ds.map((d) => '<path d="' + d + '"/>').join('');
+  ftSaveState();
+  if (!stage.dataset.scrollBound) {
+    stage.dataset.scrollBound = '1';
+    stage.addEventListener('scroll', () => ftSaveState(), true);
+  }
   if (__ftFitOnce) {
     __ftFitOnce = false;
     try {
@@ -9268,6 +9286,13 @@ function ftBindRows() {
 }
 function ftFind(n, id) { if (n.id === id) return n; for (const c of n.children || []) { const r = ftFind(c, id); if (r) return r; } return null; }
 
+function ftSaveState() {
+  try {
+    const scrolls = {};
+    document.querySelectorAll('.ft3-box.scroll').forEach((b) => { const k = b.getAttribute('data-key'); if (k) scrolls[k] = b.scrollTop; });
+    localStorage.setItem('pg.struct.' + curProject, JSON.stringify({ collapsed: __ftCollapsed, scale: __ftScale, panX: __ftPanX, panY: __ftPanY, scrolls }));
+  } catch (e) {}
+}
 function ftApply3() {
   const stage = document.getElementById('ft-stage3');
   if (!stage) return;
