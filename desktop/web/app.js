@@ -9019,7 +9019,8 @@ async function renderFolderTree(force) {
       __ftSavedScrolls = saved.scrolls || {};
       __ftFitOnce = false;
       __ftSelected = saved.selected || '';
-      __ftPicked = saved.picked || [];
+      __ftPicked.length = 0;
+      (saved.picked || []).forEach((x) => __ftPicked.push(x));
     } else __ftFitOnce = true;
   } catch (e) { __ftFitOnce = true; }
   (function mark(n) { (n.children || []).forEach((c) => { c.__parent = n; mark(c); }); })(data.tree);
