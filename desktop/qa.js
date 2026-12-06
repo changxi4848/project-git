@@ -559,8 +559,8 @@ async function askWithModel(cfg, question, onEvent, opts) {
   // 结构图里选中的部分：证据包
   try {
     const ev = opts && opts.evidence;
-    if (ev && ev.nodes && ev.nodes.length) {
-      const lines = ev.nodes.map((n) => '【' + n.title + '】' + (n.summary || '') + '（' + (n.counts ? n.counts.total : 0) + ' 个文件，可解析 ' + (n.counts ? n.counts.parseable : 0) + '）')
+    if (ev && ((ev.nodes && ev.nodes.length) || (ev.fileRefs && ev.fileRefs.length))) {
+      const lines = (ev.nodes || []).map((n) => '【' + n.title + '】' + (n.summary || '') + '（' + (n.counts ? n.counts.total : 0) + ' 个文件，可解析 ' + (n.counts ? n.counts.parseable : 0) + '）')
         .concat((ev.nodes || []).flatMap((n) => (n.keyPoints || []).map((k) => '- ' + k.text + '（来源：' + k.source + '）')));
       let ctx = '用户在项目结构图中选中了这些部分，回答必须基于下面的证据，并给出来源文件：\n' + lines.join('\n');
       if (ev.excerpts && ev.excerpts.length) {
@@ -759,6 +759,7 @@ function askLocal(question) {
 /* ================= 对外入口 ================= */
 function evidenceAnswerText(ev) {
   const parts = [];
+  (ev.fileRefs || []).forEach((f) => parts.push('用户选中的文件：' + f.name + '（' + f.path + '）'));
   (ev.nodes || []).forEach((n) => {
     parts.push('【' + n.title + '】（' + (n.counts ? n.counts.total : 0) + ' 个文件）' + (n.summary || ''));
     (n.keyPoints || []).slice(0, 3).forEach((k) => parts.push('- ' + k.text + '（来源：' + k.source + '）'));
@@ -778,7 +779,7 @@ async function ask(question, onEvent, opts) {
       return { ok: true, ...r, ms: Date.now() - started };
     } catch (e) {
       const ev0 = opts && opts.evidence;
-    if (ev0 && ev0.nodes && ev0.nodes.length) {
+    if (ev0 && ((ev0.nodes && ev0.nodes.length) || (ev0.fileRefs && ev0.fileRefs.length))) {
       return { ok: true, answer: evidenceAnswerText(ev0), citations: [], trace: [], mode: '离线证据（模型不可用，只读选中的结构部分）', error: String((e && e.message) || e), ms: Date.now() - started };
     }
     const fb = askLocal(question);
@@ -787,7 +788,7 @@ async function ask(question, onEvent, opts) {
   }
   try {
     const ev = opts && opts.evidence;
-    if (ev && ev.nodes && ev.nodes.length) {
+    if (ev && ((ev.nodes && ev.nodes.length) || (ev.fileRefs && ev.fileRefs.length))) {
       const parts = [];
       ev.nodes.forEach((n) => {
         parts.push('【' + n.title + '】（' + (n.counts ? n.counts.total : 0) + ' 个文件）' + (n.summary || ''));

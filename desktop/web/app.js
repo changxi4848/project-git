@@ -1415,6 +1415,7 @@ async function submitAsk() {
   const empty = body.querySelector('.ask-empty');
   if (empty) empty.remove();
 
+  try { __ftPicked.length = 0; updateAskMentions(); } catch (e) {}
   const qEl = document.createElement('div');
   qEl.className = 'ask-q';
   qEl.innerHTML = '<span class="ask-q-text">' + esc2(q) + '</span>'
@@ -9182,13 +9183,7 @@ function ftPaint3() {
     box.style.top = Math.max(8, Math.round(center - box.offsetHeight / 2)) + 'px';
   });
   // 有下一级展开时锁定父盒滚动，避免对不上
-  stage.querySelectorAll('.ft3-box').forEach((b) => {
-    const hasOpen = b.querySelector('.ft3-row [data-nav]');
-    let openInside = false;
-    b.querySelectorAll('.ft3-row').forEach((r) => { if (r.querySelector('.ft3-chev') && r.querySelector('.ft3-chev').textContent === '▾') openInside = true; });
-    if (openInside) { b.classList.add('locked'); b.style.overflowY = 'hidden'; }
-    else b.style.overflowY = '';
-  });
+
   // 第二遍：用真实屏幕坐标重建 SVG 连线
   const srect = stage.getBoundingClientRect();
   const sc = __ftScale || 1;
@@ -9248,6 +9243,7 @@ function ftBindRows() {
     return ftFind(__ftData.tree, id) || inside(__ftData.tree);
   }
   stage.addEventListener('click', (ev) => {
+    const multi = ev.ctrlKey || ev.metaKey || ev.shiftKey;
     const fr = ev.target.closest('.ft3-filerow');
     if (fr) {
       ev.stopPropagation();
@@ -9255,8 +9251,14 @@ function ftBindRows() {
       if (!hit) return;
       stage.querySelectorAll('.ft3-filerow').forEach((x) => x.classList.remove('on'));
       fr.classList.add('on');
-      __ftPicked.length = 0;
-      __ftPicked.push({ id: hit.id, title: hit.name, type: 'file', path: hit.path });
+      const ref = { id: hit.id, title: hit.name, type: 'file', path: hit.path };
+      if (multi) {
+        const i = __ftPicked.findIndex((x) => x.id === hit.id);
+        if (i >= 0) __ftPicked.splice(i, 1); else __ftPicked.push(ref);
+      } else {
+        __ftPicked.length = 0;
+        __ftPicked.push(ref);
+      }
       try { updateAskMentions(); } catch (e) {}
       return;
     }
@@ -9272,8 +9274,14 @@ function ftBindRows() {
     }
     __ftCollapsed[nd.id] = opening ? false : true;
     __ftSelected = nd.id;
-    __ftPicked.length = 0;
-    if (nd.kind !== 'root') __ftPicked.push({ id: nd.id, title: nd.title, type: 'folder' });
+    const ref = { id: nd.id, title: nd.title, type: 'folder' };
+    if (multi) {
+      const i = __ftPicked.findIndex((x) => x.id === nd.id);
+      if (i >= 0) __ftPicked.splice(i, 1); else if (nd.kind !== 'root') __ftPicked.push(ref);
+    } else {
+      __ftPicked.length = 0;
+      if (nd.kind !== 'root') __ftPicked.push(ref);
+    }
     try { updateAskMentions(); } catch (e) {}
     ftPaint3();
   });
