@@ -8697,6 +8697,12 @@ function initDragMatrix() {
     const isMessagesOpen = tabList.some((t) => t.key === activeTab && t.kind === 'page' && t.page === 'messages');
     try {
       if (localFiles.length) {
+        if (!curProject) {
+          try {
+            const pr = await fetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ name: '默认项目' }) }).then((x) => x.json());
+            if (pr && pr.id) { curProject = pr.id; try { S = await window.api.state(); renderTabs(); rebuild(); } catch (e) {} }
+          } catch (e) {}
+        }
         if (filesZone) {
           const batchId = 'b_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
           const batchTitle = '上传：' + (localFiles.length > 1 ? localFiles.length + ' 个文件' : localFiles[0].name);

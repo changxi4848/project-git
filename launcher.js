@@ -386,9 +386,9 @@ async function createRepo(rl) {
   const name = String(rawName || '').trim() || '我的仓库';
   const port = await pickPort();
   if (!(await portFree(port))) { console.log(red('  端口被占用，请重试')); return; }
-  const rawAccount = await ask(rl, '  管理员账号');
+  const rawAccount = await ask(rl, '  设置管理员账号');
   const account = String(rawAccount || '').trim() || '0';
-  const pw = await ask(rl, '  管理员密码（至少 8 位）');
+  const pw = await ask(rl, '  设置管理员密码（至少 8 位）');
   if (String(pw).length < 8) { console.log(red('  密码至少 8 位')); return; }
   const j = loadRepos();
   const id = 'r' + Date.now().toString(36);
@@ -396,12 +396,22 @@ async function createRepo(rl) {
   fs.mkdirSync(repoData(repo), { recursive: true });
   j.repos.push(repo); saveRepos(j);
   console.log(green('  ✔ 已创建：' + name));
+  // 示例：供手动拖入的文件（放在仓库目录，不自动入库）
+  try {
+    const demoDir = path.join(repoRoot(repo), '示例拖入文件');
+    fs.mkdirSync(demoDir, { recursive: true });
+    fs.writeFileSync(path.join(demoDir, '示例-会议纪要.md'), '# 示例会议纪要\n\n这是用于演示拖拽上传的文件。\n- 结论：拖到中间交给 AI 自动落位\n- 拖到右侧文件区进入当前文件夹\n', 'utf8');
+    fs.writeFileSync(path.join(demoDir, '示例-需求清单.csv'), '需求,优先级,状态\n登录改造,高,待办\n报表导出,中,进行中\n', 'utf8');
+  } catch (e) {}
   const s = await ask(rl, '  现在启动？(Y/n)', 'Y');
   if (!/^n/i.test(s)) {
     startRepo(repo);
     const ok = await waitHealthy(repo);
-    if (ok) { console.log(green('  ✔ 已启动')); printAccess(repo); }
-    else console.log(yellow('  启动较慢或失败，看日志：' + repoLog(repo)));
+    if (ok) {
+      console.log(green('  ✔ 已启动'));
+      try { await seedDemo(repo); } catch (e) {}
+      printAccess(repo);
+    } else console.log(yellow('  启动较慢或失败，看日志：' + repoLog(repo)));
   }
 }
 
@@ -428,6 +438,23 @@ function logAction(action, extra) {
   try {
     var line = '[' + new Date().toISOString().replace('T', ' ').slice(0, 19) + '] ' + action + (extra ? (' ' + extra) : '') + String.fromCharCode(10);
     fs.appendFileSync(path.join(ROOT, 'launcher.log'), line, 'utf8');
+  } catch (e) {}
+}
+
+async function seedDemo(repo) {
+  try {
+    const lres = await fetch('http://127.0.0.1:' + repo.port + '/api/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ account: repo.adminEmail, password: repo.adminPassword }),
+    });
+    const lr = await lres.json().catch(() => null);
+    if (!lr || lr.error) return;
+    const setc = lres.headers.getSetCookie ? lres.headers.getSetCookie() : [lres.headers.get('set-cookie')];
+    const cookie = String(setc[0] || '').split(';')[0];
+    const r = await fetch('http://127.0.0.1:' + repo.port + '/api/admin/seed-demo', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', cookie }, body: '{}',
+    }).then((x) => x.json()).catch(() => null);
+    if (r && r.ok) console.log(green('  ✔ 已生成示例项目：' + (r.projects || []).join('、')));
   } catch (e) {}
 }
 

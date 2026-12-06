@@ -3618,6 +3618,37 @@ async function handleApi(req, res, url, user) {
     DB.writeAudit(db, { user, action: 'files.repair_links', projectId, after: { total: r.total } });
     return sendJson(res, 200, { ok: true, total: r.total, done: r.done });
   }
+  if (p === '/api/admin/seed-demo' && req.method === 'POST') {
+    if (!PERMS.isRoot(user)) return sendJson(res, 403, { error: '只有 0 号管理员可以生成示例' });
+    const crypto = require('crypto');
+    function put(projectId, rel, content) {
+      const buf = Buffer.from(content, 'utf8');
+      const sha = crypto.createHash('sha256').update(buf).digest('hex');
+      const bp = FILES.blobPath(sha);
+      fs.mkdirSync(path.dirname(bp), { recursive: true });
+      if (!fs.existsSync(bp)) fs.writeFileSync(bp, buf);
+      return FILES.upsertFile(db, { projectId, path: rel, sha256: sha, size: buf.length, mime: FILES.mimeOf(rel), user, origin: 'demo' });
+    }
+    function ensureProject(name, desc) {
+      let p = db.prepare('SELECT id FROM projects WHERE name = ?').get(name);
+      if (p) return p.id;
+      const pid = 'p_' + crypto.randomBytes(8).toString('hex');
+      db.prepare('INSERT INTO projects (id,name,description,created_at,updated_at) VALUES (?,?,?,?,?)')
+        .run(pid, name, desc, new Date().toISOString(), new Date().toISOString());
+      return pid;
+    }
+    const p1 = ensureProject('示例项目 · 新品上市', '示例项目：演示结构图、文件库与 AI 问答');
+    put(p1, '00-客户简报/01_品牌背景.md', '# 品牌背景\n\n示例品牌，主打夏季新品。目标人群 18–30 岁。\n');
+    put(p1, '00-客户简报/02_竞品扫描.md', '# 竞品扫描\n\n竞品 A 主打 0 糖，竞品 B 主打真果肉。\n');
+    put(p1, '01-策略/01_核心策略.md', '# 核心策略\n\n用“真果肉”做差异化，通过小红书+抖音完成声量与转化。\n');
+    put(p1, '02-执行/01_排期.md', '# 执行排期\n\n5/20 首波上线，6/01 大促爆发。\n');
+    const p2 = ensureProject('示例项目 · 内部系统改造', '示例项目：演示会议纪要、需求与迭代');
+    put(p2, '01-需求/01_需求说明.md', '# 需求说明\n\n登录改造：支持手机号+验证码，兼容旧账号。\n');
+    put(p2, '02-迭代/01_迭代计划.md', '# 迭代计划\n\n迭代 1：登录接口；迭代 2：权限迁移。\n');
+    put(p2, '03-会议/01_评审纪要.md', '# 评审纪要\n\n结论：登录改造分两期上线，先灰度 10%。\n');
+    return sendJson(res, 200, { ok: true, projects: ['示例项目 · 新品上市', '示例项目 · 内部系统改造'] });
+  }
+
   if (p === '/api/admin/restart' && req.method === 'POST') {
     if (!AUTH.can.admin(user)) return sendJson(res, 403, { error: '只有管理员能重启服务' });
     sendJson(res, 200, { ok: true, message: '服务正在重启，约 5 秒后自动恢复' });
