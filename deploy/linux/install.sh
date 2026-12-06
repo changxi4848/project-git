@@ -53,8 +53,9 @@ else
   echo "设置管理员账号（首次登录用）："
   read -r -p "  管理员账号 [默认 0]：" ADMIN_USER
   ADMIN_USER="${ADMIN_USER:-0}"
-  read -r -s -p "  管理员密码（至少 8 位）：" ADMIN_PASS; echo ""
+read -r -p "  管理员密码（至少 8 位，输入内容会显示）：" ADMIN_PASS; echo ""
   [ "${#ADMIN_PASS}" -ge 8 ] || die "密码至少 8 位"
+echo "  管理员密码：${ADMIN_PASS}"
   umask 077
   cat > "$ENV_FILE" <<EOF
 PG_DATA_DIR=$APP_DIR/data
