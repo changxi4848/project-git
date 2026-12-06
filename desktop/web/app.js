@@ -1949,6 +1949,7 @@ function renderTabbar() {
   const bar = document.getElementById('tabbar');
   if (!bar) return;
   bar.innerHTML = '';
+  setTimeout(() => { try { if (window.__PG_INSTALL_COLLAPSE__) window.__PG_INSTALL_COLLAPSE__(); } catch (e) {} }, 0);
   tabList.forEach((t) => {
     const el = document.createElement('div');
     el.className = 'ftab' + (t.key === activeTab ? ' on' : '');
@@ -2332,6 +2333,7 @@ function switchRight(which) {
   if (which === 'inbox') renderInboxPanel();
   if (which === 'files') { try { if (window.__PG_FILES_SYNC_RESET__) window.__PG_FILES_SYNC_RESET__(); } catch (e) {} renderFiles().then(function () { if (selected) filesOfNode(selected).then(function (fs2) { if (fs2.length) highlightFileRows(fs2.map(function (x) { return x.id; })); }); }); try { setTimeout(function(){ resize(); draw(); }, 80); } catch (e) {} }
   if (ask) ask.style.display = which === 'chat' ? 'flex' : 'none';
+  if (which === 'chat') { try { updateAskMentions(); } catch (e) {} }
   if (window.__PG_NO_TAB__) {
     clearRightTabs();
   } else {
@@ -9281,6 +9283,7 @@ function ftBindRows() {
       const hit = hitOf(fr.getAttribute('data-file'));
       if (!hit) return;
       stage.querySelectorAll('.ft3-filerow').forEach((x) => x.classList.remove('on'));
+      stage.querySelectorAll('.ft3-row.focus').forEach((x) => x.classList.remove('focus'));
       fr.classList.add('on');
       const ref = { id: hit.id, title: hit.name, type: 'file', path: hit.path };
       if (multi) {
@@ -9292,6 +9295,14 @@ function ftBindRows() {
       }
       try { updateAskMentions(); } catch (e) {}
       try { ftSaveState(); } catch (e) {}
+      try {
+        if (typeof filesState !== 'undefined' && filesState) {
+          filesState.sel = new Set([hit.id]);
+          if (activeTab === 'files' || rightTab() === 'files') {
+            document.querySelectorAll('.fb-row[data-file]').forEach((r) => r.classList.toggle('sel', r.dataset.file === hit.id));
+          }
+        }
+      } catch (e) {}
       return;
     }
     const row = ev.target.closest('.ft3-row');
@@ -9454,6 +9465,7 @@ function ftRedrawEdges() {
     left.style.marginLeft = 'auto';
     bar.appendChild(left); bar.appendChild(right);
   }
+  window.__PG_INSTALL_COLLAPSE__ = install;
   install();
   setTimeout(install, 800);
 })();
