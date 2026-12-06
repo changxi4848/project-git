@@ -965,7 +965,7 @@ async function classifyFile(opts) {
   if (!folders.length) return null;
   if (!text.trim() && !imageBase64) return null;
 
-  const sys = '你是项目文件整理助手。根据文件内容（文字或图片），从给定文件夹列表中选一个最合适的文件夹。只输出 JSON：{"folder":"文件夹路径","reason":"一句话理由"}。不要输出任何其他文字。';
+  const sys = '你是项目文件整理助手。根据文件内容（文字或图片），优先从给定文件夹列表中选一个最合适的；如果确实没有合适的，可以提议一个新的文件夹路径。只输出 JSON：{"folder":"文件夹路径","reason":"一句话理由","new":true或false}。不要输出任何其他文字。';
   const userText = '文件名：' + name + '\n\n可选文件夹：\n' + folders.join('\n') + (text.trim() ? ('\n\n文件内容：\n' + text) : '\n\n（这是一个图片文件，请根据图片内容和文件名判断）');
   function buildMessages(withImage) {
     const content = withImage
@@ -991,7 +991,7 @@ async function classifyFile(opts) {
       if (!m) continue;
       const j = JSON.parse(m[0]);
       if (!j || !j.folder) continue;
-      return { folder: String(j.folder), reason: String(j.reason || ''), model: model };
+      return { folder: String(j.folder), reason: String(j.reason || ''), model: model, isNew: !!j.new };
     } catch (e) { /* 这个模型不支持，换下一个 */ }
   }
   return null;

@@ -113,11 +113,17 @@ function start(opts) {
           mark('reading', 'AI 正在阅读内容');
           let decision = null;
           try { decision = await qa.classifyFile({ name: f.name, text: text, folders: folders }); } catch (e) {}
-          if (!decision || !decision.folder || decision.folder === INBOX || folders.indexOf(decision.folder) < 0) {
-            mark('manual', decision && decision.reason ? decision.reason : 'AI 无法确定归属，需要人工归类');
+          if (!decision || !decision.folder || decision.folder === INBOX) {
+            mark('skipped', decision && decision.reason ? decision.reason : 'AI 无法确定归属');
             continue;
           }
-          const target = decision.folder + '/' + f.name;
+          let targetFolder = String(decision.folder).replace(/^\/+|\/+$/g, '');
+          if (!targetFolder || targetFolder.indexOf('..') >= 0) targetFolder = '';
+          if (targetFolder && folders.indexOf(targetFolder) < 0) {
+            /* AI 认为需要新文件夹：创建后再放进去 */
+            try { FILES.createFolder(db, p.id, targetFolder, null); } catch (e) {}
+          }
+          const target = targetFolder + '/' + f.name;
           const r = FILES.moveFile(db, f.id, target, null);
           if (r && !r.error) {
             state.moved++;
