@@ -8718,10 +8718,13 @@ function initDragMatrix() {
           }
           toast('已放入当前文件夹：' + ok + ' 个文件');
           renderFiles();
+          try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
         } else if (graphZone) {
           let ok = 0;
           for (const f of localFiles) { const r = await pgAutoUpload(curProject, f); if (!r.error) ok++; }
           toast('已交给 AI 落位并建卡：' + ok + ' 个文件');
+          try { if (window.renderFolderTree) renderFolderTree(true); } catch (e) {}
+          try { if (typeof refreshCanvasState === 'function') refreshCanvasState(); } catch (e) {}
           if (isMessagesOpen) { /* noop */ }
         } else if (msgZone && isMessagesOpen && window.__PG_MSG_ADD_FILES__) {
           window.__PG_MSG_ADD_FILES__(localFiles);

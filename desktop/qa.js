@@ -317,6 +317,68 @@ const TOOLS = [
     },
   },
   {
+    name: 'move_file',
+    description: '把文件移动到指定目录（或改名）。参数二选一：fileId，或 project + path。目标写完整新路径（含文件名）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        fileId: { type: 'string' },
+        project: { type: 'string' },
+        path: { type: 'string', description: '原路径（project 必填）' },
+        to: { type: 'string', description: '目标完整路径，如 03-媒介/方案.md' },
+      },
+      required: ['to'],
+    },
+    run({ fileId, project, path, to }) {
+      if (!aiTools) return { error: '工具层未初始化' };
+      let f = fileId ? aiTools.FILES.getFile(aiTools.db, fileId) : null;
+      if (!f && project && path) {
+        const pid = resolveProject(project);
+        if (!pid) return { error: '找不到仓库：' + project };
+        f = aiTools.db.prepare('SELECT * FROM files WHERE project_id = ? AND path = ? AND deleted_at IS NULL').get(pid, String(path));
+      }
+      if (!f) return { error: '文件不存在' };
+      const r = aiTools.FILES.moveFile(aiTools.db, f.id, String(to), aiTools.user || null);
+      if (r && r.error) return r;
+      return { ok: true, id: f.id, from: f.path, to: String(to) };
+    },
+  },
+  {
+    name: 'create_folder',
+    description: '在项目里新建文件夹。',
+    parameters: {
+      type: 'object',
+      properties: {
+        project: { type: 'string' },
+        path: { type: 'string', description: '文件夹路径，如 03-媒介/素材' },
+      },
+      required: ['project', 'path'],
+    },
+    run({ project, path }) {
+      if (!aiTools) return { error: '工具层未初始化' };
+      const pid = resolveProject(project);
+      if (!pid) return { error: '找不到仓库：' + project };
+      const r = aiTools.FILES.createFolder(aiTools.db, pid, String(path), aiTools.user || null);
+      if (r && r.error) return r;
+      return { ok: true, path: String(path) };
+    },
+  },
+  {
+    name: 'delete_file',
+    description: '把文件移入回收站（软删除，可恢复）。',
+    parameters: {
+      type: 'object',
+      properties: { fileId: { type: 'string' } },
+      required: ['fileId'],
+    },
+    run({ fileId }) {
+      if (!aiTools) return { error: '工具层未初始化' };
+      const r = aiTools.FILES.softDelete(aiTools.db, String(fileId), aiTools.user || null, null);
+      if (r && r.error) return r;
+      return { ok: true };
+    },
+  },
+  {
     name: 'create_card',
     description: '按模板创建卡片（decision/plan/retro/doc/data/code/output 各有预设字段），可同时挂文件。所有卡片都必须能对应到文件或明确说明来源。',
     parameters: {
