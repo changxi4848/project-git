@@ -38,13 +38,13 @@ function start(opts) {
     if (state.running) return;
     state.running = true;
     try {
-      const projects = db.prepare('SELECT id FROM projects WHERE deleted_at IS NULL').all();
+      const projects = db.prepare('SELECT id FROM projects').all();
       for (const p of projects) {
         const folders = foldersOf(p.id);
         if (!folders.length) continue;
         const inboxFiles = db.prepare("SELECT * FROM files WHERE project_id = ? AND deleted_at IS NULL AND path LIKE ? ORDER BY created_at LIMIT 3")
           .all(p.id, INBOX + '/%');
-        state.pending = inboxFiles.length;
+        state.pending = (state.pending || 0) + inboxFiles.length;
         for (const f of inboxFiles) {
           const text = readText(f);
           if (!text || text.length < 20) continue;
