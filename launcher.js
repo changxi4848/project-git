@@ -418,13 +418,17 @@ async function createRepo(rl) {
   fs.mkdirSync(repoData(repo), { recursive: true });
   j.repos.push(repo); saveRepos(j);
   console.log(green('  ✔ 已创建：' + name));
-  // 示例：供手动拖入的文件（放在仓库目录，不自动入库）
+  // 示例导入文件：放在仓库根目录，评委一眼能看到，拖进页面即可演示 AI 归类
   try {
-    const demoDir = path.join(repoRoot(repo), '示例拖入文件');
+    const demoDir = path.join(repoRoot(repo), '示例导入文件');
     fs.mkdirSync(demoDir, { recursive: true });
-    fs.writeFileSync(path.join(demoDir, '示例-会议纪要.md'), '# 示例会议纪要\n\n这是用于演示拖拽上传的文件。\n- 结论：拖到中间交给 AI 自动落位\n- 拖到右侧文件区进入当前文件夹\n', 'utf8');
-    fs.writeFileSync(path.join(demoDir, '示例-需求清单.csv'), '需求,优先级,状态\n登录改造,高,待办\n报表导出,中,进行中\n', 'utf8');
+    fs.writeFileSync(path.join(demoDir, "客户例会纪要.md"), "# 客户例会纪要\n\n结论：确认 6 月 20 日上线，风险评审通过，按灰度 10% 发布。\n", 'utf8');
+    fs.writeFileSync(path.join(demoDir, "风险评审会议纪要.md"), "# 风险评审会议纪要\n\n结论：登录改造风险可控，旧账号双写对账，灰度 10% 观察 3 天。\n", 'utf8');
+    fs.writeFileSync(path.join(demoDir, "需求说明.md"), "# 需求说明\n\n需求：支持手机号验证码登录，兼容旧账号，验收标准为登录成功率 99.5%。\n", 'utf8');
+    fs.writeFileSync(path.join(demoDir, "测试报告.md"), "# 测试报告\n\n用例 120 个，通过 118 个，2 个兼容性问题已修复，质量可控可以上线。\n", 'utf8');
+    fs.writeFileSync(path.join(demoDir, "付款计划.csv"), "节点,比例,金额万元,时间\n首付款,30%,12,2026-01-10\n尾款,70%,28,2026-06-30\n", 'utf8');
   } catch (e) {}
+
   const s = await ask(rl, '  现在启动？(Y/n)', 'Y');
   if (!/^n/i.test(s)) {
     startRepo(repo);

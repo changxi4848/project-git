@@ -2903,7 +2903,7 @@ aside.left.hidden,#right.hidden{display:none !important}
 
 
 /* 收件箱 AI 分类状态条 v108 */
-.pg-inbox-status{position:absolute;right:16px;bottom:14px;z-index:50;display:flex;align-items:center;gap:8px;background:#16283F;color:#fff;border-radius:20px;padding:8px 14px;font-size:12.5px;box-shadow:0 6px 20px rgba(16,35,58,.28);transition:opacity .2s}
+.pg-inbox-status{position:absolute;left:16px;bottom:14px;z-index:50;display:flex;align-items:center;gap:8px;background:#16283F;color:#fff;border-radius:20px;padding:8px 14px;font-size:12.5px;box-shadow:0 6px 20px rgba(16,35,58,.28);transition:opacity .2s}
 .pg-inbox-status.hidden{display:none}
 .pg-inbox-status.done{background:#1F8A4C}
 .pg-inbox-spin{width:13px;height:13px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:pgInboxSpin .8s linear infinite}
