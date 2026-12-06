@@ -2948,7 +2948,7 @@ async function handleApi(req, res, url, user) {
       if (Array.isArray(b.files) && b.files.length && !evidence) {
         evidence = { nodes: [], excerpts: [], coverage: {}, fileRefs: b.files.slice(0, 20).map((f) => ({ name: String(f.name || ''), path: String(f.path || '') })) };
       }
-      const r = await qa.ask(q, (ev) => send(ev), { model: b.model ? String(b.model) : '', cards: Array.isArray(b.cards) ? b.cards.slice(0, 30) : [], evidence });
+      const r = await qa.ask(q, (ev) => send(ev), { model: b.model ? String(b.model) : '', cards: Array.isArray(b.cards) ? b.cards.slice(0, 30) : [], evidence, history: Array.isArray(b.history) ? b.history.slice(0, 12) : [] });
       send({ type: 'done', result: r });
     } catch (e) {
       send({ type: 'error', error: String(e.message || e) });
@@ -2970,7 +2970,7 @@ async function handleApi(req, res, url, user) {
     if (Array.isArray(b.files) && b.files.length && !evidence2) {
       evidence2 = { nodes: [], excerpts: [], coverage: {}, fileRefs: b.files.slice(0, 20).map((f) => ({ name: String(f.name || ''), path: String(f.path || '') })) };
     }
-    try { return sendJson(res, 200, await qa.ask(q, null, { model: b.model ? String(b.model) : '', cards: Array.isArray(b.cards) ? b.cards.slice(0, 30) : [], evidence: evidence2 })); }
+    try { return sendJson(res, 200, await qa.ask(q, null, { model: b.model ? String(b.model) : '', cards: Array.isArray(b.cards) ? b.cards.slice(0, 30) : [], evidence: evidence2, history: Array.isArray(b.history) ? b.history.slice(0, 12) : [] })); }
     catch (e) { return sendJson(res, 500, { error: String(e.message || e) }); }
   }
   if (p === '/api/search') {

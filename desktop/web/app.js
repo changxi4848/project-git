@@ -1414,7 +1414,13 @@ async function submitAsk() {
   const empty = body.querySelector('.ask-empty');
   if (empty) empty.remove();
 
-  try { window.__PG_PENDING_REFS__ = (window.__PG_STRUCT_PICKED__ || []).slice(); if (window.__PG_STRUCT_PICKED__) window.__PG_STRUCT_PICKED__.length = 0; updateAskMentions(); } catch (e) {}
+  try {
+    var _curRefs = (window.__PG_STRUCT_PICKED__ || []).slice();
+    window.__PG_PENDING_REFS__ = _curRefs.length ? _curRefs : (window.__PG_LAST_REFS__ || []).slice();
+    if (_curRefs.length) window.__PG_LAST_REFS__ = _curRefs.slice();
+    if (window.__PG_STRUCT_PICKED__) window.__PG_STRUCT_PICKED__.length = 0;
+    updateAskMentions();
+  } catch (e) {}
   const qEl = document.createElement('div');
   qEl.className = 'ask-q';
   qEl.innerHTML = '<span class="ask-q-text">' + esc2(q) + '</span>'
@@ -4331,6 +4337,7 @@ async function askStream(q, onEvent) {
       structure: ((window.__PG_PENDING_REFS__ || window.__PG_STRUCT_PICKED__ || []).filter((x) => x.type !== 'file')).map((x) => x.id),
       structureProject: curProject,
       files: ((window.__PG_PENDING_REFS__ || window.__PG_STRUCT_PICKED__ || []).filter((x) => x.type === 'file')).map((x) => ({ id: x.id, name: x.title, path: x.path })),
+      history: (window.__PG_ASK_HISTORY__ || []).slice(-6),
     }),
   });
   if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
@@ -4354,6 +4361,12 @@ async function askStream(q, onEvent) {
     }
   }
   if (!result) throw new Error('没有拿到结果');
+  try {
+    const hist = window.__PG_ASK_HISTORY__ || (window.__PG_ASK_HISTORY__ = []);
+    hist.push({ role: 'user', content: q });
+    if (result && result.answer) hist.push({ role: 'assistant', content: String(result.answer).slice(0, 1200) });
+    while (hist.length > 12) hist.shift();
+  } catch (e) {}
   try {
     const refs = (window.__PG_PENDING_REFS__ || []);
     if (refs.length && typeof window.__PG_AI_LOCATE__ === 'function') {

@@ -584,6 +584,14 @@ async function askWithModel(cfg, question, onEvent, opts) {
       messages.push({ role: 'system', content: '用户在流程图里选中了这些卡片，回答时优先结合它们：\n' + lines.join('\n') });
     }
   } catch (e) {}
+  try {
+    const hist = (opts && Array.isArray(opts.history)) ? opts.history.slice(-8) : [];
+    hist.forEach(function (h) {
+      if (!h || !h.content) return;
+      if (h.role === 'assistant') messages.push({ role: 'assistant', content: String(h.content).slice(0, 1200) });
+      else messages.push({ role: 'user', content: String(h.content).slice(0, 2000) });
+    });
+  } catch (e) {}
   messages.push({ role: 'user', content: question });
   const used = [];
   const citations = [];
