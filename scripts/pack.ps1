@@ -99,7 +99,9 @@ foreach ($item in @('skill', 'deploy')) {
 }
 foreach ($doc in @('运行前说明-必看.md', '示例导入文件')) {
   $src = Join-Path $root $doc
-  if (Test-Path $src) { Copy-Item $src -Destination $stagePub -Force }
+  if (!(Test-Path $src)) { continue }
+  if ((Get-Item $src).PSIsContainer) { Copy-Item $src -Destination $stagePub -Recurse -Force }
+  else { Copy-Item $src -Destination $stagePub -Force }
 }
 $toolsPub = Join-Path $stagePub 'tools'
 New-Item -ItemType Directory -Path $toolsPub -Force | Out-Null
