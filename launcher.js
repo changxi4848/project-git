@@ -271,7 +271,7 @@ async function printRepoList(repos) {
   console.log('');
   console.log(bold('  项目共知 仓库'));
   console.log('  ' + '-'.repeat(64));
-  if (!repos.length) { console.log('  还没有仓库，选 2 新建一个'); console.log(''); return; }
+  if (!repos.length) { console.log('  还没有仓库，输入 N 新建一个'); console.log(''); return; }
   repos.forEach((r, i) => {
     const url = 'http://127.0.0.1:' + r.port;
     console.log('  ' + String(i + 1).padStart(2) + ') ' + (r.name || r.id).padEnd(14) + ' ' + statusText(r) + '  ' + gray(url) + (r.deletedAt ? '' : '  账号 ' + (r.adminEmail || '0')));
@@ -315,7 +315,7 @@ async function repoMenu(rl, repo) {
       const r = backupRepo(repo);
       console.log(r.error ? red('  备份失败：' + r.error) : green('  ✔ 已备份：' + r.file + '（' + r.kb + ' KB）'));
     } else if (a === '6') {
-      const pw = await askHidden(rl, '  新密码（至少 8 位）');
+      const pw = await ask(rl, '  新密码（至少 8 位，明文显示）');
       if (String(pw).length < 8) { console.log(red('  密码至少 8 位')); continue; }
       const wasRunning = isRunning(repo);
       if (wasRunning) stopRepo(repo);
@@ -380,10 +380,11 @@ async function deletedMenu(rl) {
 async function createRepo(rl) {
   console.log('');
   const name = await ask(rl, '  仓库名称', '我的仓库');
-  const port = Number(await ask(rl, '  端口', await pickPort()));
-  if (!(await portFree(port))) { console.log(red('  端口 ' + port + ' 被占用，换一个')); return; }
+  const port = await pickPort();
+  if (!(await portFree(port))) { console.log(red('  端口 ' + port + ' 被占用，请重试')); return; }
+  console.log('  端口自动分配：' + port);
   const account = await ask(rl, '  管理员账号', '0');
-  const pw = await askHidden(rl, '  管理员密码（至少 8 位）');
+  const pw = await ask(rl, '  管理员密码（至少 8 位，明文显示）');
   if (String(pw).length < 8) { console.log(red('  密码至少 8 位')); return; }
   const j = loadRepos();
   const id = 'r' + Date.now().toString(36);
