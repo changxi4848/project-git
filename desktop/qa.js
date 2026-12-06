@@ -954,26 +954,47 @@ async function summarize(opts) {
 /* 收件箱分类：只让模型返回 JSON（目标文件夹 + 理由），不执行工具 */
 async function classifyFile(opts) {
   opts = opts || {};
-  const cfg = config();
-  if (opts.model) cfg.model = String(opts.model);
-  if (!modelEnabled(cfg)) return null;
+  const cfg0 = config();
+  if (opts.model) cfg0.model = String(opts.model);
+  if (!modelEnabled(cfg0)) return null;
   const name = String(opts.name || '');
   const text = String(opts.text || '').slice(0, 10000);
+  const imageBase64 = opts.imageBase64 ? String(opts.imageBase64) : '';
+  const mime = String(opts.mime || 'image/png');
   const folders = Array.isArray(opts.folders) ? opts.folders.slice(0, 80) : [];
-  if (!text.trim() || !folders.length) return null;
-  const messages = [
-    { role: 'system', content: '你是项目文件整理助手。根据文件内容，从给定的文件夹列表中选一个最合适的文件夹。只输出 JSON：{"folder":"文件夹路径","reason":"一句话理由"}。如果都不合适，folder 输出 "00_收件箱"。不要输出任何其他文字。' },
-    { role: 'user', content: '文件名：' + name + '\n\n可选文件夹：\n' + folders.join('\n') + '\n\n文件内容：\n' + text },
-  ];
-  try {
-    const r = await chat(Object.assign({}, cfg, { noTools: true }), messages, []);
-    const raw = r && r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content;
-    if (!raw) return null;
-    const m = String(raw).match(/\{[\s\S]*\}/);
-    if (!m) return null;
-    const j = JSON.parse(m[0]);
-    return { folder: String(j.folder || '00_收件箱'), reason: String(j.reason || '') };
-  } catch (e) { return null; }
+  if (!folders.length) return null;
+  if (!text.trim() && !imageBase64) return null;
+
+  const sys = '你是项目文件整理助手。根据文件内容（文字或图片），从给定文件夹列表中选一个最合适的文件夹。只输出 JSON：{"folder":"文件夹路径","reason":"一句话理由"}。不要输出任何其他文字。';
+  const userText = '文件名：' + name + '\n\n可选文件夹：\n' + folders.join('\n') + (text.trim() ? ('\n\n文件内容：\n' + text) : '\n\n（这是一个图片文件，请根据图片内容和文件名判断）');
+  function buildMessages(withImage) {
+    const content = withImage
+      ? [{ type: 'text', text: userText }, { type: 'image_url', image_url: { url: 'data:' + mime + ';base64,' + imageBase64 } }]
+      : userText;
+    return [
+      { role: 'system', content: sys },
+      { role: 'user', content: content },
+    ];
+  }
+  /* 依次尝试当前模型与配置里的其它模型（有些模型支持视觉） */
+  const tryModels = [cfg0.model].concat((Array.isArray(cfg0.models) ? cfg0.models : []).map((m) => (typeof m === 'string' ? m : m && m.id)).filter(Boolean));
+  const seen = new Set();
+  for (const model of tryModels) {
+    if (!model || seen.has(model)) continue;
+    seen.add(model);
+    const cfg = Object.assign({}, cfg0, { model: model, noTools: true });
+    try {
+      const r = await chat(cfg, buildMessages(!!imageBase64), []);
+      const raw = r && r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content;
+      if (!raw) continue;
+      const m = String(raw).match(/\{[\s\S]*\}/);
+      if (!m) continue;
+      const j = JSON.parse(m[0]);
+      if (!j || !j.folder) continue;
+      return { folder: String(j.folder), reason: String(j.reason || ''), model: model };
+    } catch (e) { /* 这个模型不支持，换下一个 */ }
+  }
+  return null;
 }
 
 async function ask(question, onEvent, opts) {

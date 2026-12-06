@@ -55,33 +55,58 @@ function start(opts) {
             state.items = state.items.slice(0, 20);
           };
           if (!text || text.length < 20) {
-            /* 图片/二进制：按文件名做一次保守判断，判断不了就明确标记“需人工”，不再无限等待 */
+            /* 图片/二进制：先让视觉模型看图和文件名；都失败也由 AI 落到 99_其他，不甩给用户 */
             const nm = String(f.name || '').toLowerCase();
-            const guess = [
-              [/设计|海报|kv|视觉|banner|主图|logo/, '02-创意'],
-              [/截图|screenshot|数据|报表|周报|chart|图表/, '04-数据'],
-              [/合同|报价|付款|发票|invoice/, '07-财务'],
-              [/会议|纪要|评审/, '03-会议'],
-            ];
             let target = null;
-            for (const g of guess) {
-              if (g[0].test(nm) && folders.indexOf(g[1]) >= 0) { target = g[1]; break; }
+            let reason = '';
+            let imageBase64 = '';
+            let mime = '';
+            try {
+              const ext = String(f.name || '').split('.').pop().toLowerCase();
+              if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'].indexOf(ext) >= 0 && f.sha256) {
+                const bp = FILES.blobPath(f.sha256);
+                if (fs.existsSync(bp)) {
+                  const buf = fs.readFileSync(bp);
+                  if (buf.length <= 3 * 1024 * 1024) {
+                    imageBase64 = buf.toString('base64');
+                    mime = ext === 'jpg' ? 'image/jpeg' : ('image/' + ext);
+                  }
+                }
+              }
+            } catch (e) {}
+            if (imageBase64) {
+              try {
+                const d = await qa.classifyFile({ name: f.name, folders: folders, imageBase64: imageBase64, mime: mime });
+                if (d && d.folder && folders.indexOf(d.folder) >= 0 && d.folder !== INBOX) { target = d.folder; reason = d.reason || 'AI 看图后归类'; }
+              } catch (e) {}
             }
-            if (target) {
-              const tr = FILES.moveFile(db, f.id, target + '/' + f.name, null);
-              if (tr && !tr.error) {
-                state.moved++;
-                state.lastMoved = { name: f.name, folder: target, reason: '根据文件名判断（无法读取图片内容）' };
-                state.lastAt = new Date().toISOString();
-                state.decisions.unshift(state.lastMoved);
-                state.decisions = state.decisions.slice(0, 10);
-                mark('moved', state.lastMoved.reason);
-                try { if (DB && DB.writeAudit) DB.writeAudit(db, { user: null, action: 'ai.file_classified', projectId: p.id, after: { path: target + '/' + f.name, reason: 'filename' } }); } catch (e) {}
-                continue;
+            if (!target) {
+              const guess = [
+                [/设计|海报|kv|视觉|banner|主图|logo|创意/, '02-创意'],
+                [/截图|screenshot|数据|报表|周报|chart|图表/, '04-数据'],
+                [/合同|报价|付款|发票|invoice/, '07-财务'],
+                [/会议|纪要|评审/, '03-会议'],
+                [/需求|验收|prd/, '01-需求'],
+              ];
+              for (const g of guess) {
+                if (g[0].test(nm) && folders.indexOf(g[1]) >= 0) { target = g[1]; reason = 'AI 按文件名判断'; break; }
               }
             }
-            mark('manual', '无法读取内容（图片/二进制），需要人工归类');
-            try { if (DB && DB.writeAudit) DB.writeAudit(db, { user: null, action: 'ai.file_manual_needed', projectId: p.id, after: { path: f.path } }); } catch (e) {}
+            if (!target) {
+              target = '99_其他';
+              reason = 'AI 无法识别内容，自动暂存 99_其他';
+            }
+            try { FILES.createFolder(db, p.id, target, null); } catch (e) {}
+            const tr = FILES.moveFile(db, f.id, target + '/' + f.name, null);
+            if (tr && !tr.error) {
+              state.moved++;
+              state.lastMoved = { name: f.name, folder: target, reason: reason };
+              state.lastAt = new Date().toISOString();
+              state.decisions.unshift(state.lastMoved);
+              state.decisions = state.decisions.slice(0, 10);
+              mark('moved', reason);
+              try { if (DB && DB.writeAudit) DB.writeAudit(db, { user: null, action: 'ai.file_classified', projectId: p.id, after: { path: target + '/' + f.name, reason: reason } }); } catch (e) {}
+            }
             continue;
           }
           mark('reading', 'AI 正在阅读内容');

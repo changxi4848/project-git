@@ -10246,12 +10246,6 @@ function refreshAfterAi() {
         box.classList.add('hidden');
       } catch (e) {}
     };
-    if (!running && pending > 0 && manual > 0 && manual >= pending) {
-      box.classList.remove('hidden');
-      box.classList.add('done');
-      txt.textContent = '收件箱 ' + pending + ' 个待归类 · 点击查看';
-      return;
-    }
     if (pending > 0 || running) {
       box.classList.remove('hidden');
       box.classList.remove('done');
