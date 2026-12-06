@@ -2864,3 +2864,19 @@ aside.left.hidden,#right.hidden{display:none !important}
 #ask .ask-cites .cite{background:#EEF5FF; border:1px solid #DCE9FA; border-radius:6px; color:#2C5C8F;
   font:400 11px "Microsoft YaHei"; padding:1px 7px; margin:0 6px 6px 0; cursor:pointer}
 #ask .ask-cites .cite:hover{background:#E1EEFF; border-color:#C6DCF5}
+
+
+/* AI 回答 Markdown 样式 v105 */
+.md-body{font-size:13px;line-height:1.65;color:#1F2A37;word-break:break-word}
+.md-body p{margin:4px 0}
+.md-body h3,.md-body h4,.md-body h5,.md-body h6{margin:10px 0 4px;font-size:14px;font-weight:700;color:#16283F}
+.md-body ul,.md-body ol{margin:4px 0 6px;padding-left:20px}
+.md-body li{margin:2px 0}
+.md-body blockquote{margin:6px 0;padding:4px 10px;border-left:3px solid #CBD9EA;background:#F7FAFE;color:#4E5D70}
+.md-body code{background:#F1F5FA;border-radius:4px;padding:0 4px;font-size:12px;color:#B5473C}
+.md-body pre.md-code{background:#0F172A;color:#E2E8F0;border-radius:8px;padding:10px 12px;overflow:auto;font-size:12px;line-height:1.55;margin:6px 0}
+.md-body a{color:#1A6BD1;text-decoration:none}
+.md-body a:hover{text-decoration:underline}
+.md-body table.md-table{border-collapse:collapse;margin:6px 0;font-size:12px;width:100%}
+.md-body table.md-table th,.md-body table.md-table td{border:1px solid #DCE4EE;padding:4px 8px;text-align:left}
+.md-body table.md-table th{background:#F3F7FC;font-weight:600}

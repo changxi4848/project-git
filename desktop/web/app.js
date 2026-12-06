@@ -5478,6 +5478,101 @@ function openCitation(c) {
 }
 
 /* 用 textContent 重建一条会话消息（不再渲染 localStorage 里的 HTML） */
+/* ================= AI 回答的轻量 Markdown 渲染（零依赖、纯 DOM、防 XSS） ================= */
+function mdInline(container, text) {
+  const src = String(text == null ? '' : text);
+  const re = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\((https?:\/\/[^)\s]+)\))/g;
+  let last = 0, m;
+  while ((m = re.exec(src))) {
+    if (m.index > last) container.appendChild(document.createTextNode(src.slice(last, m.index)));
+    const tok = m[0];
+    if (tok.slice(0, 2) === '**' && tok.slice(-2) === '**') {
+      const b = document.createElement('strong'); b.textContent = tok.slice(2, -2); container.appendChild(b);
+    } else if (tok.charAt(0) === '`' && tok.slice(-1) === '`') {
+      const c = document.createElement('code'); c.textContent = tok.slice(1, -1); container.appendChild(c);
+    } else if (tok.charAt(0) === '[') {
+      const mm = /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(tok);
+      if (mm) {
+        const link = document.createElement('a'); link.textContent = mm[1]; link.href = mm[2];
+        link.target = '_blank'; link.rel = 'noopener noreferrer'; container.appendChild(link);
+      } else container.appendChild(document.createTextNode(tok));
+    } else {
+      const em = document.createElement('em'); em.textContent = tok.slice(1, -1); container.appendChild(em);
+    }
+    last = m.index + tok.length;
+  }
+  if (last < src.length) container.appendChild(document.createTextNode(src.slice(last)));
+}
+
+function renderMarkdown(text) {
+  const root = document.createElement('div');
+  root.className = 'md-body';
+  const lines = String(text == null ? '' : text).replace(/\r\n/g, '\n').split('\n');
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      const code = document.createElement('pre'); code.className = 'md-code';
+      const codeText = [];
+      i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) { codeText.push(lines[i]); i++; }
+      i++;
+      code.textContent = codeText.join('\n');
+      root.appendChild(code);
+      continue;
+    }
+    const h = /^(#{1,4})\s+(.*)$/.exec(line);
+    if (h) {
+      const el = document.createElement('h' + Math.min(4, h[1].length + 2));
+      mdInline(el, h[2]);
+      root.appendChild(el); i++; continue;
+    }
+    if (/^\s*>\s?/.test(line)) {
+      const q = document.createElement('blockquote');
+      mdInline(q, line.replace(/^\s*>\s?/, ''));
+      root.appendChild(q); i++; continue;
+    }
+    if (/^\s*[-*+]\s+/.test(line)) {
+      const ul = document.createElement('ul');
+      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+        const li = document.createElement('li');
+        mdInline(li, lines[i].replace(/^\s*[-*+]\s+/, ''));
+        ul.appendChild(li); i++;
+      }
+      root.appendChild(ul); continue;
+    }
+    if (/^\s*\d+[.)]\s+/.test(line)) {
+      const ol = document.createElement('ol');
+      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+        const li = document.createElement('li');
+        mdInline(li, lines[i].replace(/^\s*\d+[.)]\s+/, ''));
+        ol.appendChild(li); i++;
+      }
+      root.appendChild(ol); continue;
+    }
+    if (/^\s*\|/.test(line) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+      const table = document.createElement('table'); table.className = 'md-table';
+      const headRow = line.split('|').slice(1, -1);
+      const thead = document.createElement('thead'); const trh = document.createElement('tr');
+      headRow.forEach(function (c) { const th = document.createElement('th'); mdInline(th, c.trim()); trh.appendChild(th); });
+      thead.appendChild(trh); table.appendChild(thead);
+      const tbody = document.createElement('tbody'); i += 2;
+      while (i < lines.length && /^\s*\|/.test(lines[i])) {
+        const cells = lines[i].split('|').slice(1, -1);
+        const tr = document.createElement('tr');
+        cells.forEach(function (c) { const td = document.createElement('td'); mdInline(td, c.trim()); tr.appendChild(td); });
+        tbody.appendChild(tr); i++;
+      }
+      table.appendChild(tbody); root.appendChild(table); continue;
+    }
+    if (!line.trim()) { i++; continue; }
+    const p = document.createElement('p');
+    mdInline(p, line);
+    root.appendChild(p); i++;
+  }
+  return root;
+}
+
 function buildAskItem(item) {
   if (!item) return null;
   const kind = item.kind || 'message';
@@ -5506,15 +5601,14 @@ function buildAskItem(item) {
     if (!refs.length && item.meta && Array.isArray(item.meta.refs)) refs = item.meta.refs;
     refs.forEach(function (r) {
       const s = document.createElement('span'); s.className = 'ask-q-card';
-      s.textContent = '@' + (r.kind === 'card' ? (r.title || '卡片') : (r.path || r.title || r.name || '引用'));
+      s.textContent = '@' + (r.title || r.name || (r.path ? String(r.path).split('/').pop() : (r.kind === 'card' ? '卡片' : '引用')));
       if (r.inherited) s.title = '继承上一轮引用';
       el.appendChild(s);
     });
     return el;
   }
   const box = document.createElement('div'); box.className = 'ask-a';
-  const text = document.createElement('span'); text.className = 'ask-a-text'; text.textContent = String(item.content || '');
-  box.appendChild(text);
+  box.appendChild(renderMarkdown(item.content || ''));
   const citations = Array.isArray(item.citations) ? item.citations : [];
   if (citations.length) {
     const cites = document.createElement('div'); cites.className = 'ask-cites';
