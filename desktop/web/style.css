@@ -2939,4 +2939,4 @@ aside.left.hidden,#right.hidden{display:none !important}
 
 /* 项目长按拖动 v21 */
 .tabs > *{touch-action:pan-y}
-.proj-dragging{opacity:.65;outline:2px dashed #1A6BD1;outline-offset:-2px;border-radius:8px;cursor:grabbing}
+.proj-dragging{opacity:.65;outline:2px dashed #1A6BD1;outline-offset:-2px;border-radius:8px;cursor:grabbing;pointer-events:none}

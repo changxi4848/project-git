@@ -105,62 +105,66 @@ function renderTabs() {
   });
 }
 
-/* 项目列表：长按 350ms 后可上下拖动排序 */
+/* 项目列表：长按 350ms 后可上下拖动排序（document 级鼠标/触摸事件，避免 pointer capture 导致拖不动） */
 function attachProjectDrag(box, item, proj) {
   let pressTimer = null;
   let dragging = false;
   let startY = 0;
-  const clearPress = () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } };
+  let pointerId = null;
 
-  item.addEventListener('pointerdown', (ev) => {
+  function collectIds() {
+    return Array.prototype.slice.call(box.children).map(function (x) { return x.dataset && x.dataset.project; }).filter(Boolean);
+  }
+  function saveOrder() {
+    const ids = collectIds();
+    const map = new Map((S.projects || []).map(function (p) { return [p.id, p]; }));
+    S.projects = ids.map(function (id) { return map.get(id); }).filter(Boolean);
+    fetch('/api/projects/order', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
+      body: JSON.stringify({ ids: ids }),
+    }).then(function (r) { return r.json(); }).then(function (d) { if (d && d.ok) toast('项目顺序已保存'); }).catch(function () {});
+  }
+  function onMove(ev) {
+    if (!dragging) return;
+    if (ev.cancelable) ev.preventDefault();
+    const x = ev.clientX, y = ev.clientY;
+    const el = document.elementFromPoint(x, y);
+    const target = el && el.closest ? el.closest('#tabs [data-project]') : null;
+    if (!target || target === item || !box.contains(target)) return;
+    const r = target.getBoundingClientRect();
+    const before = y < r.top + r.height / 2;
+    if (before) box.insertBefore(item, target);
+    else box.insertBefore(item, target.nextSibling);
+  }
+  function onUp() {
+    if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+    if (!dragging) return;
+    dragging = false;
+    document.removeEventListener('pointermove', onMove, true);
+    document.removeEventListener('pointerup', onUp, true);
+    document.removeEventListener('pointercancel', onUp, true);
+    item.classList.remove('proj-dragging');
+    saveOrder();
+    item.dispatchEvent(new Event('pg-dragged'));
+  }
+  item.addEventListener('pointerdown', function (ev) {
     if (ev.target && ev.target.closest && ev.target.closest('.tab-more')) return;
     if (ev.button != null && ev.button !== 0) return;
     startY = ev.clientY;
-    clearPress();
-    pressTimer = setTimeout(() => {
+    pointerId = ev.pointerId;
+    if (pressTimer) clearTimeout(pressTimer);
+    pressTimer = setTimeout(function () {
       dragging = true;
       item.classList.add('proj-dragging');
-      try { item.setPointerCapture(ev.pointerId); } catch (e) {}
+      document.addEventListener('pointermove', onMove, true);
+      document.addEventListener('pointerup', onUp, true);
+      document.addEventListener('pointercancel', onUp, true);
+      try { if (item.setPointerCapture) item.setPointerCapture(pointerId); } catch (e) {}
     }, 350);
   });
-
-  item.addEventListener('pointermove', (ev) => {
-    if (!dragging) {
-      if (Math.abs(ev.clientY - startY) > 6) clearPress();
-      return;
-    }
-    ev.preventDefault();
-    const kids = Array.prototype.slice.call(box.children).filter((x) => x !== item && x.dataset && x.dataset.project);
-    for (const other of kids) {
-      const r = other.getBoundingClientRect();
-      const mid = r.top + r.height / 2;
-      if (ev.clientY < mid) {
-        if (other.nextSibling !== item) box.insertBefore(item, other);
-        return;
-      }
-    }
-    const last = kids[kids.length - 1];
-    if (last && last.nextSibling !== item) box.insertBefore(item, last.nextSibling);
+  item.addEventListener('pointermove', function (ev) {
+    if (!dragging && Math.abs(ev.clientY - startY) > 6 && pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
   });
-
-  const finish = () => {
-    clearPress();
-    if (!dragging) return;
-    dragging = false;
-    item.classList.remove('proj-dragging');
-    const ids = Array.prototype.slice.call(box.children).map((x) => x.dataset.project).filter(Boolean);
-    const map = new Map((S.projects || []).map((p) => [p.id, p]));
-    S.projects = ids.map((id) => map.get(id)).filter(Boolean);
-    fetch('/api/projects/order', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-      body: JSON.stringify({ ids }),
-    }).then((r) => r.json()).then((d) => {
-      if (d && d.ok) toast('项目顺序已保存');
-    }).catch(() => {});
-    item.dispatchEvent(new Event('pg-dragged'));
-  };
-  item.addEventListener('pointerup', finish);
-  item.addEventListener('pointercancel', finish);
 }
 
 function setProject(id) {
