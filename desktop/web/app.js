@@ -1415,7 +1415,7 @@ async function submitAsk() {
   const empty = body.querySelector('.ask-empty');
   if (empty) empty.remove();
 
-  try { __ftPicked.length = 0; updateAskMentions(); } catch (e) {}
+  try { window.__PG_PENDING_REFS__ = (window.__PG_STRUCT_PICKED__ || []).slice(); __ftPicked.length = 0; updateAskMentions(); } catch (e) {}
   const qEl = document.createElement('div');
   qEl.className = 'ask-q';
   qEl.innerHTML = '<span class="ask-q-text">' + esc2(q) + '</span>'
@@ -4328,9 +4328,9 @@ async function askStream(q, onEvent) {
       q: q,
       model: ((document.getElementById('composer-model') || {}).value || ''),
       cards: Array.from(selectedSet),
-      structure: (window.__PG_STRUCT_PICKED__ || []).filter((x) => x.type !== 'file').map((x) => x.id),
+      structure: ((window.__PG_PENDING_REFS__ || window.__PG_STRUCT_PICKED__ || []).filter((x) => x.type !== 'file')).map((x) => x.id),
       structureProject: curProject,
-      files: (window.__PG_STRUCT_PICKED__ || []).filter((x) => x.type === 'file').map((x) => ({ id: x.id, name: x.title, path: x.path })),
+      files: ((window.__PG_PENDING_REFS__ || window.__PG_STRUCT_PICKED__ || []).filter((x) => x.type === 'file')).map((x) => ({ id: x.id, name: x.title, path: x.path })),
     }),
   });
   if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
@@ -8990,6 +8990,7 @@ let __ftData = null, __ftProject = null;
 let __ftCollapsed = {}, __ftSelected = '', __ftPicked = [], __ftOpenFiles = {};
 window.__PG_STRUCT_PICKED__ = __ftPicked;
 let __ftScale = 1, __ftPanX = 0, __ftPanY = 0;
+let __ftMulti = false;
 const BOX = { W: 260, ROW: 44, PAD: 8, GAPX: 70, MAXROWS: 8, NODEW: 230 };
 
 function ftEsc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
@@ -9022,12 +9023,19 @@ async function renderFolderTree(force) {
   (function mark(n) { (n.children || []).forEach((c) => { c.__parent = n; mark(c); }); })(data.tree);
   try { updateAskMentions(); } catch (e) {}
   host.innerHTML = '<div class="ft-viewport" id="ft-viewport"><div class="ft-stage3" id="ft-stage3"></div>'
-    + '<div class="ft-zoom"><button data-z="-" title="缩小">−</button><span id="ft-pct">100%</span><button data-z="+" title="放大">＋</button></div></div>';
+    + '<div class="ft-zoom"><span id="ft-mode">单选</span><span id="ft-pct">100%</span></div></div>';
   ftPaint3();
   ftBindPanZoom3();
-  host.querySelectorAll('.ft-zoom button').forEach((b) => {
-    b.onclick = () => { const d = b.getAttribute('data-z'); ftSetScale3(__ftScale + (d === '+' ? 0.15 : -0.15)); };
-  });
+  if (!window.__PG_CTRL_BIND__) {
+    window.__PG_CTRL_BIND__ = 1;
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Control' && !ev.repeat) {
+        __ftMulti = !__ftMulti;
+        const m = document.getElementById('ft-mode'); if (m) m.textContent = __ftMulti ? '多选' : '单选';
+      }
+    });
+  }
+  const m0 = document.getElementById('ft-mode'); if (m0) m0.textContent = __ftMulti ? '多选' : '单选';
 }
 
 function ftExpanded(node, depth) {
@@ -9214,17 +9222,15 @@ function ftPaint3() {
     stage.addEventListener('scroll', () => ftSaveState(), true);
   }
   requestAnimationFrame(() => { try { ftRedrawEdges(); } catch (e) {} });
-  if (__ftFitOnce) {
-    __ftFitOnce = false;
-    try {
-      const vp = document.getElementById('ft-viewport');
-      if (vp && vp.clientWidth && W > vp.clientWidth) {
-        __ftScale = Math.max(0.3, (vp.clientWidth - 24) / W);
-        __ftPanX = 0; __ftPanY = 16;
-        const pct = document.getElementById('ft-pct'); if (pct) pct.textContent = Math.round(__ftScale * 100) + '%';
-      }
-    } catch (e) {}
-  }
+  try {
+    const vp = document.getElementById('ft-viewport');
+    if (vp && vp.clientWidth && W > vp.clientWidth / __ftScale) {
+      __ftScale = Math.max(0.3, (vp.clientWidth - 24) / W);
+      __ftPanX = 0; __ftPanY = 16;
+      ftApply3();
+      const pct = document.getElementById('ft-pct'); if (pct) pct.textContent = Math.round(__ftScale * 100) + '%';
+    }
+  } catch (e) {}
   ftApply3();
 }
 
@@ -9243,7 +9249,7 @@ function ftBindRows() {
     return ftFind(__ftData.tree, id) || inside(__ftData.tree);
   }
   stage.addEventListener('click', (ev) => {
-    const multi = ev.ctrlKey || ev.metaKey || ev.shiftKey;
+    const multi = __ftMulti || ev.ctrlKey || ev.metaKey || ev.shiftKey;
     const fr = ev.target.closest('.ft3-filerow');
     if (fr) {
       ev.stopPropagation();
@@ -9275,13 +9281,9 @@ function ftBindRows() {
     __ftCollapsed[nd.id] = opening ? false : true;
     __ftSelected = nd.id;
     const ref = { id: nd.id, title: nd.title, type: 'folder' };
-    if (multi) {
-      const i = __ftPicked.findIndex((x) => x.id === nd.id);
-      if (i >= 0) __ftPicked.splice(i, 1); else if (nd.kind !== 'root') __ftPicked.push(ref);
-    } else {
-      __ftPicked.length = 0;
-      if (nd.kind !== 'root') __ftPicked.push(ref);
-    }
+    const exists = __ftPicked.findIndex((x) => x.id === nd.id);
+    if (exists >= 0 && !opening) __ftPicked.splice(exists, 1);
+    else if (exists < 0 && nd.kind !== 'root') __ftPicked.push(ref);
     try { updateAskMentions(); } catch (e) {}
     ftPaint3();
   });
