@@ -3176,3 +3176,12 @@ input:focus,textarea:focus,select:focus{border-color:var(--v5-accent) !important
 
 /* 每级焦点 v92 */
 .ft3-row.focus{background:#EAF2FF !important;box-shadow:inset 0 0 0 1.5px #9CC3F0 !important}
+
+
+/* 收起按钮与边缘恢复按钮 v96 */
+.pg-collapse-btn{width:20px;height:20px;border:1px solid #D8E1EB;background:#fff;border-radius:5px;color:#526175;cursor:pointer;font-size:11px;padding:0;line-height:1;margin-left:6px}
+.pg-collapse-btn:hover{color:#1A6BD1;border-color:#A9C4E4}
+.pg-float-collapse{position:fixed;top:50%;transform:translateY(-50%);z-index:300;width:18px;height:44px;border:1px solid #D8E1EB;background:#fff;color:#526175;cursor:pointer;font-size:12px;padding:0}
+.pg-float-collapse.left{left:0;border-radius:0 8px 8px 0}
+.pg-float-collapse.right{right:0;border-radius:8px 0 0 8px}
+aside.left.hidden,#right.hidden{display:none !important}

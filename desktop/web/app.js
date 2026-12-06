@@ -9451,50 +9451,58 @@ function ftRedrawEdges() {
 }
 
 
-/* 左右栏收起按钮（放在顶部标签栏，始终可见） */
+/* 左右栏收起按钮：放在各自面板标题上，隐藏时显示边缘小按钮 */
 (function () {
-  if (window.__PG_RAIL_BTN__) return;
-  window.__PG_RAIL_BTN__ = 1;
-  function mk(txt, title, fn) {
-    const b = document.createElement('button');
-    b.className = 'pg-collapse-btn'; b.textContent = txt; b.title = title;
-    b.onclick = fn;
-    return b;
+  if (window.__PG_LEFT_RIGHT_TOGGLE__) return;
+  window.__PG_LEFT_RIGHT_TOGGLE__ = 1;
+  function ensure() {
+    const left = document.querySelector('aside.left') || document.querySelector('.left');
+    const right = document.getElementById('right');
+    // 左栏标题行
+    if (left && !left.querySelector('.pg-left-toggle')) {
+      const head = left.querySelector('.rail-t') || left.querySelector('.rail-sec');
+      if (head) {
+        const b = document.createElement('button');
+        b.className = 'pg-collapse-btn pg-left-toggle'; b.textContent = '⟨'; b.title = '收起项目栏';
+        b.onclick = () => { left.classList.add('hidden'); updateFloats(); };
+        head.appendChild(b);
+      }
+    }
+    // 右栏标签行
+    if (right && !right.querySelector('.pg-right-toggle')) {
+      const tabs = right.querySelector('.rtabs');
+      if (tabs) {
+        const b = document.createElement('button');
+        b.className = 'pg-collapse-btn pg-right-toggle'; b.textContent = '⟩'; b.title = '收起对话栏';
+        b.onclick = () => { right.classList.add('hidden'); updateFloats(); };
+        tabs.appendChild(b);
+      }
+    }
+    updateFloats();
   }
-  function install() {
-    const bar = document.getElementById('tabbar');
-    if (!bar) return;
-    document.querySelectorAll('.pg-collapse-btn').forEach((x) => x.remove());
-    const left = mk('⟨ 项目', '收起/展开项目栏', () => {
-      const rail = document.querySelector('.rail') || document.getElementById('rail');
-      if (rail) rail.classList.toggle('hidden');
-    });
-    const right = mk('对话 ⟩', '收起/展开右侧对话栏', () => {
-      const rp = document.getElementById('right');
-      if (rp) rp.classList.toggle('hidden');
-    });
-    left.style.marginLeft = 'auto';
-    bar.appendChild(left); bar.appendChild(right);
+  function updateFloats() {
+    const left = document.querySelector('aside.left') || document.querySelector('.left');
+    const right = document.getElementById('right');
+    let lf = document.getElementById('pg-float-left'), rf = document.getElementById('pg-float-right');
+    if (left && left.classList.contains('hidden')) {
+      if (!lf) { lf = document.createElement('button'); lf.id = 'pg-float-left'; lf.className = 'pg-float-collapse left'; lf.textContent = '⟩'; document.body.appendChild(lf); lf.onclick = () => { left.classList.remove('hidden'); updateFloats(); }; }
+      lf.style.display = 'block';
+    } else if (lf) lf.style.display = 'none';
+    if (right && right.classList.contains('hidden')) {
+      if (!rf) { rf = document.createElement('button'); rf.id = 'pg-float-right'; rf.className = 'pg-float-collapse right'; rf.textContent = '⟨'; document.body.appendChild(rf); rf.onclick = () => { right.classList.remove('hidden'); updateFloats(); }; }
+      rf.style.display = 'block';
+    } else if (rf) rf.style.display = 'none';
   }
-  window.__PG_INSTALL_COLLAPSE__ = install;
-  install();
-  setTimeout(install, 800);
+  ensure();
+  setTimeout(ensure, 600);
+  new MutationObserver(() => updateFloats()).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 })();
-
-/* 计算节点层级 */
-function depthOf(nd) {
-  let d = 0, p = nd;
-  while (p && p.__parent) { d++; p = p.__parent; }
-  return d;
-}
-
-
 /* 左栏入口点击时自动展开右栏 */
 (function () {
   if (window.__PG_RAIL_AUTO_RIGHT__) return;
   window.__PG_RAIL_AUTO_RIGHT__ = 1;
   document.addEventListener('click', (ev) => {
-    const rail = document.querySelector('.rail') || document.getElementById('rail');
+    const rail = document.querySelector('aside.left') || document.querySelector('.left');
     if (!rail || !rail.contains(ev.target)) return;
     if (ev.target.closest('.tab, [data-proj], .rail-head')) return;
     const rp = document.getElementById('right');
