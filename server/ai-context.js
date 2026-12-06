@@ -922,7 +922,13 @@ function create(deps) {
     } catch (e0) {
       let err = normalizeModelError(e0);
       if (!err.contextOverflow) {
-        failure = err;
+        // 模型不可用（Key 失效/429/5xx 等）：有证据就走离线证据回答，不把错误抛给用户
+        const hasEvidence = !!(evidence && ((evidence.nodes && evidence.nodes.length) || (evidence.fileRefs && evidence.fileRefs.length) || (evidence.excerpts && evidence.excerpts.length)));
+        if (hasEvidence || (refs && refs.length)) {
+          result = offlineFallback(question, ctx, evidence, refs, '模型不可用，已转离线证据回答');
+        } else {
+          failure = err;
+        }
       } else {
         // 上下文溢出：流式先发 reset，压缩一次、重建、重试一次；第二次仍溢出转离线回答
         const c = await compactSurface(session.id, proj.id, model, { currentSeq: userItem.seq, trigger: 'overflow' });
