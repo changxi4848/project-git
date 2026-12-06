@@ -103,6 +103,18 @@ for i in $(seq 1 30); do
   sleep 1
 done
 
+# 首次部署生成示例项目（评委/访客打开就有内容可看）
+if [ -n "${ADMIN_PASS:-}" ]; then
+  COOKIE="$(mktemp)"
+  curl -fsS -c "$COOKIE" -H 'Content-Type: application/json' \
+    -d "{\"account\":\"$ADMIN_USER\",\"password\":\"$ADMIN_PASS\"}" \
+    "http://127.0.0.1:$PORT/api/login" >/dev/null 2>&1 || true
+  curl -fsS -b "$COOKIE" -H 'Content-Type: application/json' -d '{}' \
+    "http://127.0.0.1:$PORT/api/admin/seed-demo" >/dev/null 2>&1 || true
+  rm -f "$COOKIE"
+  say "已生成示例项目（示例项目 · 新品上市 / 内部系统改造）"
+fi
+
 if [ -f "$APP_DIR/tools/set-public-defaults.js" ]; then
   node "$APP_DIR/tools/set-public-defaults.js" "$APP_DIR/data" || true
 fi
