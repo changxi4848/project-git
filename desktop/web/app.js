@@ -8806,7 +8806,8 @@ function initDragMatrix() {
     clearGlow();
     const dt = e.dataTransfer;
     const txt = dt.getData('text/plain') || '';
-    const localFiles = Array.prototype.slice.call(dt.files || []);
+    let localFiles = Array.prototype.slice.call(dt.files || []);
+    if (!localFiles.length) { try { localFiles = await filesFromDrop(dt); } catch (e) {} }
     const isMessagesOpen = tabList.some((t) => t.key === activeTab && t.kind === 'page' && t.page === 'messages');
     try {
       if (localFiles.length) {
