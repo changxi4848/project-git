@@ -28,6 +28,19 @@ let panning = null, lastPointer = { x: 0, y: 0 };
 let userMovedCam = false;
 let LOCKED = true;   // 固定布局：不可拖动节点
 
+/* AI 问答状态：历史唯一真源在服务端会话（ai_messages），这里只缓存当前表面用于渲染 */
+let askState = {
+  project: null,
+  sessionId: null,
+  items: [],
+  accounting: null,
+  token: 0,
+  loading: false,
+  sending: false,
+  abort: null,
+  retry: null,      // { q, requestId }：传输失败后同一问题重试复用 requestId
+};
+
 const msOf = (s) => { const t = Date.parse((s || '').length <= 7 ? s + '-01' : (s || '').replace('T', ' ')); return isNaN(t) ? 0 : t; };
 const typeName = (id) => (S.types.find((t) => t.id === id) || { name: TYPE_NAME[id] || id }).name;
 
@@ -47,6 +60,7 @@ async function boot() {
   try { activateTab(activeTab); } catch (e) {}
   window.addEventListener('resize', () => { resize(); draw(); });
   installAI();
+  loadAiHistory(curProject);
 }
 
 function renderTabs() {
@@ -84,8 +98,8 @@ function renderTabs() {
 }
 
 function setProject(id) {
-  // 切换项目后把该项目的对话历史带回来
-  setTimeout(function () { if (window.__PG_WEB__) restoreChat(id); }, 60);
+  // 切换项目后从服务端拉该项目的会话历史（旧项目的响应由递增 token 丢弃）
+  setTimeout(function () { if (window.__PG_WEB__) loadAiHistory(id); }, 60);
   setTimeout(function () { if (window.__PG_RAIL_BADGES__) window.__PG_RAIL_BADGES__(); }, 400);
   if (window.__PG_WEB__ && editorState.dirty && id !== curProject) {
     if (!window.confirm('这条还有未保存的修改，切换项目就丢了。仍要切换吗？')) return;
@@ -1047,6 +1061,8 @@ window.addEventListener('beforeunload', () => { if (window.__PG_SAVE_CAM__) wind
   if (askBtn) askBtn.onclick = () => openAsk();
   const askGo = $('#ask-go');
   if (askGo) askGo.onclick = submitAsk;
+  const askCompactBtn = $('#ask-compact');
+  if (askCompactBtn) askCompactBtn.onclick = compactAiHistory;
   const askClose = $('#ask-close');
   if (askClose) askClose.onclick = closeAsk;
   const askInput = $('#ask-input');
@@ -1401,49 +1417,84 @@ function askAppend(block) {
 
 async function submitAsk() {
   const input = $('#ask-input');
-  let q = (input.value || '').trim();
+  if (!input) return;
+  if (askState.sending) return; // 发送期间禁止重复提交
+  let q = String(input.value || '').trim();
   const picked = Array.from(selectedSet).map((id) => (S.nodes || []).find((x) => x.id === id)).filter(Boolean);
   const pickedStruct = (window.__PG_STRUCT_PICKED__ || []).slice();
   if (!q && picked.length) q = '请结合我选中的这些卡片说明一下当前情况。';
   if (!q) return;
+
+  // 本次请求固定引用：结构图选中的文件/文件夹（卡片单独走 cards）
+  const refs = pickedStruct.map(function (x) {
+    return { id: String(x.id), title: String(x.title || ''), kind: x.type === 'file' ? 'file' : 'folder', path: String(x.path || '') };
+  });
+
+  askState.sending = true;
+  const compactBtn = $('#ask-compact');
+  if (compactBtn) compactBtn.disabled = true;
   input.value = '';
   try { input.style.height = '34px'; input.dispatchEvent(new Event('input')); } catch (e) {}
   const body = $('#ask-body');
-  if (!body) return;
-
+  if (!body) { askState.sending = false; return; }
   const empty = body.querySelector('.ask-empty');
   if (empty) empty.remove();
 
-  try {
-    var _curRefs = (window.__PG_STRUCT_PICKED__ || []).slice();
-    window.__PG_PENDING_REFS__ = _curRefs.length ? _curRefs : (window.__PG_LAST_REFS__ || []).slice();
-    if (_curRefs.length) window.__PG_LAST_REFS__ = _curRefs.slice();
-    if (window.__PG_STRUCT_PICKED__) window.__PG_STRUCT_PICKED__.length = 0;
-    updateAskMentions();
-  } catch (e) {}
-  const qEl = document.createElement('div');
-  qEl.className = 'ask-q';
-  qEl.innerHTML = '<span class="ask-q-text">' + esc2(q) + '</span>'
-    + picked.map((x) => '<span class="ask-q-card">@' + esc2(x.title || '卡片') + '</span>').join('')
-    + pickedStruct.map((x) => '<span class="ask-q-card">@' + esc2(x.title || '部分') + '</span>').join('');
-  body.appendChild(qEl);
+  // requestId：同一问题传输失败后重试会复用，服务端据此幂等，不重复执行模型
+  const requestId = (askState.retry && askState.retry.q === q) ? askState.retry.requestId
+    : ('req_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8));
 
+  // 乐观 UI：服务端 start 事件返回后用真实 user 消息替换
+  const optimistic = buildUserBubble(q, picked, pickedStruct);
+  body.appendChild(optimistic);
   const waitEl = document.createElement('div');
   waitEl.className = 'ask-a wait';
   waitEl.textContent = '正在查…';
   body.appendChild(waitEl);
   body.scrollTop = body.scrollHeight;
 
+  if (window.__PG_STRUCT_PICKED__) window.__PG_STRUCT_PICKED__.length = 0;
+  try { updateAskMentions(); } catch (e) {}
+
+  const payload = {
+    project: curProject,
+    q: q,
+    model: ((document.getElementById('composer-model') || {}).value || ''),
+    cards: picked.map(function (x) { return x.id; }),
+    structure: refs.filter(function (x) { return x.kind === 'folder'; }).map(function (x) { return x.id; }),
+    files: refs.filter(function (x) { return x.kind === 'file'; }).map(function (x) { return { id: x.id, name: x.title, path: x.path }; }),
+    requestId: requestId,
+  };
+
   const TOOL_CN = {
     list_projects: '列项目', search: '检索正文', get_node: '读条目',
     get_timeline: '取时间线', get_citations: '取出处', list_resources: '查资源',
   };
   const steps = [];
-  let r = null;
+  let live = null;
+  let result = null;
   try {
     if (window.__PG_WEB__ && typeof askStream === 'function') {
-      let live = null;
-      r = await askStream(q, function (ev) {
+      result = await askStream(payload, function (ev) {
+        if (!ev) return;
+        if (ev.type === 'start') {
+          if (ev.userMessage) {
+            try { optimistic.replaceWith(buildAskItem(ev.userMessage)); } catch (e) {}
+          }
+          body.scrollTop = body.scrollHeight;
+          return;
+        }
+        if (ev.type === 'compact') {
+          toast('已压缩第 ' + ev.from + '–' + ev.to + ' 条早期对话，原始记录仍保留', 2600);
+          return;
+        }
+        if (ev.type === 'reset') {
+          // 清空本轮临时 delta，等重试结果
+          if (live) { live.textContent = ''; live = null; }
+          waitEl.className = 'ask-a wait';
+          waitEl.textContent = '上下文超限，正在压缩重试…';
+          return;
+        }
         if (ev.type === 'delta') {
           if (!live) {
             waitEl.textContent = '';
@@ -1452,81 +1503,59 @@ async function submitAsk() {
             waitEl.appendChild(live);
           }
           live.textContent += ev.text;
-          if (!document.getElementById('pg-stream-caret')) {
-            const car = document.createElement('i');
-            car.id = 'pg-stream-caret';
-            car.className = 'pg-stream-caret';
-            live.appendChild(car);
-          } else if (live.lastChild !== document.getElementById('pg-stream-caret')) {
-            live.appendChild(document.getElementById('pg-stream-caret'));
-          }
           body.scrollTop = body.scrollHeight;
           return;
         }
         if (ev.type === 'tool') {
-          const car1 = document.getElementById('pg-stream-caret'); if (car1) car1.remove();
-          if (live) { live.textContent = ''; live = null; waitEl.className = 'ask-a wait'; }
+          if (live) { live.textContent = ''; live = null; }
           steps.push(TOOL_CN[ev.tool] || ev.tool);
+          waitEl.className = 'ask-a wait';
           waitEl.textContent = '正在查：' + steps.join(' → ') + '（第 ' + steps.length + ' 步）';
         } else if (ev.type === 'final') {
-          const car2 = document.getElementById('pg-stream-caret'); if (car2) car2.remove();
           waitEl.textContent = '正在整理答案…';
         }
         body.scrollTop = body.scrollHeight;
       });
     } else {
-      r = await window.api.qa({ q });
+      result = await window.api.qa({ q: q, project: curProject, cards: picked.map(function (x) { return x.id; }) });
     }
   } catch (e) {
-    try { r = await window.api.qa({ q }); } catch (e2) {
-      waitEl.className = 'ask-a err';
-      waitEl.innerHTML = askErrorHtml((e2 && e2.message) || (e && e.message) || '未知错误');
-      return;
-    }
-  }
-
-  if (!r || r.error) {
+    const msg = String((e && e.message) || e);
     waitEl.className = 'ask-a err';
-    waitEl.innerHTML = askErrorHtml((r && r.error) || '未知错误');
+    waitEl.innerHTML = askErrorHtml(msg);
+    toast('提问失败：' + msg);
+    askState.retry = { q: q, requestId: requestId };
+    askState.sending = false;
+    if (compactBtn) compactBtn.disabled = false;
+    if (window.__PG_WEB__) loadAiHistory(curProject); // 失败后重新拉历史对账，不再自动回退 /api/ask
     return;
   }
 
-  const ans = esc2(r.answer || '（没有答案）').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-  let html = '<div class="ask-a">' + ans + '</div>';
-  if (r.citations && r.citations.length) {
-    html += '<div class="ask-cites"><div class="h">引用</div>';
-    r.citations.forEach((c) => {
-      const loc = c.kind === 'pdf' ? ('第 ' + c.page + ' 页') : (c.start != null ? ('第 ' + c.start + '–' + c.end + ' 字') : '');
-      const fn = String(c.file || '');
-      const shortName = fn.length > 18 ? (fn.slice(0, 9) + '…' + fn.slice(-6)) : fn;
-      html += '<span class="cite" data-file="' + esc2(c.file) + '" data-id="' + esc2(c.id) + '" title="' + esc2(fn + (loc ? ' · ' + loc : '')) + '（点开原文）">'
-        + '<span class="dot"></span>' + esc2(shortName) + (loc ? ' · ' + loc : '') + '</span>'
-        + '<span class="cite-focus" data-id="' + esc2(c.id) + '" title="在图上定位">在图上看</span>';
-    });
-    html += '</div>';
+  if (!result || result.error) {
+    const msg = (result && result.error) || '未知错误';
+    waitEl.className = 'ask-a err';
+    waitEl.innerHTML = askErrorHtml(msg);
+    toast('提问失败：' + msg);
+    askState.retry = { q: q, requestId: requestId };
+    askState.sending = false;
+    if (compactBtn) compactBtn.disabled = false;
+    if (window.__PG_WEB__) loadAiHistory(curProject);
+    return;
   }
-  html += '<div class="ask-meta">' + esc2(r.mode || '') + (r.trace ? ' · ' + r.trace.length + ' 次工具调用' : '') + '</div>';
 
-  const box = document.createElement('div');
-  box.innerHTML = html;
-  const out = box.firstChild;
-  waitEl.replaceWith(out);
+  const assistantItem = result.assistantMessage || {
+    role: 'assistant', kind: 'message', content: result.answer || '',
+    citations: result.citations || [], meta: { mode: result.mode || '', accounting: result.accounting || null },
+  };
+  waitEl.replaceWith(buildAskItem(assistantItem));
   body.scrollTop = body.scrollHeight;
-  if (window.__PG_WEB__) saveChat(curProject, q, out.outerHTML);
-
-  out.querySelectorAll('.cite, .cite-focus').forEach((el) => {
-    el.onclick = () => {
-      const id = el.dataset.id;
-      const n = S.nodes.find((x) => x.id === id);
-      if (window.__PG_WEB__) {
-        if (n && (n.source || (n.resourceIds && n.resourceIds.length))) {
-          window.open('/api/view?node=' + encodeURIComponent(id), '_blank');
-        } else toast('这条没有原文');
-      } else if (n && n.source) { openPreview(n); }
-      else toast('这条没有原文');
-    };
-  });
+  askState.retry = null;
+  askState.sending = false;
+  if (compactBtn) compactBtn.disabled = false;
+  // 完成后只根据 primaryRef 定位（file/folder；card 用现有跳转，不把卡片 id 传给定位器）
+  locateByPrimaryRef(result.primaryRef);
 }
+
 
 function esc(s) { return String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function sanitize(h) {
@@ -1712,7 +1741,7 @@ const AI_COMMANDS = {
   state: () => ({ ok: true, project: curProject, selected, locked: LOCKED, k: cam.k }),
 
   ask: async ({ q }) => {
-    const r = await window.api.qa({ q });
+    const r = await window.api.qa({ q: q, project: curProject });
     return { ok: true, ...r };
   },
 
@@ -4324,27 +4353,24 @@ function showProjectMenu(x, y, p) {
 }
 
 
-/* ================= 流式提问（带进度） ================= */
-async function askStream(q, onEvent) {
+/* ================= 流式提问（SSE，只做传输） ================= */
+async function askStream(payload, onEvent) {
   const r = await fetch('/api/ask-stream', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'same-origin',
-    body: JSON.stringify({
-      q: q,
-      model: ((document.getElementById('composer-model') || {}).value || ''),
-      cards: Array.from(selectedSet),
-      structure: ((window.__PG_PENDING_REFS__ || window.__PG_STRUCT_PICKED__ || []).filter((x) => x.type !== 'file')).map((x) => x.id),
-      structureProject: curProject,
-      files: ((window.__PG_PENDING_REFS__ || window.__PG_STRUCT_PICKED__ || []).filter((x) => x.type === 'file')).map((x) => ({ id: x.id, name: x.title, path: x.path })),
-      history: (window.__PG_ASK_HISTORY__ || []).slice(-6),
-    }),
+    body: JSON.stringify(payload || {}),
   });
-  if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+  if (!r.ok || !r.body) {
+    let msg = 'HTTP ' + r.status;
+    try { const j = await r.json(); if (j && j.error) msg = j.error; } catch (e) {}
+    throw new Error(msg);
+  }
   const reader = r.body.getReader();
   const dec = new TextDecoder();
   let buf = '';
   let result = null;
+  let streamError = null;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -4356,26 +4382,22 @@ async function askStream(q, onEvent) {
       if (!chunk.startsWith('data:')) continue;
       let ev;
       try { ev = JSON.parse(chunk.slice(5).trim()); } catch (e) { continue; }
-      if (ev.type === 'done') result = ev.result;
-      if (onEvent) onEvent(ev);
+      if (ev.type === 'done') { result = ev.result; continue; }
+      if (ev.type === 'error') { streamError = ev; continue; }
+      if (onEvent) { try { onEvent(ev); } catch (e) {} }
     }
   }
+  if (streamError) {
+    const err = new Error(streamError.error || '提问失败');
+    err.status = streamError.status;
+    err.code = streamError.code;
+    throw err;
+  }
   if (!result) throw new Error('没有拿到结果');
-  try {
-    const hist = window.__PG_ASK_HISTORY__ || (window.__PG_ASK_HISTORY__ = []);
-    hist.push({ role: 'user', content: q });
-    if (result && result.answer) hist.push({ role: 'assistant', content: String(result.answer).slice(0, 1200) });
-    while (hist.length > 12) hist.shift();
-  } catch (e) {}
-  try {
-    const refs = (window.__PG_PENDING_REFS__ || []);
-    if (refs.length && typeof window.__PG_AI_LOCATE__ === 'function') {
-      const r0 = refs[0];
-      window.__PG_AI_LOCATE__(r0.type === 'file' ? 'file' : 'folder', r0.id);
-    }
-  } catch (e) {}
   return result;
 }
+
+
 
 
 /* ================= 回滚差异预览 ================= */
@@ -5373,40 +5395,215 @@ window.__PG_ERR_DEMO__ = function () {
 };
 
 
-/* ---------- 对话历史：按项目存本地，最多 20 轮 ---------- */
-const CHAT_KEEP = 20;
-function chatKey(pid) { return 'pg.chat.' + (pid || 'none'); }
-function loadChat(pid) {
-  try { return JSON.parse(localStorage.getItem(chatKey(pid)) || '[]'); } catch (e) { return []; }
-}
-function saveChat(pid, q, html) {
+/* ---------- 服务端会话历史（唯一真源；前端不再存 localStorage / 内存历史） ---------- */
+async function loadAiHistory(project) {
+  if (!window.__PG_WEB__) return;
+  const pid = project || curProject;
+  if (!pid) return;
+  const token = ++askState.token;
+  try { if (askState.abort) askState.abort.abort(); } catch (e) {}
+  const ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+  askState.abort = ctrl;
+  askState.loading = true;
+  askState.project = pid;
   try {
-    const list = loadChat(pid);
-    list.push({ q: q, html: html, at: new Date().toISOString() });
-    localStorage.setItem(chatKey(pid), JSON.stringify(list.slice(-CHAT_KEEP)));
-  } catch (e) {}
+    const r = await fetch('/api/ai/history?project=' + encodeURIComponent(pid), {
+      credentials: 'same-origin',
+      signal: ctrl ? ctrl.signal : undefined,
+    });
+    const d = await r.json().catch(function () { return { error: '返回不是 JSON' }; });
+    if (token !== askState.token || curProject !== pid) return; // 丢弃旧项目/旧 token 的响应
+    if (!r.ok || d.error) { toast('对话历史加载失败：' + ((d && d.error) || ('HTTP ' + r.status))); return; }
+    askState.sessionId = d.sessionId || null;
+    askState.items = Array.isArray(d.items) ? d.items : [];
+    askState.accounting = d.accounting || null;
+    renderAiHistory();
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+    if (token === askState.token) toast('对话历史加载失败：' + String((e && e.message) || e));
+  } finally {
+    if (token === askState.token) {
+      askState.loading = false;
+      if (askState.abort === ctrl) askState.abort = null;
+    }
+  }
 }
-function restoreChat(pid) {
-  const body = document.getElementById('ask-body');
+
+function buildAskEmpty() {
+  const d = document.createElement('div');
+  d.className = 'ask-empty pg-ask-hero';
+  const icon = document.createElement('div'); icon.className = 'pg-ask-icon'; icon.textContent = '✳';
+  const title = document.createElement('div'); title.className = 'pg-ask-title'; title.textContent = '问这个项目的任意一件事';
+  const sub = document.createElement('div'); sub.className = 'pg-ask-sub'; sub.textContent = '回答会带出处（文件名 + 第几字），可以点开核对';
+  const chips = document.createElement('div'); chips.className = 'pg-ask-chips';
+  ['为什么放弃这条路？', '现在主线走到哪一步了？', '有没有被否掉的尝试？'].forEach(function (q) {
+    const b = document.createElement('button'); b.type = 'button'; b.setAttribute('data-q', q); b.textContent = q;
+    chips.appendChild(b);
+  });
+  d.appendChild(icon); d.appendChild(title); d.appendChild(sub); d.appendChild(chips);
+  return d;
+}
+
+function buildUserBubble(q, picked, structs) {
+  const el = document.createElement('div');
+  el.className = 'ask-q';
+  const t = document.createElement('span'); t.className = 'ask-q-text'; t.textContent = String(q || '');
+  el.appendChild(t);
+  (picked || []).forEach(function (x) {
+    const s = document.createElement('span'); s.className = 'ask-q-card'; s.textContent = '@' + (x.title || '卡片');
+    el.appendChild(s);
+  });
+  (structs || []).forEach(function (x) {
+    const s = document.createElement('span'); s.className = 'ask-q-card'; s.textContent = '@' + (x.title || '部分');
+    el.appendChild(s);
+  });
+  return el;
+}
+
+function openCitation(c) {
+  if (!c) return;
+  try {
+    if (c.fileId) { window.open('/api/files/' + encodeURIComponent(c.fileId) + '/raw', '_blank'); return; }
+    if (c.id) {
+      const n = (S.nodes || []).find(function (x) { return x.id === c.id; });
+      if (n && (n.source || (n.resourceIds && n.resourceIds.length))) {
+        window.open('/api/view?node=' + encodeURIComponent(c.id), '_blank');
+        return;
+      }
+    }
+    const p = String(c.path || c.file || '');
+    if (p) { toast('出处文件：' + p, 2600); return; }
+  } catch (e) {}
+  toast('这条没有原文');
+}
+
+/* 用 textContent 重建一条会话消息（不再渲染 localStorage 里的 HTML） */
+function buildAskItem(item) {
+  if (!item) return null;
+  const kind = item.kind || 'message';
+  if (kind === 'summary') {
+    const box = document.createElement('div'); box.className = 'ask-summary';
+    const rng = item.shadowedRange || {};
+    const head = document.createElement('div'); head.className = 'ask-summary-head';
+    head.textContent = '已压缩第 ' + (rng.from != null ? rng.from : '?') + '–' + (rng.to != null ? rng.to : '?') + ' 条，原始记录仍保留';
+    box.appendChild(head);
+    if (item.content) {
+      const txt = document.createElement('div'); txt.className = 'ask-summary-body'; txt.textContent = item.content;
+      box.appendChild(txt);
+    }
+    return box;
+  }
+  if (kind === 'error' || (item.role === 'assistant' && item.meta && item.meta.error)) {
+    const box = document.createElement('div'); box.className = 'ask-a err';
+    box.innerHTML = askErrorHtml(item.content || '模型调用失败');
+    return box;
+  }
+  if (item.role === 'user') {
+    const el = document.createElement('div'); el.className = 'ask-q';
+    const t = document.createElement('span'); t.className = 'ask-q-text'; t.textContent = String(item.content || '');
+    el.appendChild(t);
+    let refs = Array.isArray(item.refs) ? item.refs : [];
+    if (!refs.length && item.meta && Array.isArray(item.meta.refs)) refs = item.meta.refs;
+    refs.forEach(function (r) {
+      const s = document.createElement('span'); s.className = 'ask-q-card';
+      s.textContent = '@' + (r.kind === 'card' ? (r.title || '卡片') : (r.path || r.title || r.name || '引用'));
+      if (r.inherited) s.title = '继承上一轮引用';
+      el.appendChild(s);
+    });
+    return el;
+  }
+  const box = document.createElement('div'); box.className = 'ask-a';
+  const text = document.createElement('span'); text.className = 'ask-a-text'; text.textContent = String(item.content || '');
+  box.appendChild(text);
+  const citations = Array.isArray(item.citations) ? item.citations : [];
+  if (citations.length) {
+    const cites = document.createElement('div'); cites.className = 'ask-cites';
+    const h = document.createElement('div'); h.className = 'h'; h.textContent = '引用'; cites.appendChild(h);
+    citations.forEach(function (c) {
+      const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'cite';
+      const p = String(c.path || c.file || '');
+      const nm = String(c.name || (p ? p.split('/').pop() : '文件'));
+      const shortName = nm.length > 18 ? (nm.slice(0, 9) + '…' + nm.slice(-6)) : nm;
+      const loc = c.locator && c.locator.kind === 'pdf'
+        ? ('第 ' + c.locator.page + ' 页')
+        : (c.start != null ? ('第 ' + c.start + '–' + c.end + ' 字') : '');
+      btn.textContent = shortName + (loc ? ' · ' + loc : '');
+      btn.title = p + (loc ? ' · ' + loc : '');
+      btn.onclick = function () { openCitation(c); };
+      cites.appendChild(btn);
+    });
+    box.appendChild(cites);
+  }
+  const meta = item.meta || {};
+  const bits = [];
+  if (meta.mode) bits.push(String(meta.mode));
+  if (meta.accounting && meta.accounting.estimatedTokens) bits.push('上下文约 ' + meta.accounting.estimatedTokens + ' tokens');
+  if (bits.length) {
+    const m = document.createElement('div'); m.className = 'ask-meta'; m.textContent = bits.join(' · ');
+    box.appendChild(m);
+  }
+  return box;
+}
+
+function renderAiHistory() {
+  const body = $('#ask-body');
   if (!body) return;
-  const list = loadChat(pid);
-  body.querySelectorAll('.ask-q, .ask-a, .ask-cites, .ask-meta').forEach(function (n) { n.remove(); });
-  if (!list.length) return;
-  const empty = body.querySelector('.ask-empty');
-  if (empty) empty.remove();
-  list.forEach(function (it) {
-    const q = document.createElement('div');
-    q.className = 'ask-q';
-    q.textContent = it.q;
-    body.appendChild(q);
-    const wrap = document.createElement('div');
-    wrap.innerHTML = it.html;
-    Array.prototype.slice.call(wrap.childNodes).forEach(function (n) { body.appendChild(n); });
+  body.innerHTML = '';
+  if (!askState.items.length) { body.appendChild(buildAskEmpty()); return; }
+  askState.items.forEach(function (it) {
+    const el = buildAskItem(it);
+    if (el) body.appendChild(el);
   });
   body.scrollTop = body.scrollHeight;
 }
 
-window.__PG_RESTORE_CHAT__ = function (pid) { restoreChat(pid || curProject); return true; };
+/* 完成后只根据 primaryRef 调 __PG_AI_LOCATE__（file/folder）；card 用现有跳转 */
+function locateByPrimaryRef(primaryRef) {
+  try {
+    if (!primaryRef) return;
+    if ((primaryRef.kind === 'file' || primaryRef.kind === 'folder') && primaryRef.id && typeof window.__PG_AI_LOCATE__ === 'function') {
+      window.__PG_AI_LOCATE__(primaryRef.kind, primaryRef.id);
+      return;
+    }
+    if (primaryRef.kind === 'card' && primaryRef.id) {
+      const n = (S.nodes || []).find(function (x) { return x.id === primaryRef.id; });
+      if (n) { if (typeof select === 'function') select(primaryRef.id); if (typeof switchRight === 'function') switchRight('detail'); }
+    }
+  } catch (e) {}
+}
+
+/* 手动压缩早期对话：服务端同一会话队列里执行，返回最新表面 */
+async function compactAiHistory() {
+  if (!window.__PG_WEB__ || !curProject) return;
+  const btn = $('#ask-compact');
+  if (btn) { btn.disabled = true; btn.textContent = '压缩中…'; }
+  try {
+    const r = await fetch('/api/ai/compact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ project: curProject, model: ((document.getElementById('composer-model') || {}).value || '') }),
+    }).then(function (x) { return x.json(); });
+    if (r.error) { toast('压缩失败：' + r.error); return; }
+    if (!r.compacted) { toast(r.reason || '没有可压缩的早期对话'); return; }
+    toast('已压缩第 ' + r.from + '–' + r.to + ' 条，原始记录仍保留', 2800);
+    if (Array.isArray(r.items)) {
+      askState.sessionId = r.sessionId || askState.sessionId;
+      askState.items = r.items;
+      askState.accounting = r.accounting || null;
+      renderAiHistory();
+    } else if (window.__PG_WEB__) {
+      loadAiHistory(curProject);
+    }
+  } catch (e) {
+    toast('压缩失败：' + String((e && e.message) || e));
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '压缩早期对话'; }
+  }
+}
+
+window.__PG_RESTORE_CHAT__ = function (pid) { loadAiHistory(pid || curProject); return true; };
+
 window.__PG_CUR_PROJECT__ = function () { return curProject; };
 
 /* 让早期写的 window.PGPerm 判断也能拿到真实能力表 */

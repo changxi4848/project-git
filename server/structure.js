@@ -22,7 +22,7 @@ const FOLDER_LABEL = {
 };
 const INFO_FILE = /(README|章程|需求|计划|验收|报告|决策|复盘|总结|说明|方案|立项|里程碑|风险|规范|配置|策略|定位|渠道|预算|排期|清单|合同|报价|脚本|文案|物料|洞察|纪要|brief)/i;
 /* 顶层分类合并规则：把相近的小目录合并成 6~8 个大类，避免一屏十几块 */
-const CACHE_VER = 'v10';
+const CACHE_VER = 'v11';
 const MERGE_RULES = [
   { title: '研发与质量', re: /(研发|开发|work|质量|quality|测试|qa)/i },
   { title: '需求与验收', re: /(需求|require|验收|acceptance|prd)/i },
@@ -161,7 +161,7 @@ function build(db, projectId) {
       }
       parent = nd;
     });
-    parent.files.push({ id: f.id, name: fileName, path: f.path, ext: f.ext, parseable: f.parseable, kind: f.kind || 'file', url: f.url || '', excerpt: f.excerpt ? f.excerpt.slice(0, 120) : '' });
+    parent.files.push({ id: f.id, name: fileName, path: f.path, ext: f.ext, parseable: f.parseable, kind: f.kind || 'file', url: f.url || '', excerpt: f.excerpt ? f.excerpt.slice(0, 200) : '' });
   });
 
   function finalize(n) {
@@ -206,41 +206,87 @@ function get(db, projectId, opts) {
   }
 }
 
-/* AI 证据包：给指定的结构节点组装摘要 + 文件清单 + 相关正文片段 */
+/* AI 证据包：给指定的结构节点（文件夹）递归收集全部后代文件，组装摘要 + 文件清单 + 相关正文片段 */
+function collectNodeFiles(node, acc) {
+  (node.files || []).forEach((f) => acc.push(f));
+  (node.children || []).forEach((c) => collectNodeFiles(c, acc));
+  return acc;
+}
+/* 去重：id 优先，其次路径 */
+function dedupeEvidenceFiles(list) {
+  const seenId = new Set();
+  const seenPath = new Set();
+  const out = [];
+  (list || []).forEach((f) => {
+    if (!f) return;
+    const id = f.id != null ? String(f.id) : '';
+    const p = String(f.path || '');
+    if (id && seenId.has(id)) return;
+    if (p && seenPath.has(p)) return;
+    if (id) seenId.add(id);
+    if (p) seenPath.add(p);
+    out.push({
+      id: id || null,
+      name: String(f.name || (p ? p.split('/').pop() : '')),
+      path: p,
+      ext: f.ext || '',
+      parseable: !!f.parseable,
+      kind: f.kind || 'file',
+      excerpt: f.parseable ? String(f.excerpt || '').slice(0, 200) : '',
+    });
+  });
+  return out;
+}
+
 function evidence(db, projectId, ids, question) {
   const data = get(db, projectId);
   if (!data || data.error) return { error: data && data.error || '结构分析失败' };
   const byId = new Map();
-  (function walk(n) { byId.set(n.id, n); n.children.forEach(walk); })(data.tree);
+  (function walk(n) { byId.set(n.id, n); (n.children || []).forEach(walk); })(data.tree);
   const picked = (ids || []).map((id) => byId.get(id)).filter(Boolean);
   if (!picked.length) return null;
   const qTokens = String(question || '').toLowerCase().split(/\s+/).filter((x) => x.length >= 2);
+  const nodeViews = picked.map((n) => {
+    const files = dedupeEvidenceFiles(collectNodeFiles(n, []));
+    return { node: n, files };
+  });
   const out = {
     project: data.project.name,
-    nodes: picked.map((n) => ({
+    nodes: nodeViews.map(({ node: n, files }) => ({
       id: n.id, title: n.title, folder: n.folder, summary: n.summary,
-      keyPoints: n.keyPoints, counts: n.counts,
-      files: n.files.slice(0, 80).map((f) => ({ name: f.name, path: f.path, parseable: f.parseable, excerpt: f.excerpt })),
+      keyPoints: n.keyPoints, counts: (function () {
+        const total = files.length;
+        const parsed = files.filter((f) => f.parseable).length;
+        return { total: total, parseable: parsed, binary: total - parsed };
+      })(),
+      fileTotal: files.length,
+      files: files.slice(0, 80),
       related: (data.relations || []).filter((r) => r.from === n.id || r.to === n.id).slice(0, 6),
     })),
   };
-  // 关键词命中的正文片段（每个节点最多 6 段）
+  // 相关正文片段：只取解析成功的文件，id/路径去重，跨节点也去重
   out.excerpts = [];
-  picked.slice(0, 4).forEach((n) => {
-    n.files.slice(0, 60).forEach((f) => {
-      if (out.excerpts.length >= 24) return;
-      if (!qTokens.length) {
-        if (f.excerpt) out.excerpts.push({ section: n.title, file: f.path, text: f.excerpt.slice(0, 160) });
-        return;
-      }
-      const hit = qTokens.some((t) => (f.excerpt || '').toLowerCase().indexOf(t) >= 0 || f.name.toLowerCase().indexOf(t) >= 0);
-      if (hit) out.excerpts.push({ section: n.title, file: f.path, text: f.excerpt.slice(0, 200) });
+  const seen = new Set();
+  const take = (section, f) => {
+    if (out.excerpts.length >= 24) return;
+    if (!f || !f.parseable || !f.excerpt) return;
+    const key = f.id || f.path;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.excerpts.push({ section: section, file: f.path, fileId: f.id, text: String(f.excerpt).slice(0, 200) });
+  };
+  nodeViews.slice(0, 4).forEach(({ node: n, files }) => {
+    files.forEach((f) => {
+      if (!qTokens.length) { take(n.title, f); return; }
+      const hay = (String(f.excerpt || '') + ' ' + String(f.name || '') + ' ' + String(f.path || '')).toLowerCase();
+      if (qTokens.some((t) => hay.indexOf(t) >= 0)) take(n.title, f);
     });
   });
+  // coverage 按递归后的集合计
   out.coverage = {
     sections: picked.length,
-    filesListed: picked.reduce((a, n) => a + n.files.length, 0),
-    filesParsed: picked.reduce((a, n) => a + n.counts.parseable, 0),
+    filesListed: nodeViews.reduce((a, x) => a + x.files.length, 0),
+    filesParsed: nodeViews.reduce((a, x) => a + x.files.filter((f) => f.parseable).length, 0),
   };
   return out;
 }

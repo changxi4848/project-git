@@ -20,6 +20,7 @@ const AI = require('./ai-tools');
 const PROJECTGIT = require('./project-git');
 const TREE = require('./tree-logic');
 const STRUCTURE = require('./structure');
+const AIC = require('./ai-context');
 const OFFICE = require('./office');
 const qa = require('../desktop/qa');
 const engine = require('../desktop/engine');
@@ -147,6 +148,9 @@ qa.setResourceRepo({
     return { total: items.length, used, orphan: items.length - used, refs: refs.length, ratio: items.length ? +(used / items.length).toFixed(3) : null };
   },
 });
+
+/* ---------- AI 上下文：服务端唯一会话写入口 ---------- */
+const aiContext = AIC.create({ db, structure: STRUCTURE, qa, files: FILES });
 
 /* ---------- 基础工具 ---------- */
 const MIME = {
@@ -1008,6 +1012,32 @@ const SHIM = `
 function authOf(req) {
   const cookies = AUTH.parseCookies(req);
   return AUTH.userFromToken(db, cookies[AUTH.COOKIE]);
+}
+
+/* ---------- AI 问答：/api/ask 与 /api/ask-stream 共享逻辑，只差传输格式 ----------
+   请求体：{ project, q, model, cards, structure, files, requestId }
+   忽略请求体里的 history / userId（历史由服务端会话维护，用户来自 authOf(req)）。 */
+async function runAsk(reqCtx) {
+  const body = reqCtx && reqCtx.body || {};
+  const user = reqCtx && reqCtx.user;
+  const onEvent = reqCtx && typeof reqCtx.onEvent === 'function' ? reqCtx.onEvent : null;
+  if (!user) return { error: '未登录', status: 401 };
+  const q = String(body.q == null ? '' : body.q).trim();
+  if (!q) return { error: '缺少问题', status: 400 };
+  if (!body.project) return { error: '缺少 project', status: 400 };
+  const r = await aiContext.ask({
+    project: body.project,
+    user,
+    q,
+    model: body.model ? String(body.model) : '',
+    cards: Array.isArray(body.cards) ? body.cards : [],
+    structure: Array.isArray(body.structure) ? body.structure : [],
+    files: Array.isArray(body.files) ? body.files : [],
+    requestId: body.requestId ? String(body.requestId) : null,
+    onEvent,
+  });
+  if (r.ok === false) return { error: r.error, status: r.status || 502, code: r.code || null };
+  return { result: r };
 }
 
 /* ---------- 检索：打分 + 命中片段 ---------- */
@@ -2922,56 +2952,46 @@ async function handleApi(req, res, url, user) {
     } finally { clearTimeout(timer); }
     return sendJson(res, 400, { error: lastErr || '拉取失败' });
   }
+  /* AI 会话历史 / 手动压缩 */
+  if (p === '/api/ai/history' && req.method === 'GET') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    const r = aiContext.history({ project: url.searchParams.get('project'), user });
+    if (r.error) return sendJson(res, r.status || 400, r);
+    return sendJson(res, 200, r);
+  }
+  if (p === '/api/ai/compact' && req.method === 'POST') {
+    if (!user) return sendJson(res, 401, { error: '未登录' });
+    const b = await readJson(req);
+    if (!b.project) return sendJson(res, 400, { error: '缺少 project' });
+    const r = await aiContext.compact({ project: b.project, user, model: b.model ? String(b.model) : '' });
+    if (r.error) return sendJson(res, r.status || 400, r);
+    return sendJson(res, 200, r);
+  }
+
+  /* 问答：流式与普通共用 runAsk，这里只做传输格式 */
   if (p === '/api/ask-stream' && req.method === 'POST') {
     const b = await readJson(req);
-    const q = String(b.q || '').trim();
-    if (!q) return sendJson(res, 400, { error: '缺少问题' });
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-store',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
-    const send = (obj) => { try { res.write('data: ' + JSON.stringify(obj) + '\n\n'); } catch (e) {} };
-    send({ type: 'start' });
+    const sendEvent = (obj) => { try { res.write('data: ' + JSON.stringify(obj) + '\n\n'); } catch (e) {} };
     try {
-      let evidence = null;
-      try {
-        if (Array.isArray(b.structure) && b.structure.length && b.structureProject) {
-          evidence = STRUCTURE.evidence(db, String(b.structureProject), b.structure.slice(0, 8), q);
-          if (Array.isArray(b.files) && b.files.length) {
-            evidence = evidence || { nodes: [], excerpts: [], coverage: {} };
-            evidence.fileRefs = b.files.slice(0, 20).map((f) => ({ name: String(f.name || ''), path: String(f.path || '') }));
-          }
-        }
-      } catch (e) {}
-      if (Array.isArray(b.files) && b.files.length && !evidence) {
-        evidence = { nodes: [], excerpts: [], coverage: {}, fileRefs: b.files.slice(0, 20).map((f) => ({ name: String(f.name || ''), path: String(f.path || '') })) };
-      }
-      const r = await qa.ask(q, (ev) => send(ev), { model: b.model ? String(b.model) : '', cards: Array.isArray(b.cards) ? b.cards.slice(0, 30) : [], evidence, history: Array.isArray(b.history) ? b.history.slice(0, 12) : [] });
-      send({ type: 'done', result: r });
+      const r = await runAsk({ body: b, user, onEvent: sendEvent });
+      if (r.error) sendEvent({ type: 'error', error: r.error, status: r.status || 400, code: r.code || null });
+      else sendEvent({ type: 'done', result: r.result });
     } catch (e) {
-      send({ type: 'error', error: String(e.message || e) });
+      sendEvent({ type: 'error', error: String((e && e.message) || e) });
     }
     return res.end();
   }
-
   if (p === '/api/ask' && req.method === 'POST') {
     const b = await readJson(req);
-    const q = String(b.q || '').trim();
-    if (!q) return sendJson(res, 400, { error: '缺少问题' });
-    let evidence2 = null;
-    try {
-      if (Array.isArray(b.structure) && b.structure.length && b.structureProject) {
-        evidence2 = STRUCTURE.evidence(db, String(b.structureProject), b.structure.slice(0, 8), q);
-      if (evidence2 && Array.isArray(b.files) && b.files.length) evidence2.fileRefs = b.files.slice(0, 20).map((f) => ({ name: String(f.name || ''), path: String(f.path || '') }));
-      }
-    } catch (e) {}
-    if (Array.isArray(b.files) && b.files.length && !evidence2) {
-      evidence2 = { nodes: [], excerpts: [], coverage: {}, fileRefs: b.files.slice(0, 20).map((f) => ({ name: String(f.name || ''), path: String(f.path || '') })) };
-    }
-    try { return sendJson(res, 200, await qa.ask(q, null, { model: b.model ? String(b.model) : '', cards: Array.isArray(b.cards) ? b.cards.slice(0, 30) : [], evidence: evidence2, history: Array.isArray(b.history) ? b.history.slice(0, 12) : [] })); }
-    catch (e) { return sendJson(res, 500, { error: String(e.message || e) }); }
+    const r = await runAsk({ body: b, user, onEvent: null });
+    if (r.error) return sendJson(res, r.status || 400, { error: r.error, code: r.code || null });
+    return sendJson(res, 200, r.result);
   }
   if (p === '/api/search') {
     const q = String(url.searchParams.get('q') || '');

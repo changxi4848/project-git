@@ -456,7 +456,44 @@ ${APP_GUIDE}
 7. 每个文件都必须能通过某张卡片找到：发现 list_unlinked_files 有未关联文件时，先建卡挂接再回答。
 8. 形成树枝：批次/主题卡作为 parent，具体文件卡挂在其下（create_card 的 parent 参数），不要把文件卡孤立成一片。`;
 
+/* 服务端上下文层复用同一份系统提示 */
+function systemPrompt() { return SYSTEM; }
+
 /* ================= 模型调用（OpenAI 兼容） ================= */
+/* 结构化模型错误：{status, code, contextOverflow}，供上层决定压缩重试 / 离线兜底 */
+function isContextOverflow(status, text) {
+  const t = String(text || '');
+  if (Number(status) === 413) return true;
+  if (Number(status) === 400 && /(context_length|context length|maximum context|max.*tokens|too many tokens|token limit|context window|prompt is too long)/i.test(t)) return true;
+  return false;
+}
+function structError(message, status, code, contextOverflow) {
+  const e = new Error(String(message || '模型调用失败'));
+  e.status = status == null ? 502 : status;
+  e.code = code || ('http_' + (e.status || 0));
+  e.contextOverflow = !!contextOverflow;
+  return e;
+}
+function httpError(status, text) {
+  const raw = String(text == null ? '' : text);
+  let code = 'http_' + status;
+  let msg = 'HTTP ' + status + ' ' + raw.slice(0, 300);
+  try {
+    const j = JSON.parse(raw);
+    const er = (j && (j.error || j)) || {};
+    if (er && er.code) code = String(er.code);
+    if (er && er.message) msg = 'HTTP ' + status + ' ' + String(er.message);
+  } catch (e) {}
+  return structError(msg, status, code, isContextOverflow(status, raw));
+}
+function normalizeModelError(e) {
+  if (!e) return structError('模型调用失败', 502, 'model_error', false);
+  if (e.status != null || e.code) return structError(e.message, e.status, e.code, e.contextOverflow);
+  const msg = String(e.message || e);
+  const network = /fetch failed|ECONN|ENOTFOUND|ETIMEDOUT|network|timeout|aborted|terminated/i.test(msg);
+  return structError(msg, network ? 0 : 502, network ? 'network' : 'model_error', false);
+}
+
 async function chatStream(cfg, messages, tools, onDelta) {
   const body = { model: cfg.model, messages, temperature: 0.2, stream: true };
   if (tools && tools.length && !cfg.noTools) {
@@ -473,7 +510,7 @@ async function chatStream(cfg, messages, tools, onDelta) {
       body: JSON.stringify(body),
       signal: ctrl.signal,
     });
-    if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 200));
+    if (!r.ok) throw httpError(r.status, await r.text());
 
     const reader = r.body.getReader();
     const dec = new TextDecoder();
@@ -515,18 +552,16 @@ async function chatStream(cfg, messages, tools, onDelta) {
   } finally { clearTimeout(timer); }
 }
 async function chat(cfg, messages, tools) {
-  const body = {
-    model: cfg.model,
-    messages,
-    temperature: 0.2,
-    tools: tools.map((t) => ({
+  const body = { model: cfg.model, messages, temperature: 0.2 };
+  if (tools && tools.length && !cfg.noTools) {
+    body.tools = tools.map((t) => ({
       type: 'function',
       function: { name: t.name, description: t.description, parameters: t.parameters },
-    })),
-    tool_choice: 'auto',
-  };
+    }));
+    body.tool_choice = 'auto';
+  }
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), cfg.timeoutMs);
+  const timer = setTimeout(() => ctrl.abort(), cfg.timeoutMs || 45000);
   try {
     const r = await fetch(cfg.baseURL.replace(/\/$/, '') + '/chat/completions', {
       method: 'POST',
@@ -534,117 +569,116 @@ async function chat(cfg, messages, tools) {
       body: JSON.stringify(body),
       signal: ctrl.signal,
     });
-    if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 200));
+    if (!r.ok) throw httpError(r.status, await r.text());
     return await r.json();
   } finally { clearTimeout(timer); }
 }
 
 /* ================= Agent 循环（有模型） ================= */
+/* 只消费 opts.messages：系统提示、证据、旧摘要、最近 6 轮、当前问题都由服务端上下文层拼好。
+   不再在这里拼 evidence/cards/history，也不再 push 当前问题。无 messages 的旧调用按单问处理。 */
 async function askWithModel(cfg, question, onEvent, opts) {
-  const messages = [{ role: 'system', content: SYSTEM }];
-  // 预置：问题点名了某个项目，就把该项目总览先给模型（省一轮工具调用）
-  try {
-    const st = store.get();
-    const hit = (st.projects || []).find((p) => question.indexOf(p.name) >= 0 || (p.id && question.indexOf(p.id) >= 0));
-    if (hit) {
-      const ctx = aiTools ? aiTools.AI.overview(aiTools, hit.id) : null;
-      if (ctx && !ctx.error) {
-        messages.push({ role: 'system', content: '当前问题涉及的项目总览（直接参考，不必再查）：' + JSON.stringify({
-          project: ctx.project, folders: ctx.folders, files: ctx.files, cards: ctx.cards, refs: ctx.refs,
-          unlinkedFiles: ctx.unlinkedFiles, recentCards: ctx.recentCards,
-        }).slice(0, 3000) });
-      }
-    }
-  } catch (e) {}
-  // 结构图里选中的部分：证据包
-  try {
-    const ev = opts && opts.evidence;
-    if (ev && ((ev.nodes && ev.nodes.length) || (ev.fileRefs && ev.fileRefs.length))) {
-      const lines = (ev.nodes || []).map((n) => '【' + n.title + '】' + (n.summary || '') + '（' + (n.counts ? n.counts.total : 0) + ' 个文件，可解析 ' + (n.counts ? n.counts.parseable : 0) + '）')
-        .concat((ev.nodes || []).flatMap((n) => (n.keyPoints || []).map((k) => '- ' + k.text + '（来源：' + k.source + '）')));
-      let ctx = '用户在项目结构图中选中了这些部分，回答必须基于下面的证据，并给出来源文件：\n' + lines.join('\n');
-      if (ev.excerpts && ev.excerpts.length) {
-        ctx += '\n\n相关正文片段：\n' + ev.excerpts.slice(0, 12).map((e) => '- ' + e.file + '：' + e.text).join('\n');
-      }
-      if (ev.fileRefs && ev.fileRefs.length) ctx += '\n\n用户选中的文件：\n' + ev.fileRefs.map((f) => '- ' + f.name + '（' + f.path + '）').join('\n');
-      ctx += '\n\n文件清单：\n' + (ev.nodes || []).map((n) => n.title + '：' + (n.files || []).slice(0, 20).map((f) => f.path).join('、')).join('\n');
-      messages.push({ role: 'system', content: ctx.slice(0, 12000) });
-    }
-  } catch (e) {}
-  // 流程图里选中的卡片：作为优先上下文
-  try {
-    const picks = (opts && Array.isArray(opts.cards)) ? opts.cards.slice(0, 20) : [];
-    const lines = [];
-    picks.forEach((id) => {
-      const nd = store.nodeById(id);
-      if (!nd) return;
-      lines.push('- 《' + nd.title + '》（' + (nd.type || '') + '，' + (nd.content_at || '') + '）：' + String(nd.summary || '').slice(0, 80));
-    });
-    if (lines.length) {
-      messages.push({ role: 'system', content: '用户在流程图里选中了这些卡片，回答时优先结合它们：\n' + lines.join('\n') });
-    }
-  } catch (e) {}
-  try {
-    const hist = (opts && Array.isArray(opts.history)) ? opts.history.slice(-8) : [];
-    hist.forEach(function (h) {
-      if (!h || !h.content) return;
-      if (h.role === 'assistant') messages.push({ role: 'assistant', content: String(h.content).slice(0, 1200) });
-      else messages.push({ role: 'user', content: String(h.content).slice(0, 2000) });
-    });
-  } catch (e) {}
-  messages.push({ role: 'user', content: question });
+  opts = opts || {};
+  const messages = (Array.isArray(opts.messages) && opts.messages.length)
+    ? opts.messages.map((m) => ({ role: m.role, content: String(m.content == null ? '' : m.content) }))
+    : [{ role: 'system', content: SYSTEM }, { role: 'user', content: String(question || '') }];
+  const fit = typeof opts.fitMessages === 'function' ? opts.fitMessages : null;
+  const payload = () => (fit ? fit(messages) : messages);
   const used = [];
   const citations = [];
+  const finalize = (answer, modeSuffix) => {
+    const list = dedupeCitations(citations);
+    return {
+      answer: String(answer || ''),
+      citations: list,
+      trace: used,
+      mode: 'model:' + cfg.model + (modeSuffix || ''),
+      primaryRef: primaryRefFromCitations(list),
+    };
+  };
   for (let step = 0; step < 12; step++) {
-    const res = await chatStream(cfg, messages, TOOLS, function (delta) {
+    const res = await chatStream(cfg, payload(), TOOLS, function (delta) {
       if (onEvent) { try { onEvent({ type: 'delta', text: delta }); } catch (e) {} }
     });
     const msg = res.choices && res.choices[0] && res.choices[0].message;
-    if (!msg) throw new Error('空响应');
+    if (!msg) throw structError('模型返回为空', 502, 'empty_response', false);
     messages.push(msg);
     const calls = msg.tool_calls || [];
     if (!calls.length) {
       if (onEvent) { try { onEvent({ type: 'final', steps: used.length }); } catch (e) {} }
-      return { answer: msg.content || '', citations: dedupeCitations(citations), trace: used, mode: 'model:' + cfg.model };
+      return finalize(msg.content || '');
     }
     for (const c of calls) {
-      const name = c.function.name;
+      const name = c.function && c.function.name;
       let args = {};
-      try { args = JSON.parse(c.function.arguments || '{}'); } catch (e) {}
+      try { args = JSON.parse((c.function && c.function.arguments) || '{}'); } catch (e) {}
       const t0 = Date.now();
       const out = runTool(name, args);
-            used.push({ tool: name, args });
-            if (onEvent) { try { onEvent({ type: 'tool', tool: name, args: args, ms: Date.now() - t0, step: step + 1 }); } catch (e) {} }
+      used.push({ tool: name, args: args });
+      if (onEvent) { try { onEvent({ type: 'tool', tool: name, args: args, ms: Date.now() - t0, step: step + 1 }); } catch (e) {} }
       if (name === 'get_citations' && out && !out.error) citations.push(out);
-      messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(out).slice(0, 6000) });
+      messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(out).slice(0, 2000) });
     }
   }
   // 到上限还没答：最后一次禁用工具，让它用已有证据总结
-  try {
-    messages.push({
-      role: 'user',
-      content: '不要再调用工具。请只用上面已经拿到的信息，按「结论 / 依据 / 引用」三段回答；信息不足就直接说缺什么。',
-    });
-    const fin = await chat(Object.assign({}, cfg, { noTools: true }), messages, []);
-    const fm = fin.choices && fin.choices[0] && fin.choices[0].message;
-    return {
-      answer: (fm && fm.content) || '（模型没有给出结论）',
-      citations: dedupeCitations(citations),
-      trace: used,
-      mode: 'model:' + cfg.model + '（工具轮数用尽后收敛）',
-    };
-  } catch (e) {
-    return { answer: '（达到工具调用上限，且收敛失败：' + e.message + '）', citations: dedupeCitations(citations), trace: used, mode: 'model' };
-  }
+  messages.push({
+    role: 'user',
+    content: '不要再调用工具。请只用上面已经拿到的信息，按「结论 / 依据 / 引用」三段回答；信息不足就直接说缺什么。',
+  });
+  const fin = await chat(Object.assign({}, cfg, { noTools: true }), payload(), []);
+  const fm = fin.choices && fin.choices[0] && fin.choices[0].message;
+  if (!fm || !fm.content) throw structError('模型没有给出结论', 502, 'empty_answer', false);
+  return finalize(fm.content, '（工具轮数用尽后收敛）');
 }
 
+/* ================= 引用归一化 / 去重 ================= */
+function citationLocator(c) {
+  if (c.locator) return c.locator;
+  if (c.page != null) return { kind: 'pdf', page: c.page };
+  if (c.start != null) return { kind: 'text', start: c.start, end: c.end };
+  return { kind: 'whole' };
+}
+function normalizeCitation(c) {
+  if (!c) return null;
+  const p = String(c.path || c.file || '');
+  const locator = citationLocator(c);
+  return {
+    kind: 'file',
+    id: c.id || null,
+    fileId: c.fileId || null,
+    title: c.title || '',
+    file: p,
+    path: p,
+    name: c.name || (p ? p.split('/').pop() : ''),
+    locator: locator,
+    page: locator.page != null ? locator.page : null,
+    start: locator.start != null ? locator.start : null,
+    end: locator.end != null ? locator.end : null,
+    excerpt: String(c.excerpt || ''),
+  };
+}
+/* 按 kind + id + path + locator 去重 */
 function dedupeCitations(list) {
   const seen = new Set();
-  return list.filter((c) => {
-    const k = c.id;
-    if (seen.has(k)) return false;
-    seen.add(k); return true;
+  const out = [];
+  (Array.isArray(list) ? list : []).forEach((raw) => {
+    const c = normalizeCitation(raw);
+    if (!c) return;
+    const key = [c.kind, c.id || '', c.path, JSON.stringify(c.locator)].join('|');
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(c);
   });
+  return out;
+}
+function primaryRefFromCitations(list) {
+  for (const c of list || []) {
+    if (!c) continue;
+    if (c.fileId || c.id || c.path) {
+      return { kind: 'file', id: c.id || c.fileId || null, fileId: c.fileId || null, path: c.path || '', name: c.name || '' };
+    }
+  }
+  return null;
 }
 
 /* ================= 本地兜底规划器（离线可跑） ================= */
@@ -675,7 +709,7 @@ function askLocal(question) {
   if (/介绍.*(应用|产品|系统|项目Git)|项目Git.*(是什么|介绍|怎么用)|这个应用|有哪些功能|能做什么/.test(q0)) {
     return {
       answer: '「项目Git 团队版」是团队的项目知识库：每个项目一棵卡片树，记录决策、方案、产出、复盘的来龙去脉；文件夹里放所有资料，每份文件都能通过卡片找到。\n主要模块：流程图（卡片树）、文件（上传/整理/版本历史）、消息（聊天/发文件）、成员管理、设置（模型与备份）、AI 问答，以及给本地 agent 用的 skill（上传产出、拉取资料）。\n文件夹约定：00_收件箱、10_资料、20_纪要、30_产出、40_代码、50_数据、90_归档。',
-      citations: [], trace: [], mode: 'local',
+      citations: [], trace: [], mode: 'local', primaryRef: null,
     };
   }
   const st = store.get();
@@ -708,7 +742,7 @@ function askLocal(question) {
   if (!top.length) {
     return {
       answer: '资料里没有找到相关内容。可以换个说法，或先把它「收进来」。',
-      citations: [], trace, mode: 'local',
+      citations: [], trace, mode: 'local', primaryRef: null,
     };
   }
 
@@ -761,53 +795,112 @@ function askLocal(question) {
     lines.push('', '（这条没有原文，结论来自粘贴录入）');
   }
 
-  return { answer: lines.join('\n'), citations: dedupeCitations(citations), trace, mode: 'local', project: scope };
+  const citeList = dedupeCitations(citations);
+  const primaryRef = primaryRefFromCitations(citeList)
+    || (lead && lead.id ? { kind: 'card', id: lead.id, title: lead.title || '' } : null);
+  return { answer: lines.join('\n'), citations: citeList, trace, mode: 'local', project: scope, primaryRef };
 }
 
 /* ================= 对外入口 ================= */
+function evidenceFileCitation(f) {
+  if (!f) return null;
+  const p = String(f.path || f.name || '');
+  const excerpt = String(f.excerpt || '');
+  return {
+    kind: 'file', id: f.id || f.fileId || null, fileId: f.id || f.fileId || null,
+    title: f.title || f.name || '', file: p, path: p,
+    name: String(f.name || (p ? p.split('/').pop() : '')),
+    locator: { kind: 'excerpt', start: 0, end: excerpt.length },
+    excerpt,
+  };
+}
+function evidenceCitations(ev) {
+  const list = [];
+  ((ev && ev.fileRefs) || []).forEach((f) => list.push(evidenceFileCitation(f)));
+  ((ev && ev.nodes) || []).forEach((n) => (n.files || []).forEach((f) => list.push(evidenceFileCitation(f))));
+  ((ev && ev.files) || []).forEach((f) => list.push(evidenceFileCitation(f)));
+  ((ev && ev.excerpts) || []).forEach((e) => list.push(evidenceFileCitation({ path: e.file, name: String(e.file || '').split('/').pop(), excerpt: e.text })));
+  return dedupeCitations(list).slice(0, 12);
+}
 function evidenceAnswerText(ev) {
   const parts = [];
   (ev.fileRefs || []).forEach((f) => parts.push('用户选中的文件：' + f.name + '（' + f.path + '）'));
   (ev.nodes || []).forEach((n) => {
     parts.push('【' + n.title + '】（' + (n.counts ? n.counts.total : 0) + ' 个文件）' + (n.summary || ''));
     (n.keyPoints || []).slice(0, 3).forEach((k) => parts.push('- ' + k.text + '（来源：' + k.source + '）'));
-    if (n.files && n.files.length) parts.push('文件：' + n.files.slice(0, 8).map((f) => f.name).join('、') + (n.files.length > 8 ? ' 等' : ''));
+    if (n.files && n.files.length) parts.push('文件：' + n.files.slice(0, 8).map((f) => f.path || f.name).join('、') + (n.files.length > 8 ? ' 等' : ''));
   });
-  if (ev.excerpts && ev.excerpts.length) parts.push('相关正文：' + ev.excerpts.slice(0, 5).map((e) => e.text).join(' / '));
+  (ev.files || []).forEach((f) => { if (f.excerpt) parts.push(f.path + '：' + f.excerpt); });
+  if (ev.excerpts && ev.excerpts.length) parts.push('相关正文：' + ev.excerpts.slice(0, 5).map((e) => (e.file ? e.file + '：' : '') + e.text).join(' / '));
   return parts.join('\n');
 }
 
-async function ask(question, onEvent, opts) {
+/* 离线回答：证据优先，必须带真实 citations（文件 path + 摘录）与 primaryRef */
+function offlineAnswer(question, opts) {
+  opts = opts || {};
+  const ev = opts.evidence;
+  const hasEv = !!(ev && ((ev.nodes && ev.nodes.length) || (ev.fileRefs && ev.fileRefs.length) || (ev.files && ev.files.length)));
+  if (hasEv) {
+    const citations = evidenceCitations(ev);
+    return {
+      ok: true,
+      answer: evidenceAnswerText(ev) || '选中的结构里没有可解析的正文。',
+      citations: citations,
+      trace: [],
+      mode: opts.reason || '离线证据（模型不可用，直接读选中的结构与文件）',
+      primaryRef: primaryRefFromCitations(citations),
+    };
+  }
+  const r = askLocal(String(question || ''));
+  return Object.assign({ ok: true }, r, { primaryRef: r.primaryRef || null });
+}
+
+/* 摘要调用：无工具、非 Agent，只做一次叙事压缩（失败/不可用由上层走确定性摘要） */
+async function summarize(opts) {
+  opts = opts || {};
   const cfg = config();
-  if (opts && opts.model) cfg.model = String(opts.model);
+  if (opts.model) cfg.model = String(opts.model);
+  if (!modelEnabled(cfg)) return { ok: false, error: '模型未配置' };
+  const transcript = String(opts.transcript || '').slice(0, 12000);
+  if (!transcript.trim()) return { ok: false, error: '没有可压缩的对话' };
+  const messages = [
+    { role: 'system', content: '你是对话压缩助手。把给出的历史对话压缩成一段中文摘要，保留：用户问过什么、结论是什么、涉及的文件路径与卡片、时间。只输出摘要正文，不要解释，控制在 400 字内。' },
+    { role: 'user', content: transcript },
+  ];
+  try {
+    const r = await chat(Object.assign({}, cfg, { noTools: true }), messages, []);
+    const text = r && r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content;
+    if (!text || !String(text).trim()) return { ok: false, error: '模型没有返回摘要' };
+    return { ok: true, summary: String(text).trim().slice(0, 2000), method: 'model' };
+  } catch (e) {
+    const err = normalizeModelError(e);
+    return { ok: false, error: err.message, status: err.status, code: err.code };
+  }
+}
+
+async function ask(question, onEvent, opts) {
+  opts = opts || {};
+  const cfg = config();
+  if (opts.model) cfg.model = String(opts.model);
   const started = Date.now();
-  if (modelEnabled(cfg)) {
-    try {
-      const r = await askWithModel(cfg, question, onEvent, opts);
-      return { ok: true, ...r, ms: Date.now() - started };
-    } catch (e) {
-      const ev0 = opts && opts.evidence;
-    if (ev0 && ((ev0.nodes && ev0.nodes.length) || (ev0.fileRefs && ev0.fileRefs.length))) {
-      return { ok: true, answer: evidenceAnswerText(ev0), citations: [], trace: [], mode: '离线证据（模型不可用，只读选中的结构部分）', error: String((e && e.message) || e), ms: Date.now() - started };
-    }
-    const fb = askLocal(question);
-    return { ok: true, ...fb, mode: '本地兜底（模型暂时不可用）', error: String((e && e.message) || e), ms: Date.now() - started };
-    }
+  const controlled = Array.isArray(opts.messages) && opts.messages.length > 0;
+  if (!modelEnabled(cfg)) {
+    const fb = offlineAnswer(question, opts);
+    return Object.assign({ ok: true }, fb, { ms: Date.now() - started });
   }
   try {
-    const ev = opts && opts.evidence;
-    if (ev && ((ev.nodes && ev.nodes.length) || (ev.fileRefs && ev.fileRefs.length))) {
-      const parts = [];
-      ev.nodes.forEach((n) => {
-        parts.push('【' + n.title + '】（' + (n.counts ? n.counts.total : 0) + ' 个文件）' + (n.summary || ''));
-        (n.keyPoints || []).slice(0, 3).forEach((k) => parts.push('- ' + k.text + '（来源：' + k.source + '）'));
-        if (n.files && n.files.length) parts.push('文件：' + n.files.slice(0, 8).map((f) => f.name).join('、') + (n.files.length > 8 ? ' 等' : ''));
-      });
-      return { ok: true, answer: parts.join('\n'), citations: [], trace: [], mode: '离线证据（模型不可用，直接读文件结构）', ms: Date.now() - started };
-    }
-  } catch (e) {}
-  const r = askLocal(question);
-  return { ok: true, ...r, ms: Date.now() - started };
+    const r = await askWithModel(cfg, question, onEvent, opts);
+    return Object.assign({ ok: true }, r, { ms: Date.now() - started });
+  } catch (e) {
+    const err = normalizeModelError(e);
+    if (controlled) throw err; // 新入口：结构化错误交给服务端决定压缩重试/离线兜底
+    // 旧入口（无 messages）：保持单问兜底行为
+    const fb = offlineAnswer(question, opts);
+    return Object.assign({ ok: true }, fb, {
+      mode: '本地兜底（模型暂时不可用）', error: err.message,
+      status: err.status, code: err.code, ms: Date.now() - started,
+    });
+  }
 }
 
 async function testModel(overrides) {
@@ -868,20 +961,25 @@ function configForUi() {
 /* 一次性分类调用：不带工具，要求返回 JSON */
 async function classify(prompt) {
   const cfg = config();
-  if (!cfg || !cfg.hasKey) return { error: '服务端未配置模型 Key' };
+  if (!modelEnabled(cfg)) return { error: '服务端未配置模型 Key' };
   const messages = [
     { role: 'system', content: '你是一个文件归档助手，只输出 JSON，不要解释。' },
     { role: 'user', content: prompt },
   ];
-  let text = '';
   try {
-    const r = await chatStream(Object.assign({}, cfg, { noTools: true }), messages, null, null);
-    text = (r && (r.text || r.content)) || '';
+    const r = await chat(Object.assign({}, cfg, { noTools: true }), messages, []);
+    const text = (r && r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '';
+    return { ok: true, text: String(text || '') };
   } catch (e) {
-    return { error: String(e.message || e) };
+    const err = normalizeModelError(e);
+    return { error: err.message };
   }
-  return { ok: true, text: String(text || '') };
 }
 
-module.exports = { init, setResourceRepo, setAiTools, ask, classify, describe, testModel, modelsForUi, TOOLS, runTool, configForUi, saveConfig, getConfig };
+module.exports = {
+  init, setResourceRepo, setAiTools, ask, classify, describe, testModel, modelsForUi,
+  TOOLS, runTool, configForUi, saveConfig, getConfig,
+  summarize, offlineAnswer, systemPrompt,
+  dedupeCitations, primaryRefFromCitations,
+};
 module.exports._repo = () => resRepo;

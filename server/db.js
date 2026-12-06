@@ -101,6 +101,51 @@ function open() {
       action TEXT NOT NULL, project_id TEXT, node_id TEXT,
       before_json TEXT, after_json TEXT
     );
+
+    /* ---------- AI 上下文（服务端唯一会话写入口） ---------- */
+    CREATE TABLE IF NOT EXISTS ai_sessions (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      last_seq INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(project_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS ai_messages (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      seq INTEGER NOT NULL,
+      role TEXT NOT NULL CHECK (role IN ('user','assistant','system')),
+      kind TEXT NOT NULL DEFAULT 'message',
+      content TEXT,
+      refs_json TEXT,
+      citations_json TEXT,
+      meta_json TEXT,
+      token_estimate INTEGER NOT NULL DEFAULT 0,
+      surface_op TEXT NOT NULL DEFAULT 'append',
+      shadowed_range TEXT,
+      summary_id TEXT,
+      request_id TEXT,
+      created_at TEXT NOT NULL,
+      UNIQUE(session_id, seq)
+    );
+    CREATE TABLE IF NOT EXISTS ai_summaries (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      from_seq INTEGER NOT NULL,
+      to_seq INTEGER NOT NULL,
+      content TEXT NOT NULL,
+      refs_json TEXT,
+      method TEXT,
+      source_tokens INTEGER NOT NULL DEFAULT 0,
+      token_estimate INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      UNIQUE(session_id, from_seq, to_seq)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_ai_messages_request ON ai_messages(session_id, request_id) WHERE request_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_ai_messages_seq ON ai_messages(session_id, seq);
+    CREATE INDEX IF NOT EXISTS idx_ai_summaries_to ON ai_summaries(session_id, to_seq);
   `);
   const projCols = db.prepare('PRAGMA table_info(projects)').all().map((c) => c.name);
   if (projCols.indexOf('description') < 0) db.exec('ALTER TABLE projects ADD COLUMN description TEXT');
