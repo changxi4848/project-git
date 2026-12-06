@@ -200,7 +200,7 @@ function applyProjectOrder(db, projects) {
   try {
     const raw = FILES.getSetting(db, 'project_order');
     if (!raw || !Array.isArray(projects)) return projects;
-    const ids = JSON.parse(raw);
+    const ids = Array.from(new Set(JSON.parse(raw)));
     if (!Array.isArray(ids) || !ids.length) return projects;
     const map = new Map(projects.map((p) => [p.id, p]));
     const out = [];
@@ -1811,7 +1811,7 @@ async function handleApi(req, res, url, user) {
   if (p === '/api/projects/order' && req.method === 'POST') {
     if (!AUTH.can.write(user)) return sendJson(res, 403, { error: '只读账号不能排序' });
     const b = await readJson(req);
-    const ids = Array.isArray(b.ids) ? b.ids.map(String) : [];
+    const ids = Array.from(new Set((Array.isArray(b.ids) ? b.ids : []).map(String)));
     const live = db.prepare('SELECT id FROM projects').all().map((r) => r.id);
     const clean = ids.filter((id) => live.indexOf(id) >= 0);
     live.forEach((id) => { if (clean.indexOf(id) < 0) clean.push(id); });

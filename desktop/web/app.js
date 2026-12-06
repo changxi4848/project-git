@@ -65,6 +65,8 @@ async function boot() {
 
 function renderTabs() {
   const box = $('#tabs'); box.innerHTML = '';
+  const seenPid = {};
+  S.projects = (S.projects || []).filter(function (p) { if (!p || seenPid[p.id]) return false; seenPid[p.id] = 1; return true; });
   S.projects.forEach((p) => {
     const ns = S.nodes.filter((x) => x.project === p.id && x.status !== 'deleted');
     const last = ns.map((x) => String(x._updatedAt || x.content_at || '')).sort().pop() || '';
@@ -116,8 +118,10 @@ function attachProjectDrag(box, item, proj) {
     return Array.prototype.slice.call(box.children).map(function (x) { return x.dataset && x.dataset.project; }).filter(Boolean);
   }
   function saveOrder() {
-    const ids = collectIds();
+    const seen = {};
+    const ids = collectIds().filter(function (id) { if (seen[id]) return false; seen[id] = 1; return true; });
     const map = new Map((S.projects || []).map(function (p) { return [p.id, p]; }));
+    (S.projects || []).forEach(function (p) { if (!map.has(p.id)) map.set(p.id, p); if (ids.indexOf(p.id) < 0) ids.push(p.id); });
     S.projects = ids.map(function (id) { return map.get(id); }).filter(Boolean);
     fetch('/api/projects/order', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
