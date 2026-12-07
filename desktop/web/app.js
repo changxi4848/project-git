@@ -5960,7 +5960,12 @@ async function renderFiles() {
   const d = await fetch(q, { credentials: 'same-origin' }).then((r) => r.json()).catch(() => ({}));
   body.innerHTML = '';
   if (d.error) { body.appendChild(div('pg-tip err', d.error)); return; }
-  if (meta) meta.textContent = '共 ' + (d.files || []).length + ' 个文件 · 磁盘剩余 ' + fsize(d.disk);
+  if (meta) {
+    const dirFiles = (d.files || []).length;
+    const dirCount = (d.dirs || []).length;
+    const totalFiles = (proj && proj.files != null) ? proj.files : dirFiles;
+    meta.textContent = '项目共 ' + totalFiles + ' 个文件 · 当前目录 ' + dirFiles + ' 个文件' + (dirCount ? (' · ' + dirCount + ' 个文件夹') : '') + ' · 磁盘剩余 ' + fsize(d.disk);
+  }
 
   // 面包屑
   const crumb = document.createElement('div');
