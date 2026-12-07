@@ -3849,7 +3849,7 @@ function serveStatic(req, res, url, user) {
   const ext = path.extname(file).toLowerCase();
   if (ext === '.html') {
     let html = fs.readFileSync(file, 'utf8');
-    html = html.replace('<script src="./app.js', '<script src="/__pg_shim.js?v=' + Date.now() + '"></script>\n<script src="./app.js');
+    html = html.replace(/<script([^>]*)src="\.\/app\.js/, function (m, attrs) { return '<script src="/__pg_shim.js?v=' + Date.now() + '"></script>\n<script' + attrs + 'src="./app.js'; });
     if (url.searchParams.get('bench')) {
       html = html.replace('</body>', '<script src="./bench.js?v=' + Date.now() + '"></script></body>');
     }
