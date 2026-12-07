@@ -2,6 +2,18 @@ window.__err=null;window.onerror=function(m,src,l,c,e){window.__err=(m+' @'+l+':
 'use strict';
 /* 项目共知 · 卡片式提交图（固定布局）+ 详情 + 预览 + AI 指令总线 */
 
+function pgLoadScript(src) {
+  if (!window.__pgScripts) window.__pgScripts = {};
+  if (window.__pgScripts[src]) return window.__pgScripts[src];
+  window.__pgScripts[src] = new Promise(function (resolve, reject) {
+    const s = document.createElement('script');
+    s.src = src; s.async = true;
+    s.onload = function () { resolve(true); };
+    s.onerror = function () { reject(new Error('加载失败：' + src)); };
+    document.head.appendChild(s);
+  });
+  return window.__pgScripts[src];
+}
 const $ = (s) => document.querySelector(s);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -1598,6 +1610,7 @@ async function openPreview(n, fromTab) {
       const bin = atob(String(r.dataUrl).split(',')[1] || '');
       const buf = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+      if (!window.mammoth) await pgLoadScript('./vendor/mammoth.browser.min.js');
       const out = await window.mammoth.convertToHtml({ arrayBuffer: buf.buffer });
       const wrap = document.createElement('div');
       wrap.className = 'md docx';
