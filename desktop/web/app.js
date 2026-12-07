@@ -8323,7 +8323,10 @@ async function renderMessagesPage(box) {
   wrap.className = 'msg-page';
   box.appendChild(wrap);
   if (msgState.view === 'friend' && msgState.friendUser) await paintMsgFriend(box, wrap, msgState.friendUser);
-  else if (msgState.view === 'thread' && msgState.with) await paintMsgThread(box, wrap);
+  else if (msgState.view === 'thread' && msgState.with) {
+    await paintMsgThread(box, wrap);
+    setTimeout(function () { try { if (window.__PG_THREAD_SCROLL_BOTTOM__) window.__PG_THREAD_SCROLL_BOTTOM__(); } catch (e) {} }, 120);
+  }
   else await paintMsgList(box, wrap);
 }
 
@@ -8614,7 +8617,15 @@ async function paintMsgThread(box, wrap) {
   };
   bar.querySelector('#msg-send').onclick = send;
   ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
-  list.scrollTop = list.scrollHeight;
+  function scrollThreadBottom() {
+    if (!list) return;
+    list.scrollTop = list.scrollHeight;
+    requestAnimationFrame(function () { list.scrollTop = list.scrollHeight; });
+    setTimeout(function () { list.scrollTop = list.scrollHeight; }, 80);
+    setTimeout(function () { list.scrollTop = list.scrollHeight; }, 240);
+  }
+  scrollThreadBottom();
+  window.__PG_THREAD_SCROLL_BOTTOM__ = scrollThreadBottom;
   const refreshThread = async () => {
     if (document.getElementById('msg-body') !== ta) { window.__PG_THREAD_REFRESH__ = null; return; }
     try {
@@ -8623,7 +8634,7 @@ async function paintMsgThread(box, wrap) {
       if (items2.length === list.querySelectorAll('.msg-b').length) return;
       list.innerHTML = '';
       items2.forEach(paintOne);
-      list.scrollTop = list.scrollHeight;
+      scrollThreadBottom();
     } catch (e) {}
   };
   window.__PG_THREAD_REFRESH__ = refreshThread;
