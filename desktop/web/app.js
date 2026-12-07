@@ -8394,17 +8394,44 @@ function msgBodyHtml(body) {
 async function openFileAtToken(fileId) {
   try {
     const d = await fetch('/api/files/' + encodeURIComponent(fileId), { credentials: 'same-origin' }).then((r) => r.json());
-    const f = d.file;
-    if (!f) return toast('文件不存在');
-    const dir = f.path.indexOf('/') >= 0 ? f.path.slice(0, f.path.lastIndexOf('/')) : '';
+    const f = d && d.file;
+    if (!f) return toast('文件不存在或已被删除');
+    if (f.deleted_at) return toast('这个文件在回收站里，已无法跳转');
+    /* 文件可能属于别的项目：先切项目 */
+    const pid = f.project_id || f.project || '';
+    if (pid && pid !== curProject) {
+      setProject(pid);
+      for (let i = 0; i < 20; i++) {
+        await new Promise(function (r) { setTimeout(r, 120); });
+        if (curProject === pid) break;
+      }
+    }
+    filesState.trash = false;
     switchRight('files');
+    const dir = String(f.path || '').indexOf('/') >= 0 ? String(f.path).slice(0, String(f.path).lastIndexOf('/')) : '';
     filesState.dir = dir;
     await renderFiles();
-    const row = document.querySelector('.fb-row[data-file="' + f.id + '"]');
+    let row = null;
+    for (let i = 0; i < 12; i++) {
+      row = document.querySelector('.fb-row[data-file="' + f.id + '"]');
+      if (row) break;
+      await new Promise(function (r) { setTimeout(r, 100); });
+    }
+    if (!row) {
+      /* 目录可能已变：退回上一级再试一次 */
+      const up = dir.indexOf('/') >= 0 ? dir.slice(0, dir.lastIndexOf('/')) : '';
+      if (up !== dir) {
+        filesState.dir = up;
+        await renderFiles();
+        row = document.querySelector('.fb-row[data-file="' + f.id + '"]');
+      }
+    }
     if (row) {
       row.classList.add('sel', 'flash');
       row.scrollIntoView({ block: 'center' });
-      setTimeout(() => row.classList.remove('flash'), 1600);
+      setTimeout(function () { row.classList.remove('flash'); }, 1600);
+    } else {
+      toast('已切到文件页，但没找到该文件（可能已被移动或删除）');
     }
   } catch (e) { toast('打开文件失败'); }
 }
