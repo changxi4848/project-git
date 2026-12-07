@@ -2365,7 +2365,7 @@ function clearRightTabs() {
   document.querySelectorAll('.rtabs .rt').forEach((el) => el.classList.remove('on'));
 }
 
-function switchRight(which) {
+function switchRight(which, opts) {
   const right = document.getElementById('right');
   if (right && right.classList.contains('collapsed')) {
     right.classList.remove('collapsed');
@@ -2383,7 +2383,7 @@ function switchRight(which) {
   if (which === 'detail' && !selected) showDetailEmpty();
   document.body.classList.toggle('files-open', which === 'files');
   if (which === 'inbox') renderInboxPanel();
-  if (which === 'files') { try { if (window.__PG_FILES_SYNC_RESET__) window.__PG_FILES_SYNC_RESET__(); } catch (e) {} renderFiles().then(function () { if (selected) filesOfNode(selected).then(function (fs2) { if (fs2.length) highlightFileRows(fs2.map(function (x) { return x.id; })); }); }); try { setTimeout(function(){ resize(); draw(); }, 80); } catch (e) {} }
+  if (which === 'files') { try { if (window.__PG_FILES_SYNC_RESET__) window.__PG_FILES_SYNC_RESET__(); } catch (e) {} if (opts && opts.skipFilesRender) return; renderFiles().then(function () { if (selected) filesOfNode(selected).then(function (fs2) { if (fs2.length) highlightFileRows(fs2.map(function (x) { return x.id; })); }); }); try { setTimeout(function(){ resize(); draw(); }, 80); } catch (e) {} }
   if (ask) ask.style.display = which === 'chat' ? 'flex' : 'none';
   if (which === 'chat') { try { updateAskMentions(); } catch (e) {} }
   if (window.__PG_NO_TAB__) {
@@ -8348,7 +8348,7 @@ async function paintMsgList(box, wrap) {
     const initial = String(t.user.name || t.user.email || '?').slice(0, 1);
     row.innerHTML = '<span class="mem-ava">' + esc2(initial) + '</span>'
       + '<span class="msg-item-main"><b>' + esc2(t.user.name || t.user.email) + '</b>'
-      + '<span class="msg-item-last">' + esc2(String(t.last || '').slice(0, 60)) + '</span></span>'
+      + '<span class="msg-item-last">' + esc2(msgPreviewText(t.last || '').slice(0, 60)) + '</span></span>'
       + '<span class="msg-item-meta">' + String(t.at || '').replace('T', ' ').slice(5, 16)
       + (t.unread ? '<i class="msg-unread">' + t.unread + '</i>' : '') + '</span>';
     row.onclick = () => {
@@ -8377,6 +8377,13 @@ function insertChatToken(token) {
   try { inp.dispatchEvent(new Event('input')); } catch (e) {}
 }
 window.__PG_INSERT_AT__ = insertChatToken;
+
+/* 会话列表预览：把 [[file:id|名称]] 转成 @名称，避免显示原始标记 */
+function msgPreviewText(body) {
+  return String(body || '')
+    .replace(/\[\[file:[^|\]]+\|([^\]]*)\]\]/g, function (m, name) { return '@' + (name || '文件'); })
+    .replace(/\[\[dir:[^|\]]+\|([^\]]*)\]\]/g, function (m, name) { return '@' + (name || '文件夹'); });
+}
 
 /* 消息正文：@文件 / @文件夹 渲染成可点的蓝色胶囊 */
 function msgBodyHtml(body) {
@@ -8410,8 +8417,8 @@ async function openFileAtToken(fileId) {
     const dir = String(f.path || '').indexOf('/') >= 0 ? String(f.path).slice(0, String(f.path).lastIndexOf('/')) : '';
     /* 先设好目录再切到文件页：switchRight 内部会渲染一次，如果先切再设目录会产生两次渲染竞态（旧目录后返回把行清空） */
     filesState.dir = dir;
-    switchRight('files');
-    await new Promise(function (r) { setTimeout(r, 60); });
+    try { window.__PG_FILES_QUIET_UNTIL__ = Date.now() + 1800; } catch (e) {}
+    switchRight('files', { skipFilesRender: true });
     await renderFiles();
     let row = null;
     for (let i = 0; i < 12; i++) {
@@ -9285,6 +9292,7 @@ const __pgFilesSync = (function () {
   let lastSig = '';
   async function tick() {
     try {
+      if (Date.now() < (window.__PG_FILES_QUIET_UNTIL__ || 0)) return;
       if (typeof rightTab !== 'function' || rightTab() !== 'files' || filesState.trash || !curProject) return;
       const q = '/api/files/list?project=' + encodeURIComponent(curProject) + '&dir=' + encodeURIComponent(filesState.dir);
       const d = await fetch(q, { credentials: 'same-origin' }).then((r) => r.json()).catch(() => null);
