@@ -2383,7 +2383,7 @@ function switchRight(which, opts) {
   if (which === 'detail' && !selected) showDetailEmpty();
   document.body.classList.toggle('files-open', which === 'files');
   if (which === 'inbox') renderInboxPanel();
-  if (which === 'files') { try { if (window.__PG_FILES_SYNC_RESET__) window.__PG_FILES_SYNC_RESET__(); } catch (e) {} if (opts && opts.skipFilesRender) return; renderFiles().then(function () { if (selected) filesOfNode(selected).then(function (fs2) { if (fs2.length) highlightFileRows(fs2.map(function (x) { return x.id; })); }); }); try { setTimeout(function(){ resize(); draw(); }, 80); } catch (e) {} }
+  if (which === 'files') { try { if (window.__PG_FILES_SYNC_RESET__) window.__PG_FILES_SYNC_RESET__(); } catch (e) {} if (!(opts && opts.skipFilesRender)) { renderFiles().then(function () { if (selected) filesOfNode(selected).then(function (fs2) { if (fs2.length) highlightFileRows(fs2.map(function (x) { return x.id; })); }); }); try { setTimeout(function(){ resize(); draw(); }, 80); } catch (e) {} } }
   if (ask) ask.style.display = which === 'chat' ? 'flex' : 'none';
   if (which === 'chat') { try { updateAskMentions(); } catch (e) {} }
   if (window.__PG_NO_TAB__) {
