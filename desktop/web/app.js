@@ -8407,9 +8407,11 @@ async function openFileAtToken(fileId) {
       }
     }
     filesState.trash = false;
-    switchRight('files');
     const dir = String(f.path || '').indexOf('/') >= 0 ? String(f.path).slice(0, String(f.path).lastIndexOf('/')) : '';
+    /* 先设好目录再切到文件页：switchRight 内部会渲染一次，如果先切再设目录会产生两次渲染竞态（旧目录后返回把行清空） */
     filesState.dir = dir;
+    switchRight('files');
+    await new Promise(function (r) { setTimeout(r, 60); });
     await renderFiles();
     let row = null;
     for (let i = 0; i < 12; i++) {
