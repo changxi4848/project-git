@@ -8,6 +8,32 @@
 
 ---
 
+## 界面一览
+
+### 项目结构图：按真实文件夹逐级展开
+
+选中文件夹或文件后，右侧直接提问；焦点、展开、引用都围绕结构图工作。
+
+![项目结构图](docs/screenshots-web/structure.png)
+
+### AI 问答：结论 + 文件路径 + 可点击引用
+
+回答给出结论、涉及的文件路径和引用出处，引用可点击跳回原文并高亮。
+
+![AI 问答](docs/screenshots-web/ai-qa.png)
+
+### 文件管理：版本、回收站、批量操作
+
+![文件管理](docs/screenshots-web/files.png)
+
+### 收件箱：AI 读取内容后自动分类
+
+拖入的文件先进入收件箱，后台 AI 读取正文后归类；左下角按钮显示处理动画与待分类数量。
+
+![收件箱](docs/screenshots-web/inbox.png)
+
+---
+
 ## 核心能力
 
 ### 1. 项目结构图
@@ -133,9 +159,14 @@ scripts/     打包与运维脚本
 - 备份与恢复在应用内完成，不依赖第三方服务；
 - AI Key 只保存在本机数据目录，不随代码提交。
 
-## 截图
+## 截图文件
 
-界面截图见 `docs/ui101-rewrite.png` 等文件（历史版本迭代截图）。最新界面以线上运行实例为准。
+最新界面截图位于 [`docs/screenshots-web/`](docs/screenshots-web/)：
+
+- `structure.png` 项目结构图
+- `ai-qa.png` AI 问答与引用
+- `files.png` 文件管理
+- `inbox.png` 收件箱与 AI 分类
 
 ## 许可
 
